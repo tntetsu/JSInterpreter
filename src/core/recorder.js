@@ -10,10 +10,17 @@
  * - formatLog: captureLog() の引数 1 個を文字列にする関数 (value, index) => string。既定は String
  * - echo:      captureLog() / write() の出力をホストの console にも出すか。既定は false
  *
+ * - share:     変わっていない変数の写し・コールスタックを、前のイベントと共有するか。既定は Recorder.shareSnapshots（true）。
+ *              写しの中身は共有しないときと同じで、記録のメモリが再帰の深さの 2 乗で増えなくなる（ADR-018、snapshot-sharing.js）
+ *
  * 派生クラスは eventExtras() を上書きすると、TraceEvent に言語固有のフィールドを足せる（JS の domSnapshot など）。
+ *
+ * 記録は record(node, …, fn)（同期の fn を包む）か、enter() と exit() の組（子の評価をジェネレーターの yield などで
+ * はさむ評価器。GoVisualizer の ADR-005）で行う。どちらも同じ TraceEvent を作る。
  */
 import { ReturnSignal, ThrowSignal } from './signals.js';
 import { deepClone } from './clone.js';
+import { SnapshotSharer, shareCallStack } from './snapshot-sharing.js';
 
 const defaultClone = (v, seen) => deepClone(v, seen);
 
@@ -33,7 +40,14 @@ class Recorder {
     this.clone = options.clone ?? defaultClone;
     this.formatLog = options.formatLog ?? String;
     this.echo = options.echo ?? false;
+    this.sharer = (options.share ?? Recorder.shareSnapshots) ? new SnapshotSharer() : null;
   }
+
+  /**
+   * 写しを前のイベントと共有するかの既定（options.share を渡さない Recorder に効く）。
+   * 共有あり・なしのトレースを比べるテストが false にする
+   */
+  static shareSnapshots = true;
 
   /**
    * 1 行分の出力を記録する（JS の console.log など）。
@@ -113,18 +127,32 @@ class Recorder {
     return {};
   }
 
+  /** イベントのコールスタック・変数の写し・値（exit のとき）を作る（共有するときは、前のイベントと共有する） */
+  snapshotEvent(env, withValue, rawValue) {
+    const prev = this.trace[this.trace.length - 1];
+    if (!this.sharer) {
+      const seen = new WeakMap();
+      const vars = this.snapshotVars(env, seen);
+      return { callStack: this.callStack.map(f => ({ ...f })), ...vars, value: withValue ? this.clone(rawValue, seen) : undefined };
+    }
+    const seen = new Map();
+    const vars = this.snapshotVars(env, seen);
+    const value = withValue ? this.clone(rawValue, seen) : undefined;
+    return { callStack: shareCallStack(this.callStack, prev?.callStack), ...this.sharer.share(seen, vars, prev, value) };
+  }
+
   /**
-   * enter/exit のペアを記録し、matchIdx で相互リンクする。fn() の戻り値を返す。
+   * ノードの評価の始まり（enter のイベント）を記録する。exit() に渡す印を返す。
+   * 評価が例外で終わったときは exit() を呼ばない（enter の matchIdx は -1 のまま。curEnv も戻さない。record() と同じ）
    * @param {{type: string, loc?: object, end?: object}} node
    */
-  record(node, env, depth, callDepth, fn) {
+  enter(node, env, depth, callDepth) {
     if (this.maxSteps > 0 && this.trace.length >= this.maxSteps) {
       throw new RangeError(`[MaxSteps] 実行が最大ステップ数 ${this.maxSteps.toLocaleString()} を超えたため停止しました`);
     }
-    const prevEnv = this.curEnv;
+    const tok = { node, env, depth, callDepth, prevEnv: this.curEnv, idx: this.trace.length };
     this.curEnv = env;
-
-    const enterIdx = this.trace.length;
+    const { callStack, env: envSnap, frameEnvs, globalBlockVars } = this.snapshotEvent(env, false);
     this.trace.push({
       phase: 'enter',
       nodeType: node.type,
@@ -132,28 +160,27 @@ class Recorder {
       end: node.end || null,
       depth,
       callDepth,
-      callStack: this.callStack.map(f => ({ ...f })),
-      ...this.snapshotVars(env),
+      callStack,
+      env: envSnap, frameEnvs, globalBlockVars,
       ...this.eventExtras(),
       value: undefined,
       matchIdx: -1,
     });
+    return tok;
+  }
 
-    const rawValue = fn();
-    this.curEnv = prevEnv;
-
-    // ReturnSignal / ThrowSignal を unwrap: trace には実際の値を記録し、
-    // シグナル本体はそのまま return して制御フロー伝播に使う
-    let traceValue = rawValue;
-    if (rawValue instanceof ReturnSignal || rawValue instanceof ThrowSignal) {
-      traceValue = rawValue.value;
-    }
-
-    // exit 時点で再スナップショットする（ローカル変数が更新されている可能性があるため）。
-    // 値も同じ対応表で複製する：配列・オブジェクトの値を参照のまま残すと、あとで中身が変わったとき、
-    // 過去のイベントの値まで変わって見える（ADR-017）。同じ配列を指す変数とは、同じ複製を指す
-    const seen = new WeakMap();
+  /**
+   * enter() の対の exit のイベントを記録し、matchIdx で相互リンクする。
+   * ReturnSignal / ThrowSignal は中の値を記録する。値は変数と同じ対応表で複製する：配列・オブジェクトの値を参照のまま
+   * 残すと、あとで中身が変わったとき、過去のイベントの値まで変わって見える（ADR-017）。同じ配列を指す変数とは、同じ複製を指す
+   */
+  exit(tok, rawValue) {
+    const { node, env, depth, callDepth } = tok;
+    this.curEnv = tok.prevEnv;
+    const traceValue = rawValue instanceof ReturnSignal || rawValue instanceof ThrowSignal ? rawValue.value : rawValue;
     const exitIdx = this.trace.length;
+    // exit 時点で再スナップショットする（ローカル変数が更新されている可能性があるため）
+    const { callStack, env: envSnap, frameEnvs, globalBlockVars, value } = this.snapshotEvent(env, true, traceValue);
     this.trace.push({
       phase: 'exit',
       nodeType: node.type,
@@ -161,14 +188,23 @@ class Recorder {
       end: node.end || null,
       depth,
       callDepth,
-      callStack: this.callStack.map(f => ({ ...f })),
-      ...this.snapshotVars(env, seen),
+      callStack,
+      env: envSnap, frameEnvs, globalBlockVars,
       ...this.eventExtras(),
-      value: this.clone(traceValue, seen),
-      matchIdx: enterIdx,
+      value,
+      matchIdx: tok.idx,
     });
-    this.trace[enterIdx].matchIdx = exitIdx;
+    this.trace[tok.idx].matchIdx = exitIdx;
+  }
 
+  /**
+   * enter/exit のペアを記録し、matchIdx で相互リンクする。fn() の戻り値を返す。
+   * @param {{type: string, loc?: object, end?: object}} node
+   */
+  record(node, env, depth, callDepth, fn) {
+    const tok = this.enter(node, env, depth, callDepth);
+    const rawValue = fn();
+    this.exit(tok, rawValue);
     return rawValue;
   }
 }

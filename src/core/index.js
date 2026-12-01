@@ -10,4 +10,5 @@ export { ReturnSignal, BreakSignal, ContinueSignal, ThrowSignal } from './signal
 export { deepClone, createCloner } from './clone.js';
 export { Scope, snapshotChain } from './scope.js';
 export { Recorder, joinConsoleLines } from './recorder.js';
+export { SnapshotSharer, shareCallStack } from './snapshot-sharing.js';
 export { TraceDebugger, ExecutionError, finalizePartialTrace, EMPTY_CATEGORIES } from './trace-debugger.js';
