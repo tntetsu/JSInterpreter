@@ -7,6 +7,7 @@
 import {
   ReturnSignal, Recorder, Scope, TraceDebugger, ExecutionError,
   deepClone, createCloner, joinConsoleLines, finalizePartialTrace, EMPTY_CATEGORIES,
+  TrackingRecorder, TrackedMap, noteHeapWrite, drive, Trampoline, CONTINUE, PAUSE,
 } from './index.js';
 
 // ── テスト用の小さな言語 ────────────────────────────────────────────────────
@@ -348,5 +349,174 @@ describe('写しの共有（ADR-018）', () => {
     Recorder.shareSnapshots = false;
     try { expect(new Recorder(0).sharer).toBeNull(); } finally { Recorder.shareSnapshots = true; }
     expect(new Recorder(0).sharer).not.toBeNull();
+  });
+});
+
+describe('評価器の駆動役（ADR-019。トランポリン）', () => {
+  test('子のジェネレーターを配列に積むので、入れ子が 10 万段でも JS のスタックを使わない。例外は親の try に届く', () => {
+    function* down(n) { return n === 0 ? 0 : 1 + (yield down(n - 1)); }
+    expect(drive(down(100_000))).toBe(100_000);
+    function* thrower(n) { if (n === 0) throw new Error('底'); return yield thrower(n - 1); }
+    function* catcher() { try { return yield thrower(50_000); } catch (e) { return `受けた：${e.message}`; } }
+    expect(drive(catcher())).toBe('受けた：底');
+    expect(() => drive(thrower(10))).toThrow('底');
+  });
+
+  test('合図（ジェネレーターでない物）は onSignal に渡し、CONTINUE なら続ける。onSignal がなければ yield の付け過ぎ', () => {
+    const seen = [];
+    function* g() { yield 'tick'; const v = yield 'tick2'; return v ?? 'なし'; }
+    expect(drive(g(), (s) => { seen.push(s); return CONTINUE; })).toBe('なし');
+    expect(seen).toEqual(['tick', 'tick2']);
+    function* extra() { try { yield 1; } catch (e) { return e.message; } }
+    expect(drive(extra())).toMatch(/ジェネレーターでない物を yield した/);
+    expect(() => drive(g(), () => PAUSE)).toThrow(/drive\(\) の中では止まれない/);
+  });
+
+  test('ジェネレーターを値として返したら、yield の付け忘れとして親に投げる', () => {
+    function* child() { return 1; }
+    function* forgot() { return child(); }
+    function* parent() { try { return yield forgot(); } catch (e) { return e.message; } }
+    expect(drive(parent())).toMatch(/yield の付け忘れ/);
+    expect(() => drive(forgot())).toThrow(/yield の付け忘れ/);
+  });
+
+  test('Trampoline：PAUSE で止まり、resume(値) で止まった所の yield に値を返して続ける', () => {
+    function* inner() { const v = yield 'block'; return v * 2; }
+    function* outer() { return 1 + (yield inner()); }
+    const t = new Trampoline(outer());
+    expect(t.run(() => PAUSE)).toEqual({ done: false, op: 'block' });
+    t.resume(20);
+    expect(t.run(() => PAUSE)).toEqual({ done: true, value: 41 });
+  });
+});
+
+describe('書き込みの追跡（ADR-019。TrackingRecorder）', () => {
+  const ser = (ev) => {
+    const ids = new Map();
+    const out = (v) => {
+      if (v === undefined) return 'u';
+      if (v === null || typeof v !== 'object') return JSON.stringify(v);
+      if (ids.has(v)) return `@${ids.get(v)}`;
+      ids.set(v, ids.size);
+      return `${Array.isArray(v) ? 'A' : 'O'}#${ids.get(v)}{${Object.keys(v).map(k => `${k}:${out(v[k])}`).join(',')}}`;
+    };
+    return out(ev);
+  };
+  const scope = (parent, shared = false) => { const s = new Scope(parent, 'function'); s.bindings = new TrackedMap(s, shared); return s; };
+  const ev = (rec, env, v = 0) => rec.record({ type: 'E', loc: L(1) }, env, 0, 0, () => v);
+
+  // 外側のフレームの変数が、内側から変わる形：外側のスコープへの書き込み（クロージャ）・共有の物の中身（noteHeapWrite）・
+  // いくつものフレームから見えるスコープ（shared）・ブロックのスコープ・フレームを積む・降ろす
+  function scenario(rec, { forget = false } = {}) {
+    const g = scope(null);
+    const st = scope(null, true);           // C の関数の中の static のような、親のない共有のスコープ
+    const arr = [1, 2];
+    g.define('arr', arr);
+    const frames = [];
+    let outer = g;
+    for (let i = 0; i < 6; i++) {
+      const f = scope(g);
+      f.define('n', i);
+      f.define('a', arr);
+      if (i === 2) f.define('s', st);
+      rec.record({ type: 'Call', loc: L(2) }, outer, 0, i, () => { rec.pushFrame({ name: 'f', loc: L(2), args: [i] }, f); return 0; });
+      frames.push(f);
+      outer = f;
+      ev(rec, f); ev(rec, f, i);
+    }
+    const inner = frames[5];
+    frames[1].define('n', 100); ev(rec, inner);              // 外側のスコープへの書き込み（クロージャから）
+    arr[0] = 9; if (!forget) noteHeapWrite(); ev(rec, inner);  // 中身の書き換え
+    st.define('count', 1); ev(rec, inner);                   // 共有のスコープへの書き込み
+    const blk = new Scope(inner, 'block'); blk.bindings = new TrackedMap(blk);
+    blk.define('k', 1); ev(rec, blk); blk.define('k', 2); ev(rec, blk);
+    for (let i = 0; i < 3; i++) { rec.popFrame(); ev(rec, frames[4 - i]); }
+    frames[0].define('n', -1); ev(rec, frames[2]);
+    return rec.trace;
+  }
+
+  test('追跡しないときと、イベントごとに同一性の形まで同じトレースになる', () => {
+    const a = scenario(new TrackingRecorder(0, { trackWrites: false }));
+    const b = scenario(new TrackingRecorder(0));
+    expect(b.length).toBe(a.length);
+    a.forEach((e, i) => expect(ser(b[i])).toBe(ser(e)));
+  });
+
+  test('noteHeapWrite() を呼び忘れると、外側のフレームが古い値のまま（比べるテストが見つける）', () => {
+    const a = scenario(new TrackingRecorder(0, { trackWrites: false }), { forget: true });
+    const b = scenario(new TrackingRecorder(0), { forget: true });
+    expect(a.some((e, i) => ser(b[i]) !== ser(e))).toBe(true);
+  });
+
+  test('深い再帰で、フレームを写す回数がイベントの数ほどにしかならない', () => {
+    const orig = Scope.prototype.snapshotFrom;
+    let calls = 0;
+    Scope.prototype.snapshotFrom = function (...a) { calls++; return orig.apply(this, a); };
+    try {
+      const rec = new TrackingRecorder(0);
+      const g = scope(null);
+      const call = (outer, i) => rec.record({ type: 'Call', loc: L(1) }, outer, 0, i, () => {
+        const env = scope(g);
+        env.define('n', i);
+        rec.pushFrame({ name: 'f', loc: L(1), args: [i] }, env);
+        for (let k = 0; k < 3; k++) ev(rec, env, k);
+        if (i < 300) call(env, i + 1);
+        rec.popFrame();
+        return i;
+      });
+      call(g, 0);
+      // 追跡しなければ、イベント × 深さ（約 20 万回）
+      expect(calls).toBeLessThan(rec.trace.length * 3);
+    } finally { Scope.prototype.snapshotFrom = orig; }
+  });
+
+  test('書き込んだスコープが多すぎたとき・invalidate() の後は、全部のフレームを写し直す', () => {
+    const rec = new TrackingRecorder(0);
+    const g = scope(null);
+    let outer = g;
+    for (let i = 0; i < 5; i++) {
+      const f = scope(g);
+      f.define('n', i);
+      rec.record({ type: 'Call', loc: L(1) }, outer, 0, i, () => { rec.pushFrame({ name: 'f' }, f); return 0; });
+      outer = f;
+    }
+    ev(rec, outer); ev(rec, outer);
+    const orig = Scope.prototype.snapshotFrom;
+    let calls = 0;
+    Scope.prototype.snapshotFrom = function (...a) { calls++; return orig.apply(this, a); };
+    try {
+      ev(rec, outer);
+      expect(calls).toBe(2);                                    // 書き込みがなければ、一番内側だけ（enter と exit）
+      calls = 0;
+      for (let i = 0; i < 70; i++) scope(g).define('x', i);     // どのフレームでもないスコープへの書き込みが 70 個
+      ev(rec, outer);
+      expect(calls).toBe(5 + 1);                                // enter で全部、exit は一番内側だけ
+      calls = 0;
+      rec.invalidate();
+      ev(rec, outer);
+      expect(calls).toBe(5 + 1);
+    } finally { Scope.prototype.snapshotFrom = orig; }
+  });
+
+  test('派生クラスは写すときの対応表を差し替えられる（createSeen・afterSnapshot）', () => {
+    const made = [];
+    class R extends TrackingRecorder {
+      createSeen() { const m = new Map(); made.push(m); return m; }
+      afterSnapshot(seen) { seen.after = true; }
+    }
+    const rec = new R(0);
+    const f = scope(null);
+    f.define('a', [1]);
+    ev(rec, f);
+    expect(made.length).toBe(2);
+    expect(made.every(m => m.after)).toBe(true);
+    expect(new R(0, { share: false }).trackingWrites).toBe(false);
+  });
+
+  test('TrackedMap は持ち主を JSON に出さない（画面が値を JSON にしても循環にならない）', () => {
+    const s = scope(null);
+    s.define('x', 1);
+    expect(s.bindings.owner).toBe(s);
+    expect(JSON.stringify(s.bindings)).toBe('{}');
   });
 });

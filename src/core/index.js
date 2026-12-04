@@ -5,10 +5,14 @@
  * TraceDebugger の派生クラスでステップ実行 API を提供する。詳細は docs/detailed-design.md「共通コア」節。
  *
  *   import { Recorder, TraceDebugger, Scope, ... } from 'js-interpreter/core';
+ *
+ * 深い再帰のための部品（ADR-019）：評価器の駆動役（drive・Trampoline）と、書き込みの追跡（TrackingRecorder・TrackedMap・noteHeapWrite）
  */
 export { ReturnSignal, BreakSignal, ContinueSignal, ThrowSignal } from './signals.js';
 export { deepClone, createCloner } from './clone.js';
 export { Scope, snapshotChain } from './scope.js';
 export { Recorder, joinConsoleLines } from './recorder.js';
 export { SnapshotSharer, shareCallStack } from './snapshot-sharing.js';
+export { TrackingRecorder, TrackedMap, noteHeapWrite } from './write-tracking.js';
+export { drive, Trampoline, isGenerator, CONTINUE, PAUSE } from './trampoline.js';
 export { TraceDebugger, ExecutionError, finalizePartialTrace, EMPTY_CATEGORIES } from './trace-debugger.js';
