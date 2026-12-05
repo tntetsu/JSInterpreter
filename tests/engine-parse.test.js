@@ -196,6 +196,39 @@ test('P2-003・回避 9：代入できない左辺は、本物と同じ Invalid 
   assert.deepEqual(ja('(1) = 2'), ['代入の左辺には、変数かプロパティを書きます', 1, 1]);
 });
 
+test('P2-004：閉じていないテンプレート文字列は、本物と同じくファイルの終わりの行の Unexpected end of input（終わりの改行の後の行も数える）', () => {
+  const sameAsNode = (src) => {
+    const real = nodeCheck(src);
+    let mine = null;
+    try { parse(src); } catch (e) { mine = { line: e.loc.line, message: e.messageEn }; assert.ok(e instanceof JSSyntaxError); }
+    assert.deepEqual(mine, real, JSON.stringify(src));
+  };
+  for (const src of [
+    '`a', '`a\n', '`', '`\n', '`a\nb\nc', 'x = `a\nlet y = 1;\n', 'let s = `\n  abc\n  def\n', 'f(`a', 'f(`a\n\n', 'tag`a\n\n', 'x = `a\r\nb',
+    // ${ } の後・入れ子・エスケープした「`」・ほかのテンプレートの後・コメントの後
+    'x = `a${b}\nc', '`a${b}c\n', 'x = `${`a`}\nb', 'x = `${`a\nb', '`a\\`', '`a\\`\n\n', 'x = `a${b}`; y = `c\nd', '`${a}`\n`b\n\n', 'x = `a` + `b\n',
+    '/* `a */ `b\n', 'x = 1;\n`', 'x = `a\n#\n', 'x = `a ＃\nb', '`a\n#\n',
+    // テンプレートでない、ファイルの終わりの誤りも、本物はファイルの終わりの行
+    'if (a) {\n\n', 'x = 1 +\n', 'x = 1 +\n\n// c\n', 'function f() {\n  return 1;\n', 'x = [1,\n', 'x = `${', 'x = `${\n',
+    // 先に出会う誤りはそのまま
+    'x = 1 +; `a\n\n', 'x = `${1 +;}`\n', '#\n`a\n', 'f(1 #\n`a\n', 'x = `${a}\n`b',
+  ]) {
+    assert.ok(nodeCheck(src), `本物は誤りにする：${src}`);
+    sameAsNode(src);
+  }
+  for (const src of ['x = `${`a\n`}\n`\n', '`a\\``', '`\\\\`', 'tag`a\n`']) {
+    assert.equal(nodeCheck(src), null, `本物は通す：${src}`);
+    assert.doesNotThrow(() => parse(src), src);
+  }
+  // 日本語の説明：閉じていないテンプレートは「`」で閉じることを、ほかは途中で終わっていることを言う
+  const ja = (src) => { try { parse(src); } catch (e) { return [e.message, e.loc.line, e.loc.column]; } return null; };
+  assert.deepEqual(ja('let s = `abc\n'), ['テンプレート文字列が閉じていません（「`」で閉じます）', 2, 1]);
+  assert.deepEqual(ja('`a${b}c'), ['テンプレート文字列が閉じていません（「`」で閉じます）', 1, 8]);
+  assert.deepEqual(ja('`a\\`'), ['テンプレート文字列が閉じていません（「`」で閉じます）', 1, 5]);
+  assert.deepEqual(ja('x = 1 +\n'), ['プログラムが途中で終わっています（かっこの閉じ忘れなど）', 2, 1]);
+  assert.deepEqual(ja('x = `${'), ['プログラムが途中で終わっています（かっこの閉じ忘れなど）', 1, 8]);
+});
+
 test('回避 8：strict でないスクリプトでは、let を名前に使える（acorn と同じ形）。宣言の let と見分ける', () => {
   for (const src of [
     'let = 5;\nconsole.log(let);', 'var let = 1;\nlet + 1;', 'for (let in {a: 1}) {}', 'let.x = 1;', 'x = let[0];', 'let(1);',

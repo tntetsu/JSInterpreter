@@ -870,17 +870,45 @@ class Converter {
       expressions.push(this.expr(pk[1]));
       start = p.to;
     }
-    if (this.src[n.to - 1] !== '`' || n.to - 1 < start) throw this.syntax('テンプレート文字列が閉じていません', n.from, 'Unterminated template literal');
+    // 守り（閉じていないテンプレートは、先に errorAt がファイルの終わりの行の Unexpected end of input にする。本物と同じ）
+    if (this.src[n.to - 1] !== '`' || n.to - 1 < start) throw this.syntax('テンプレート文字列が閉じていません（「`」で閉じます）', this.src.length, 'Unexpected end of input');
     quasis.push(quasi(start, n.to - 1, true));
     return this.node('TemplateLiteral', n.from, n.to, { expressions, quasis });
   }
 }
 
+/**
+ * 閉じていないテンプレート（`` `a ``）があるか。${ } はどれも閉じていて、終わりの「`」だけがないもの
+ * （`\``（エスケープした「`」）は閉じる印にならない。閉じていない ${ は、本物が別の文面 Missing } in template expression にする）
+ */
+function openTemplate(tree, source) {
+  let open = false;
+  tree.iterate({
+    enter(n) {
+      if (open || n.name !== 'TemplateString') return;
+      let start = n.from + 1;
+      for (let c = n.node.firstChild; c; c = c.nextSibling) {
+        if (c.name !== 'Interpolation') continue;
+        if (c.lastChild?.name !== 'InterpolationEnd') return;
+        start = c.to;
+      }
+      let slashes = 0;
+      while (source[n.to - 2 - slashes] === '\\' && n.to - 2 - slashes >= start) slashes++;
+      open = n.to - 1 < start || source[n.to - 1] !== '`' || slashes % 2 === 1;
+    },
+  });
+  return open;
+}
+
 /** 構文エラーの文面（V8 に近づける。Phase 0 は大まかに） */
-function errorAt(source, err, pm) {
+function errorAt(source, err, pm, template = false) {
   let p = err.from;
   while (p < source.length && /\s/.test(source[p])) p++;
-  if (p >= source.length) return new JSSyntaxError('プログラムが途中で終わっています（かっこの閉じ忘れなど）', pm.loc(Math.max(0, source.length - 1)), 'Unexpected end of input');
+  // 本物（V8）は、ファイルの終わりの行を出す（終わりの改行の後の、空の行も数える）。閉じていないテンプレートも同じ
+  if (p >= source.length) {
+    const ja = template ? 'テンプレート文字列が閉じていません（「`」で閉じます）' : 'プログラムが途中で終わっています（かっこの閉じ忘れなど）';
+    return new JSSyntaxError(ja, pm.loc(source.length), 'Unexpected end of input');
+  }
   const m = /^(?:[A-Za-z_$][\w$]*|\d[\w.]*|"[^"\n]*"?|'[^'\n]*'?|\S)/.exec(source.slice(p));
   const tok = m[0];
   let en;
@@ -983,7 +1011,7 @@ function parseSource(source) {
     if (open !== null) throw Object.assign(new JSSyntaxError('文字列が閉じていません（同じ行のうちに、引用符で閉じます）', pm.loc(open), 'Invalid or unexpected token'), { openString: open });
     const argEnd = unclosedArgumentEnd(source, err);
     if (argEnd !== null) throw new JSSyntaxError('関数を呼ぶときの引数の並びが閉じていません（「)」の閉じ忘れか、引数の間の「,」の書き忘れ）', pm.end(argEnd), 'missing ) after argument list');
-    throw errorAt(source, err, pm);
+    throw errorAt(source, err, pm, openTemplate(tree, source));
   }
   return new Converter(source, tree, covers, targets).program();
 }
@@ -992,7 +1020,7 @@ function parseSource(source) {
 const lineEnd = (source, p) => { const n = source.indexOf('\n', p); return n < 0 ? source.length : n; };
 
 /** 書けない文字の前で切ったために出る誤り（本物はその前に、書けない文字に出会う） */
-const CUT = new Set(['Unexpected end of input', 'Unterminated template literal']);
+const CUT = new Set(['Unexpected end of input']);
 
 /**
  * ソース → ESTree の Program。
