@@ -301,3 +301,33 @@ test('位置：loc は 1 始まりの行・桁、end は最後の文字、range 
   const swap = parse('x;\n[a[0], b] = [1, 2];').body[1].expression.left;
   assert.deepEqual([swap.type, swap.loc, swap.elements[0].loc], ['ArrayPattern', { line: 2, column: 1 }, { line: 2, column: 2 }]);
 });
+
+test('P2-005：値のない const は、本物と同じ Missing initializer in const declaration（名前の行）。for…of・for…in の const は通す', () => {
+  const sameAsNode = (src) => {
+    const real = nodeCheck(src);
+    let mine = null;
+    try { parse(src); } catch (e) { mine = { line: e.loc.line, message: e.messageEn }; assert.ok(e instanceof JSSyntaxError); }
+    assert.deepEqual(mine, real, JSON.stringify(src));
+  };
+  for (const src of [
+    'const x;', 'let a = 1;\nconst x;', 'const a = 1, x;', 'const a = 1,\n  x;', 'const\nx;', 'const x\n;', 'const x, y = 1;', '{ const x; }', 'const x\nfoo()',
+    'for (const x; ;) {}', 'for (const x; x < 1;) ;', 'function f() { const x; }',
+    // 名前の次が = でない（Lezer が誤りにする所）
+    'const x 1', 'const x, ;', 'const x == 1', 'const x => 1', 'const x = 1, y\n, z = 2',
+    // 先に出会う誤り：const の後の誤りより const、前の誤りはそのまま
+    'const x;\nx = 1 +;', 'x = 1 +;\nconst x;', 'const x;\n1 = 2', '1 = 2;\nconst x;', 'const x;\n#', 'for (const x; ; ) 1 +;',
+    'function f() { const x; }\nlet y = ;', 'const x;\nlet x;', '"a\nconst x;', '"a"; const x;\nlet y = (1 = 2);', 'const x = (1 = 2), y;',
+  ]) {
+    assert.ok(nodeCheck(src), `本物は誤りにする：${src}`);
+    sameAsNode(src);
+  }
+  for (const src of ['for (const x of a) {}', 'for (const x in a) {}', 'const x\n= 1;', 'const x /* c */ = 1;', 'const {a} = o, [b] = c;', 'let x; var y;']) {
+    assert.equal(nodeCheck(src), null, `本物は通す：${src}`);
+    assert.doesNotThrow(() => parse(src), src);
+  }
+  // 日本語の説明と位置（名前の始まり）
+  const ja = (src) => { try { parse(src); } catch (e) { return [e.message, e.loc.line, e.loc.column]; } return null; };
+  const msg = 'const で宣言する名前には、「=」で値を入れます（const の変数には、後から値を入れられません）';
+  assert.deepEqual(ja('let a;\nconst b = 1, x;'), [msg, 2, 14]);
+  assert.deepEqual(ja('const x 1'), [msg, 1, 7]);
+});

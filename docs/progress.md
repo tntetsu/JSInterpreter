@@ -14,7 +14,7 @@ Phase 0 の 30 件（`scripts/spike/syntax-errors.mjs`）のうち、本物（No
 - [x] P2-002 書けない文字（`#`・全角のかっこ `（`・全角の記号）を、本物と同じ `Invalid or unexpected token` にする（全角の空白は本物も通す）— 例が本物と同じ行・文面（試した回数: 0）
 - [x] P2-003 代入できない左辺（`1 = x;`・`f() = 1;`・`a + b = c;`・`x++ = 1`）を、本物と同じ `Invalid left-hand side in assignment` にする（`++f()` は本物も構文エラーにしない。ADR-101）— 例が本物と同じ行・文面（試した回数: 0）
 - [x] P2-004 閉じていないテンプレート文字列（`` `a ``）の行を本物と同じにする（本物はファイルの終わりの行）— 例が本物と同じ行・文面（試した回数: 0）
-- [ ] P2-005 値のない const（`const x;`・`for (const x; ;)`）を、本物と同じ `Missing initializer in const declaration` にする（`for (const x of a)` は通す）— 例が本物と同じ行・文面（試した回数: 0）
+- [x] P2-005 値のない const（`const x;`・`for (const x; ;)`）を、本物と同じ `Missing initializer in const declaration` にする（`for (const x of a)` は通す）— 例が本物と同じ行・文面（試した回数: 0）
 - [ ] P2-006 同じ名前の宣言（`let x` を 2 回・`let` と `var`・`const` と `function`・関数の引数と `let`・for の `,` の書き間違い `for (let i = 0, i < 3, i++)`）を、本物と同じ `Identifier 'x' has already been declared` にする（`var` を 2 回・別のブロックは通す）— 例が本物と同じ行・文面（試した回数: 0）
 - [ ] P2-007 ループ・switch の外の `break`・`continue`、ないラベル、関数の外の `return` を、本物と同じ文面（`Illegal break statement`・`Illegal continue statement: no surrounding iteration statement`・`Undefined label 'a'`・`Illegal return statement`）にする — 例が本物と同じ行・文面（試した回数: 0）
 - [ ] P2-008 async の外の `await`（`await f();`）・ジェネレーターの外の `yield`（strict でなければ名前。`yield 1` は `Unexpected number`）を本物と同じにする（strict のときの `yield` も）— 例が本物と同じ行・文面（試した回数: 0）

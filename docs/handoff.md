@@ -2,7 +2,7 @@
 
 この文書は、今の作業の状態だけを書く（過去の分は `docs/handoff-history.md` に移す。80 行まで）。
 
-## 0. 最新（2026-12-06。ループで P2-004（閉じていないテンプレート）を済ませた）
+## 0. 最新（2026-12-06。ループの 3 回目で P2-005（値のない const）を済ませた）
 
 ### 今の状態
 
@@ -33,6 +33,9 @@
     テンプレートの誤ったエスケープ（`` `\x` `` は本物が `Invalid hexadecimal escape sequence`、今は通す。`` `\u{` `` は変換が RangeError で落ちる）。
     閉じていない `/*` は本物が `Invalid or unexpected token`（その行）。行の区切りの `\r` 単独・`\u2028`・`\u2029` を、本物は行に数える（`positions` は `\n` だけ）。
     終わりが `\` のテンプレート（`` `a\ ``）は本物が行 0 を出す（V8 の癖。合わせない）
+- **ループ（3 回目の起動）で P2-005 を済ませた**：値のない const（`const x;`・`for (const x; ;)`・`const x 1`）を、本物と同じ名前の行の
+  `Missing initializer in const declaration` にした（`src/engine/parse.js` の `varDecl`・`constWithoutInit`。Lezer が後で誤りにしたときも、その前の const を先に出す）
+  - 範囲外で見つけたもの（直していない）：値のない分割の宣言（`const {a};`・`let [a];`）は本物が `Missing initializer in destructuring declaration`。今は通す
 - 新しい JS 版の列は、評価器ができたら（Phase 2）`scripts/compare-three.mjs` の `ENGINES` と `tests/compare.test.js` に足す
 
 ### 次にやること

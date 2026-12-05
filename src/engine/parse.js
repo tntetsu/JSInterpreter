@@ -180,6 +180,29 @@ function parseWithCovers(source, p = parser) {
   }
 }
 
+/** P2-005：値のない const（`for (const x of a)` の名前は、宣言の直下でないので当たらない） */
+const CONST_INIT_JA = 'const で宣言する名前には、「=」で値を入れます（const の変数には、後から値を入れられません）';
+const CONST_INIT_EN = 'Missing initializer in const declaration';
+
+/**
+ * P2-005：Lezer が誤りにした所（upTo）より前の、値のない const の名前の位置（なければ null）。
+ * 本物は、const の名前の次が `=` でなければ、そこで止める（`const x 1` も Missing initializer in const declaration）
+ */
+function constWithoutInit(tree, src, upTo) {
+  let at = null;
+  tree.iterate({
+    to: upTo,
+    enter(n) {
+      if (at !== null) return false;
+      if (n.name !== 'VariableDeclaration' || n.node.firstChild?.name !== 'const') return;
+      for (let c = n.node.firstChild; c; c = c.nextSibling) {
+        if (c.name === 'VariableDefinition' && c.to <= upTo && !/^=(?![=>])/.test(src.slice(nextToken(src, c.to)))) { at = c.from; break; }
+      }
+    },
+  });
+  return at;
+}
+
 /** 文字列・テンプレートのエスケープを解く */
 function cook(s) {
   let out = '';
@@ -442,6 +465,7 @@ class Converter {
         throw this.syntax('let・const で宣言する名前に let は使えません', g[0].from, 'let is disallowed as a lexically bound name');
       }
       const init = g[1]?.name === 'Equals' ? this.expr(g[2]) : null;
+      if (kind === 'const' && !init && id.type === 'Identifier') throw this.syntax(CONST_INIT_JA, g[0].from, CONST_INIT_EN);
       const last = g[g.length - 1];
       return this.node('VariableDeclarator', g[0].from, last.to, { id, init });
     });
@@ -999,16 +1023,20 @@ function parseSource(source) {
   if (err) {
     // 誤りより前の、書けない代入の左辺（本物は、左辺の次の代入の演算子で止める）
     const conv = new Converter(source, tree, covers, targets);
+    // 誤りより前の、値のない const（本物は、そこで止める）
+    const noInit = constWithoutInit(tree, source, err.from);
+    const stop = noInit ?? err.from;
     for (const [from] of [...targets].sort((a, b) => a[0] - b[0])) {
-      if (from >= err.from) break;
+      if (from >= stop) break;
       const op = ASSIGN_OP.exec(source.slice(nextToken(source, targets.get(from))))[0];
       conv.assignTarget({ name: 'VariableName', from }, op);
     }
     // 閉じていない文字列は、Lezer が行の終わりで閉じて次の行で誤りにするので、先に見る（本物は文字列の行で止める）
     let open = null;
-    tree.iterate({ to: err.from, enter(n) { if (open !== null) return false; if (n.name === 'String') { const t = source.slice(n.from, n.to); if (t.length < 2 || t.at(-1) !== t[0]) open = n.from; } } });
+    tree.iterate({ to: stop, enter(n) { if (open !== null) return false; if (n.name === 'String') { const t = source.slice(n.from, n.to); if (t.length < 2 || t.at(-1) !== t[0]) open = n.from; } } });
     const pm = positions(source);
     if (open !== null) throw Object.assign(new JSSyntaxError('文字列が閉じていません（同じ行のうちに、引用符で閉じます）', pm.loc(open), 'Invalid or unexpected token'), { openString: open });
+    if (noInit !== null) throw new JSSyntaxError(CONST_INIT_JA, pm.loc(noInit), CONST_INIT_EN);
     const argEnd = unclosedArgumentEnd(source, err);
     if (argEnd !== null) throw new JSSyntaxError('関数を呼ぶときの引数の並びが閉じていません（「)」の閉じ忘れか、引数の間の「,」の書き忘れ）', pm.end(argEnd), 'missing ) after argument list');
     throw errorAt(source, err, pm, openTemplate(tree, source));
