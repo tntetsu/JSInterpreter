@@ -7,7 +7,7 @@
 import {
   ReturnSignal, Recorder, Scope, TraceDebugger, ExecutionError,
   deepClone, createCloner, joinConsoleLines, finalizePartialTrace, EMPTY_CATEGORIES,
-  TrackingRecorder, TrackedMap, noteHeapWrite, drive, Trampoline, CONTINUE, PAUSE,
+  TrackingRecorder, TrackedMap, noteHeapWrite, drive, Trampoline, CONTINUE, PAUSE, FlowRecorder,
 } from './index.js';
 
 // ── テスト用の小さな言語 ────────────────────────────────────────────────────
@@ -518,5 +518,216 @@ describe('書き込みの追跡（ADR-019。TrackingRecorder）', () => {
     s.define('x', 1);
     expect(s.bindings.owner).toBe(s);
     expect(JSON.stringify(s.bindings)).toBe('{}');
+  });
+});
+
+describe('実行の流れ（ADR-020。FlowRecorder）', () => {
+  const ser = (ev) => {
+    const ids = new Map();
+    const out = (v) => {
+      if (v === undefined) return 'u';
+      if (v === null || typeof v !== 'object') return JSON.stringify(v);
+      if (ids.has(v)) return `@${ids.get(v)}`;
+      ids.set(v, ids.size);
+      return `${Array.isArray(v) ? 'A' : 'O'}#${ids.get(v)}{${Object.keys(v).map(k => `${k}:${out(v[k])}`).join(',')}}`;
+    };
+    return out(ev);
+  };
+  const scope = (parent, kind = 'function') => { const s = new Scope(parent, kind); s.bindings = new TrackedMap(s); return s; };
+  const ev = (rec, env, line) => rec.record({ type: 'E', loc: L(line) }, env, 0, 0, () => 0);
+  const names = (cs) => cs.map(f => f.name);
+
+  // main・ゴルーチン（並んで動く）・ジェネレーター（next() でつなげる・yield で切り離す）。切り替えは、評価器と同じく
+  // 式の評価の途中（enter と exit の間）で行う。印を付けたイベントの位置を at に返す
+  function scenario(rec) {
+    const at = {};
+    const mark = (k) => { at[k] = rec.trace.length - 1; };
+    const g = scope(null, 'global');
+    g.define('arr', [1, 2]);
+    const f = scope(g);
+    f.define('n', 1);
+    rec.pushFrame({ name: 'main', loc: L(1), args: [] }, f);
+    const m = { id: 1, name: 'main', kind: 'main', state: 'running', wait: null };
+    rec.addFlow(m);
+    rec.switchFlow(m, null);
+    ev(rec, f, 2); mark('one');                                  // 流れが 1 つのうちは欄を書かない
+
+    // ゴルーチン：go 文で足し、Gosched の途中で切り替える
+    const w = { id: 2, name: 'worker', kind: 'goroutine', state: 'runnable', wait: null, createdAt: L(3) };
+    rec.addFlow(w);
+    ev(rec, f, 3); mark('added');
+    ev(rec, f, 3); mark('added2');
+    let tok = rec.enter({ type: 'Gosched', loc: L(4) }, f, 0, 0);
+    m.state = 'runnable'; w.state = 'running'; rec.updateFlow();
+    rec.switchFlow(w, m);
+    const wf = scope(g);
+    wf.define('k', 0);
+    rec.pushFrame({ name: 'worker', loc: L(10), args: [] }, wf);
+    ev(rec, wf, 10); mark('worker');
+    wf.define('k', 1);
+    g.bindings.get('arr')[0] = 9; noteHeapWrite();
+    ev(rec, wf, 11);
+    w.state = 'waiting'; w.wait = 'chan receive'; m.state = 'running'; rec.updateFlow();
+    rec.switchFlow(m, w);
+    rec.exit(tok, null); mark('back');
+
+    // ジェネレーター：next() の途中でつなげ、yield で切り離す。2 回目の next() は別の環境（ブロック）から呼ぶ
+    const gen = { id: 3, name: 'gen', kind: 'generator', state: 'waiting', wait: 'next', createdAt: L(5) };
+    rec.addFlow(gen);
+    const gf = scope(g);
+    gf.define('i', 0);
+    tok = rec.enter({ type: 'Next', loc: L(6) }, f, 0, 0);
+    gen.state = 'running'; rec.updateFlow();
+    rec.switchFlow(gen, m, 'next');
+    rec.pushFrame({ name: 'gen', loc: L(20), args: [] }, gf);
+    ev(rec, gf, 20); mark('gen1');
+    gen.state = 'waiting'; rec.updateFlow();
+    rec.switchFlow(m, gen, 'yield');
+    rec.exit(tok, 0); mark('yielded');
+    f.define('n', 2);
+    ev(rec, f, 7);
+    const blk = scope(f, 'block');
+    blk.define('tmp', 5);
+    tok = rec.enter({ type: 'Next', loc: L(8) }, blk, 0, 0);
+    gen.state = 'running'; rec.updateFlow();
+    rec.switchFlow(gen, m, 'next');
+    gf.define('i', 1);
+    ev(rec, gf, 21); mark('gen2');
+    rec.popFrame();
+    gen.state = 'done'; rec.updateFlow();
+    rec.switchFlow(m, gen, 'yield');
+    rec.exit(tok, 1); mark('done');
+    return { trace: rec.trace, at };
+  }
+
+  test('流れが 1 つのうちは flow・flows を書かない（流れを使わないプログラムのトレースは変わらない）', () => {
+    const { trace, at } = scenario(new FlowRecorder(0));
+    for (let i = 0; i <= at.one; i++) {
+      expect('flow' in trace[i]).toBe(false);
+      expect('flows' in trace[i]).toBe(false);
+    }
+    expect(trace[at.added].flow).toBe(1);
+  });
+
+  test('ゴルーチン：切り替えるとコールスタックが入れ替わり、動いていない流れは止まっている行とコールスタックだけを持つ', () => {
+    const { trace, at } = scenario(new FlowRecorder(0));
+    const a = trace[at.added];
+    expect(a.flows.map(x => [x.id, x.kind, x.state])).toEqual([[1, 'main', 'running'], [2, 'goroutine', 'runnable']]);
+    expect(a.flows[0].callStack).toBeNull();
+    expect(a.flows[1].callStack).toEqual([]);
+    expect(a.flows[1].loc).toEqual(L(3));                     // まだ動いていない流れは作った所
+    expect(trace[at.added2].flows).toBe(a.flows);             // 変わらないうちは同じ配列
+    expect(Object.isFrozen(a.flows) && Object.isFrozen(a.flows[0])).toBe(true);
+
+    const wk = trace[at.worker];
+    expect(wk.flow).toBe(2);
+    expect(names(wk.callStack)).toEqual(['worker']);
+    expect(wk.frameEnvs.map(Object.keys)).toEqual([['k']]);
+    expect(names(wk.flows[0].callStack)).toEqual(['main']);
+    expect(wk.flows[0].loc).toEqual(L(4));                     // 止まった所（切り替えの前の最後のイベント）
+
+    const bk = trace[at.back];
+    expect(bk.flow).toBe(1);
+    expect(names(bk.callStack)).toEqual(['main']);
+    expect(bk.frameEnvs[0].n).toBe(1);
+    expect(bk.flows[1]).toMatchObject({ state: 'waiting', wait: 'chan receive', loc: L(11) });
+    expect(names(bk.flows[1].callStack)).toEqual(['worker']);
+  });
+
+  test('ジェネレーター：next() を呼んだ流れのスタックの上につなげ、yield で切り離して止まった時の変数を持つ', () => {
+    const { trace, at } = scenario(new FlowRecorder(0));
+    const g1 = trace[at.gen1];
+    expect(g1.flow).toBe(3);
+    expect(names(g1.callStack)).toEqual(['main', 'gen']);
+    expect(g1.flows[2]).toMatchObject({ joinedTo: 1, base: 1, callStack: null, loc: null });
+    expect('vars' in g1.flows[2]).toBe(false);
+
+    const y = trace[at.yielded];
+    expect(names(y.callStack)).toEqual(['main']);
+    expect(y.flows[2]).toMatchObject({ state: 'waiting', vars: [{ i: 0 }] });
+    expect('joinedTo' in y.flows[2]).toBe(false);
+    expect(names(y.flows[2].callStack)).toEqual(['gen']);
+
+    // 2 回目：一番下のフレームの「呼び出した地点」は、今回 next() を呼んだ地点（ブロックの変数 tmp が main のフレームに見える）
+    const g2 = trace[at.gen2];
+    expect(names(g2.callStack)).toEqual(['main', 'gen']);
+    expect(g2.frameEnvs[0]).toMatchObject({ n: 2, tmp: 5 });
+    expect(g2.frameEnvs[1]).toEqual({ i: 1 });
+
+    const d = trace[at.done];
+    expect(names(d.callStack)).toEqual(['main']);
+    expect(d.flows[2].state).toBe('done');
+    expect('vars' in d.flows[2]).toBe(false);                 // 終わった流れは変数を持たない
+  });
+
+  test('写しの共有・書き込みの追跡のあり・なしで、イベントごとに同一性の形まで同じトレースになる', () => {
+    const base = scenario(new FlowRecorder(0, { share: false })).trace;
+    for (const opts of [{ trackWrites: false }, {}]) {
+      const t = scenario(new FlowRecorder(0, opts)).trace;
+      expect(t.length).toBe(base.length);
+      base.forEach((e, i) => expect(ser(t[i])).toBe(ser(e)));
+    }
+  });
+
+  test('切り替えの後は、外側のフレームの写しを前のイベント（ほかの流れ）から使い回さない', () => {
+    // 切り替えの invalidate() がないと、worker の外側の写しを main のフレームに使い回してしまう形
+    const run = (rec) => {
+      const g = scope(null, 'global');
+      const outer = scope(g); outer.define('o', 'main');
+      const inner = scope(outer); inner.define('x', 1);
+      const m = { id: 1, name: 'main', kind: 'main', state: 'running' };
+      const w = { id: 2, name: 'w', kind: 'goroutine', state: 'runnable' };
+      rec.addFlow(m); rec.switchFlow(m, null);
+      rec.pushFrame({ name: 'main', loc: L(1), args: [] }, outer);
+      rec.pushFrame({ name: 'f', loc: L(2), args: [] }, inner);
+      ev(rec, inner, 2);
+      rec.addFlow(w);
+      rec.switchFlow(w, m);
+      const wo = scope(g); wo.define('o', 'worker');
+      const wi = scope(wo); wi.define('y', 2);
+      rec.pushFrame({ name: 'w', loc: L(3), args: [] }, wo);
+      rec.pushFrame({ name: 'g', loc: L(4), args: [] }, wi);
+      ev(rec, wi, 4);
+      rec.switchFlow(m, w);
+      ev(rec, inner, 2);
+      return rec.trace;
+    };
+    const t = run(new FlowRecorder(0));
+    expect(t[t.length - 1].frameEnvs[0]).toEqual({ o: 'main', x: 1 });
+    const a = run(new FlowRecorder(0, { trackWrites: false }));
+    a.forEach((e, i) => expect(ser(t[i])).toBe(ser(e)));
+  });
+
+  test('flows は、updateFlow() の後と切り替えの後に作り直す（それぞれ単独でも）', () => {
+    const rec = new FlowRecorder(0);
+    const g = scope(null, 'global');
+    const m = { id: 1, name: 'main', kind: 'main', state: 'running' };
+    const w = { id: 2, name: 'w', kind: 'goroutine', state: 'runnable' };
+    rec.addFlow(m); rec.switchFlow(m, null); rec.addFlow(w);
+    const last = () => rec.trace[rec.trace.length - 1];
+    ev(rec, g, 1);
+    w.state = 'waiting';
+    ev(rec, g, 1);
+    expect(last().flows[1].state).toBe('runnable');            // 知らせるまでは前の写し
+    rec.updateFlow();
+    ev(rec, g, 1);
+    expect(last().flows[1].state).toBe('waiting');
+    rec.switchFlow(w, m);                                       // updateFlow() を呼ばずに切り替える
+    ev(rec, g, 2);
+    expect(last().flow).toBe(2);
+    expect(last().flows[0].callStack).toEqual([]);
+    expect(last().flows[1].callStack).toBeNull();
+  });
+
+  test('派生クラスは eventExtras() で欄を足せる（super の flows があるときだけ流れが 2 つ以上）', () => {
+    class R extends FlowRecorder {
+      eventExtras() { const x = super.eventExtras(); return x.flows ? { ...x, extra: this.currentFlow.id } : x; }
+    }
+    const { trace, at } = scenario(new R(0));
+    expect('extra' in trace[at.one]).toBe(false);
+    expect(trace[at.worker].extra).toBe(2);
+    const rec = new R(0);
+    expect(rec.hasFlows).toBe(false);
+    expect(rec.currentFlow).toBeNull();
   });
 });

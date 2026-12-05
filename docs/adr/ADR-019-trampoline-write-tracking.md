@@ -30,6 +30,7 @@ Rust 版（RsVisualizer）を始める前に、写しを 5 つ目に増やさな
    - `Recorder` 本体と `Scope` は変えない（GoVisualizer の `docs/write-tracking-core-plan.md` の手順 2・3 は「`Recorder` に入れ、`Scope` の既定を `TrackedMap` に」としていたが、JS 版に一切影響しない形を選んだ。各言語は `TrackingRecorder` を使い、スコープの `bindings` を `TrackedMap` にする）
 3. **Go のゴルーチンのスケジューラー・流れの記録は GoVisualizer に残す**（使う言語が 1 つのうちに形を決めない）。Go は `Trampoline` をゴルーチン 1 つ分の駆動役に使い、`TrackingRecorder` を継いで流れを足す。
    Python・JS のジェネレーター（台帳 XR-028・XR-029）が流れを使うときに、共通にするかを決める
+   **追記（2026-12-05）**：PyVisualizer もジェネレーターを流れとして記録し（台帳 XR-028）、写しが 2 つになったので、流れの記録は共通コアの `FlowRecorder` にした（ADR-020、台帳 XR-026）。スケジューラーは GoVisualizer に残す
 4. **画面**（JSVisualizer の `feature/multilang`）：`src/core/tree-walk.js`（行きがけ順 `walkPre`・帰りがけ順 `walkPost` を明示的なスタックで）。
    `trace-builder.js` の `#computeCost`・再帰ツリーの絞り込み、呼び出しツリー・再帰ツリーのビューの幅と位置の計算・最大の深さ・ノードの走査をこれで書き直す（たどる順・計算の順は前と同じなので、表示は変わらない）
 5. **深さの上限を 3,000 段にそろえる**：Go・C/C++・Java（Python は本物と同じ `RecursionError` のまま）。上限の深さの止まらない再帰を、ブラウザで最後まで進めて全タブを開くテスト（各言語の `tests/ui-deep-recursion.test.js`）が通ることを確かめてから上げる
