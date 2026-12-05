@@ -537,3 +537,45 @@ test('P2-009：1 つの文の所（if・else・ループ・with・ラベルの�
   assert.deepEqual(ja('while (a) function f() {}'), ['関数の宣言は、いちばん外・{ } のブロックの中・if の後にだけ書けます（{ } のブロックで囲みます）', 1, 11]);
   assert.deepEqual(ja('"use strict";\nf = x => let;'), ['strict モードでは、let を名前に使えません', 2, 10]);
 });
+
+test('P2-011：引数の並びの空の所・「=>」の前の誤り・使えない所の super は、本物と同じ文面（行）。変換が落ちない。メソッドの中の super は通す', () => {
+  const sameAsNode = (src) => {
+    const real = nodeCheck(src);
+    let mine = null;
+    try { parse(src); } catch (e) { mine = { line: e.loc.line, message: e.messageEn }; assert.ok(e instanceof JSSyntaxError, `${src}：${e}`); }
+    assert.deepEqual(mine, real, JSON.stringify(src));
+  };
+  for (const src of [
+    // 引数の並びの空の所（2 つ目の「,」の行）。中身のない「...」の次の「,」
+    'f(1,,2)', 'x = 1;\nf(1,,2);', 'f(1,\n,2)', 'f(1,2,,)', 'new f(1,,2)', 'f(1,/*c*/,2)', 'f(1,\n// c\n,2)', 'f(...a,,)', 'f(1,,', 'a.b(c)(1,,2)', 'f(...,1)', 'f(,)',
+    // 「=>」の前が、名前でもかっこの並びでもない（左の式の始まりの行）
+    'f(1 =>', 'f(1\n=>', 'f(\n1\n=>', 'f(a +\n1 =>', 'f(a,\n1 =>', 'f(a\n, 1 =>', 'f(1 =>\n2)', 'f(a.b => 1)', 'f(1, 2 =>', 'f(1 => {})', 'f(a,\nb +\n1 =>',
+    'f(a +\n1, 2 =>', 'x = 1 =>', 'x =\n1 =>', 'f(-1 =>', 'f(-\n1 =>', 'f(a + -1 =>', 'f(typeof 1 =>', 'f(=>', '=>', 'f(a b =>', 'f(a, b =>',
+    // 使えない所の super（super の行）
+    'super(1;', 'super(1)', 'x = 1\nsuper(1;', 'x = 1;\nsuper.x;', 'super', 'super\n.x', 'function f(){ super(1; }', 'function f(){ super.x }', 'super(1 =>',
+    '({ m(){ super(1) } })', '({ constructor(){ super() } })', '({ f: function(){ super.x } })', 'class A { m(){ super(1) } }', 'class A { constructor(){ super(1) } }',
+    'class A extends B { m(){ super(1) } }', 'class A extends B { x = super() }', 'class A extends B { static { super() } }', 'class A extends B { static constructor(){ super() } }',
+    'class A extends B { constructor(){ super?.x } }', 'class A extends B { constructor(){ super } }', 'class A extends B { constructor(){ function g(){ super(1) } } }',
+    'class A extends B { constructor(){ class C { m(){ super() } } } }', 'class A extends B { constructor(){ ({ m(){ super() } }) } }', 'class A extends B { [super.x](){} }',
+    'class A extends B { constructor(){ super(1; } }', 'f(1,,super.x)', 'super.x;\nf(1,,2)',
+  ]) {
+    assert.ok(nodeCheck(src), `本物は誤りにする：${src}`);
+    sameAsNode(src);
+  }
+  const pass = [
+    'class A extends B { constructor(){ super(1); } }', 'class A extends B { constructor(){ () => super(1) } }', 'class A extends B { constructor(a = super()){} }',
+    'class A extends B { "constructor"(){ super() } }', 'class A extends B { x = super.y }', 'class A { static { super.x } }', 'class A extends B { static m(){ super.x } }',
+    'class A extends B { m(){ super[x] } }', '({ m(){ super.x } })', '({ get x(){ return super.x } })', '({ set x(v){ super.x = v } })', '({ m(){ return () => super.x } })',
+    '({ m(){ class C extends super.x {} } })', 'f(a => 1, (b) => 2)', 'f(...a, 1)', '[1,,2]',
+  ];
+  for (const src of pass) {
+    assert.equal(nodeCheck(src), null, `本物は通す：${src}`);
+    same(src);
+  }
+  // 日本語の説明と位置
+  const ja = (src) => { try { parse(src); } catch (e) { return [e.message, e.loc.line, e.loc.column]; } return null; };
+  assert.deepEqual(ja('f(1,\n  ,2)'), ['引数の並びに、空の所があります（「,」と「,」の間に引数を書くか、「,」を 1 つ消します）', 2, 3]);
+  assert.deepEqual(ja('f(a +\n1 =>'), ['「=>」の前に書けるのは、引数の名前か、かっこで囲んだ引数の並び（`(a, b) =>`）だけです', 1, 3]);
+  assert.deepEqual(ja('x = 1;\n  super(1);'), ['super(…) は、extends の付いたクラスの constructor の中でだけ呼べます', 2, 3]);
+  assert.deepEqual(ja('function f() { super.x; }'), ['super は、メソッド（クラス・オブジェクトの中で「名前() { }」と書いた関数）の中で、「super.名前」の形でだけ使えます', 1, 16]);
+});

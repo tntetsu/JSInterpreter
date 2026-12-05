@@ -524,6 +524,107 @@ function contextWords(tree, src, upTo = Infinity) {
   return found;
 }
 
+/** P2-011：使えない所の super の文面 */
+const SUPER_EN = "'super' keyword unexpected here";
+const SUPER_CALL_JA = 'super(…) は、extends の付いたクラスの constructor の中でだけ呼べます';
+const SUPER_PROP_JA = 'super は、メソッド（クラス・オブジェクトの中で「名前() { }」と書いた関数）の中で、「super.名前」の形でだけ使えます';
+const CONSTRUCTOR = new Set(['constructor', '"constructor"', "'constructor'"]);
+
+/**
+ * P2-011：使えない所の super（super の位置と文面。最初の 1 つ。なければ null）。本物（V8）の規則：
+ *   - super.x・super[x] は、メソッド（クラスのメソッド・オブジェクトのメソッドと get・set）・クラスのフィールドの値・static ブロックの中だけ
+ *   - super(…) は、extends の付いたクラスの constructor（static でないもの）の中だけ
+ *   - アロー関数は外のものを受け継ぐ。function の関数は、どちらも使えなくする。メソッドの名前（`[super.x]() {}`）・extends の式は外のもの
+ *   - そのほかの形（`super` だけ・`super?.x`）は、どこでも誤り
+ */
+function superWord(tree, src, upTo = Infinity) {
+  let found = null;
+  const NONE = { prop: false, call: false };
+
+  /** メソッドの中身（引数と本体）だけを inner で、名前は外の ctx で見る */
+  function method(n, ctx, inner) {
+    for (let k = n.firstChild; k; k = k.nextSibling) walk(k, k.name === 'ParamList' || k.name === 'Block' ? inner : ctx);
+  }
+
+  function walk(n, ctx) {
+    if (found !== null || n.from >= upTo) return;
+    const children = c => { for (let k = n.firstChild; k; k = k.nextSibling) walk(k, c); };
+    switch (n.name) {
+      case 'FunctionDeclaration': case 'FunctionExpression': return children(NONE);
+      case 'Property': return n.getChild('ParamList') ? method(n, ctx, { prop: true, call: false }) : children(ctx);
+      case 'ClassBody': {
+        const derived = !!n.parent.getChild('extends');
+        for (let m = n.firstChild; m; m = m.nextSibling) {
+          if (m.name === 'MethodDeclaration') {
+            const key = m.getChild('PropertyDefinition') ?? m.getChild('String');
+            const ctor = derived && !m.getChild('static') && key !== null && CONSTRUCTOR.has(src.slice(key.from, key.to));
+            method(m, ctx, { prop: true, call: ctor });
+          } else if (m.name === 'PropertyDeclaration') {
+            let value = false;
+            for (let k = m.firstChild; k; k = k.nextSibling) { if (k.name === 'Equals') value = true; walk(k, value ? { prop: true, call: false } : ctx); }
+          } else if (m.name === 'StaticBlock') walk(m, { prop: true, call: false });
+          else walk(m, ctx);
+        }
+        return;
+      }
+      case 'super': {
+        const p = n.parent;
+        const first = p.firstChild.from === n.from;
+        const after = n.nextSibling?.name;
+        const ok = first && p.name === 'MemberExpression' && (after === '.' || after === '[') ? ctx.prop
+          : first && p.name === 'CallExpression' ? ctx.call : false;
+        if (!ok) found = { at: n.from, ja: first && p.name === 'CallExpression' ? SUPER_CALL_JA : SUPER_PROP_JA, en: SUPER_EN };
+        return;
+      }
+      default: return children(ctx);
+    }
+  }
+  walk(tree.topNode, NONE);
+  return found;
+}
+
+/**
+ * P2-011：引数の並びの空の所（`f(1,,2)`・`f(1, /* c *\/ ,2)`。本物は 2 つ目の「,」で `Unexpected token ','`）。2 つ目の「,」の位置。なければ null。
+ * Lezer は誤りにせず、組み直すときに落ちる
+ */
+function argumentHole(tree, upTo = Infinity) {
+  let found = null;
+  tree.iterate({
+    to: upTo,
+    enter(n) {
+      if (found !== null) return false;
+      if (n.name !== 'ArgList') return;
+      let prev = null;
+      for (let k = n.node.firstChild; k; k = k.nextSibling) {
+        if (SKIP.has(k.name)) continue;
+        if (k.name === ',' && (prev === '(' || prev === ',') && k.from < upTo) { found = k.from; return false; }
+        prev = k.name;
+      }
+    },
+  });
+  return found;
+}
+
+/**
+ * P2-011：アロー関数の「=>」の前が、引数の名前でもかっこの並びでもない（`f(1 =>`・`f(a.b => 1)`・`x = 1 =>`）。
+ * 本物（V8）は `Malformed arrow function parameter list` を、「=>」の左の式の始まりの行で出す（`f(a +\n1 =>` は a の行）。
+ * 左の式の始まりを返す。違う誤りなら null（かっこの式 `f((1) =>` は、本物が別の文面にする）
+ */
+const OPERATOR = new Set(['BinaryExpression', 'UnaryExpression']);
+function malformedArrow(err) {
+  if (err.firstChild?.name !== 'Arrow') return null;
+  let head = err.prevSibling;
+  while (head && SKIP.has(head.name)) head = head.prevSibling;
+  if (!head || head.name === '(' || head.name === ',' || head.name === 'Equals' || head.name === 'ParenthesizedExpression') return null;
+  // 演算の式の右の端の「=>」は、演算の式全体が左の式（`=>` の左は、代入の式の右辺と同じく、いちばん弱く結ぶ。`f(a +\n1 =>`・`f(-1 =>`）
+  let n = err.parent;
+  if (OPERATOR.has(n.name)) {
+    while (OPERATOR.has(n.parent.name) && n.parent.to === n.to) n = n.parent;
+    return n.from;
+  }
+  return n.name === 'ArgList' || n.name === 'AssignmentExpression' ? head.from : null;
+}
+
 /** P2-009：1 つの文の所に書けない宣言の文面（[日本語, 英語]） */
 const SLOT_WHERE = 'if・else・ループ（while・for・do）・with・ラベルの後の、1 つの文の所';
 const SINGLE = {
@@ -1023,7 +1124,7 @@ class Converter {
     }
     const { mods, key, computed, rest } = this.member(k);
     if (c.name === 'MethodDeclaration') {
-      const isCtor = !computed && !mods.has('static') && key.type === 'Identifier' && key.name === 'constructor';
+      const isCtor = !computed && !mods.has('static') && (key.type === 'Identifier' ? key.name : key.value) === 'constructor'; // 文字列の名前 "constructor" も constructor
       const kind = isCtor ? 'constructor' : mods.has('get') ? 'get' : mods.has('set') ? 'set' : 'method';
       return this.node('MethodDefinition', c.from, c.to, { static: mods.has('static'), computed, key, kind, value: this.method(mods, rest) });
     }
@@ -1322,7 +1423,7 @@ function errorAt(source, err, pm, template = false) {
     const ja = template ? 'テンプレート文字列が閉じていません（「`」で閉じます）' : 'プログラムが途中で終わっています（かっこの閉じ忘れなど）';
     return new JSSyntaxError(ja, pm.loc(source.length), 'Unexpected end of input');
   }
-  const m = /^(?:[A-Za-z_$][\w$]*|\d[\w.]*|"[^"\n]*"?|'[^'\n]*'?|\S)/.exec(source.slice(p));
+  const m = /^(?:[A-Za-z_$][\w$]*|\d[\w.]*|"[^"\n]*"?|'[^'\n]*'?|=>|\S)/.exec(source.slice(p));
   const tok = m[0];
   let en;
   if (/^\d/.test(tok)) en = 'Unexpected number';
@@ -1351,7 +1452,8 @@ function unclosedArgumentEnd(source, err) {
     return end;
   }
   if (err.parent.name !== 'ArgList' || err.firstChild?.name === 'Arrow') return null;
-  return prev.name === '(' || prev.name === ',' ? null : prev.to;
+  // `f(...,1)`：中身のない「...」の次の「,」は、本物が `Unexpected token ','`
+  return prev.name === '(' || prev.name === ',' || prev.name === 'Spread' ? null : prev.to;
 }
 
 /** コードでない所（中の文字を調べない）。テンプレートは ${ } の中だけコード */
@@ -1408,7 +1510,10 @@ function invalidCharError(source, at, pm) {
 
 /** ソース（書けない文字のないもの）→ ESTree の Program */
 function parseSource(source) {
-  const { tree, covers, targets, err } = parseWithCovers(source);
+  const { tree, covers, targets, err: lezerErr } = parseWithCovers(source);
+  // 引数の並びの空の所（`f(1,,2)`）は、Lezer が誤りにしないので、ここで誤りの所にする
+  const hole = argumentHole(tree, lezerErr?.from);
+  const err = hole !== null ? { from: hole, hole: true } : lezerErr;
   if (err) {
     // 誤りより前の、書けない代入の左辺（本物は、左辺の次の代入の演算子で止める）
     const conv = new Converter(source, tree, covers, targets);
@@ -1423,7 +1528,9 @@ function parseSource(source) {
     const jump = illegalJump(tree, source, redecl?.at ?? limit);
     // 誤りより前の、async の外の await・ジェネレーターの外の yield（`await f();\n)` は、本物が await で止める）
     const word = contextWords(tree, source, jump?.at ?? redecl?.at ?? limit);
-    const stop = word?.at ?? jump?.at ?? redecl?.at ?? limit;
+    // 誤りより前の、使えない所の super（`super(1;` は、本物が super で止める）
+    const sup = superWord(tree, source, word?.at ?? jump?.at ?? redecl?.at ?? limit);
+    const stop = sup?.at ?? word?.at ?? jump?.at ?? redecl?.at ?? limit;
     for (const [from] of [...targets].sort((a, b) => a[0] - b[0])) {
       if (from >= stop) break;
       const op = ASSIGN_OP.exec(source.slice(nextToken(source, targets.get(from))))[0];
@@ -1434,11 +1541,15 @@ function parseSource(source) {
     tree.iterate({ to: stop, enter(n) { if (open !== null) return false; if (n.name === 'String') { const t = source.slice(n.from, n.to); if (t.length < 2 || t.at(-1) !== t[0]) open = n.from; } } });
     const pm = positions(source);
     if (open !== null) throw Object.assign(new JSSyntaxError('文字列が閉じていません（同じ行のうちに、引用符で閉じます）', pm.loc(open), 'Invalid or unexpected token'), { openString: open });
+    if (sup !== null) throw new JSSyntaxError(sup.ja, pm.loc(sup.at), sup.en);
     if (word !== null) throw new JSSyntaxError(word.ja, pm.loc(word.at), word.en);
     if (jump !== null) throw new JSSyntaxError(jump.ja, pm.loc(jump.at), jump.en);
     if (redecl !== null) throw new JSSyntaxError(redeclaredJa(redecl.name), pm.loc(redecl.at), redeclaredEn(redecl.name));
     if (noInit !== null) throw new JSSyntaxError(CONST_INIT_JA, pm.loc(noInit), CONST_INIT_EN);
     if (single !== null) throw new JSSyntaxError(single.ja, pm.loc(single.at), single.en);
+    if (err.hole) throw new JSSyntaxError('引数の並びに、空の所があります（「,」と「,」の間に引数を書くか、「,」を 1 つ消します）', pm.loc(err.from), "Unexpected token ','");
+    const arrow = malformedArrow(err);
+    if (arrow !== null) throw new JSSyntaxError('「=>」の前に書けるのは、引数の名前か、かっこで囲んだ引数の並び（`(a, b) =>`）だけです', pm.loc(arrow), 'Malformed arrow function parameter list');
     const argEnd = unclosedArgumentEnd(source, err);
     if (argEnd !== null) throw new JSSyntaxError('関数を呼ぶときの引数の並びが閉じていません（「)」の閉じ忘れか、引数の間の「,」の書き忘れ）', pm.end(argEnd), 'missing ) after argument list');
     throw errorAt(source, err, pm, openTemplate(tree, source));
@@ -1448,8 +1559,10 @@ function parseSource(source) {
   const redecl = redeclared(tree, source, single?.at);
   const jump = illegalJump(tree, source, redecl?.at ?? single?.at);
   const word = contextWords(tree, source, jump?.at ?? redecl?.at ?? single?.at);
+  const sup = superWord(tree, source, word?.at ?? jump?.at ?? redecl?.at ?? single?.at);
   const pm = positions(source);
-  const earlyErr = word ? new JSSyntaxError(word.ja, pm.loc(word.at), word.en)
+  const earlyErr = sup ? new JSSyntaxError(sup.ja, pm.loc(sup.at), sup.en)
+    : word ? new JSSyntaxError(word.ja, pm.loc(word.at), word.en)
     : jump ? new JSSyntaxError(jump.ja, pm.loc(jump.at), jump.en)
     : redecl ? new JSSyntaxError(redeclaredJa(redecl.name), pm.loc(redecl.at), redeclaredEn(redecl.name))
     : single && new JSSyntaxError(single.ja, pm.loc(single.at), single.en);

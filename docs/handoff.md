@@ -2,7 +2,7 @@
 
 この文書は、今の作業の状態だけを書く（過去の分は `docs/handoff-history.md` に移す。80 行まで）。
 
-## 0. 最新（2026-12-06。ループの 3 回目の起動で P2-005（値のない const）・P2-006（同じ名前の宣言）・P2-007（使えない所の break など）・P2-008（await・yield）・P2-009（1 つの文の所の宣言）を済ませた）
+## 0. 最新（2026-12-06。ループの 3 回目の起動で P2-005（値のない const）・P2-006（同じ名前の宣言）・P2-007（使えない所の break など）・P2-008（await・yield）・P2-009（1 つの文の所の宣言）、4 回目の起動で P2-011（引数の並びの残り）を済ませた）
 
 ### 今の状態
 
@@ -54,6 +54,9 @@
   （let は `Lexical declaration cannot appear in a single-statement context`・const・class は `Unexpected token`・関数は async・ジェネレーター・strict・非 strict の 4 つの文面）を本物と同じにした（`src/engine/parse.js` の `singleStatement`・`letAsName`）。
   `letAsName` の「`)`・`else`・`do` の後の let は名前」を木で見る形にし、`foo()\nlet x = 1;` が誤りになっていたのも直した
   - 範囲外で見つけたもの（直していない）：`with (a) function f() {}` は「with 文はまだ対応していません」が先に出る。`if (a) let let`・`let await`・`let get`・`let async` など V8 が別の字句にする語の後は、本物の文面（`Unexpected identifier 'let'`・`Unexpected reserved word` など）とずれるものがある
+- **ループ（4 回目の起動）で P2-011 を済ませた**：引数の並びの空の所（`f(1,,2)`・`f(...,1)`。変換が落ちていた）を `Unexpected token ','`、「=>」の前の誤り（`f(1 =>`・`f(a +\n1 =>`・`x = 1 =>`・`f(-1 =>`）を左の式の始まりの行の
+  `Malformed arrow function parameter list`、使えない所の super（関数の外・function の中・constructor でない所の `super(…)`・`super` だけ）を `'super' keyword unexpected here` にした（`src/engine/parse.js` の `argumentHole`・`malformedArrow`・`superWord`）。文字列の名前の `"constructor"` を constructor に組み直す（kind）のも直した
+  - 範囲外で見つけたもの（直していない）：`f((1) =>` は本物が `Invalid destructuring assignment target`。`f(!a =>`・`x = a +\nb =>` は Lezer が名前のアロー関数と読み、本物の Malformed とずれる。かっこの中の `x = (1 =>` も同じ（本物は Malformed）
 - 新しい JS 版の列は、評価器ができたら（Phase 2）`scripts/compare-three.mjs` の `ENGINES` と `tests/compare.test.js` に足す
 
 ### 次にやること
