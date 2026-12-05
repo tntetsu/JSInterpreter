@@ -90,6 +90,38 @@ test('回避 3・6：本物が構文エラーにする式を、同じ行・同�
   }
 });
 
+test('回避 8：strict でないスクリプトでは、let を名前に使える（acorn と同じ形）。宣言の let と見分ける', () => {
+  for (const src of [
+    'let = 5;\nconsole.log(let);', 'var let = 1;\nlet + 1;', 'for (let in {a: 1}) {}', 'let.x = 1;', 'x = let[0];', 'let(1);',
+    'f(let, 1);', '[let, b] = [1, 2];', 'let x = 1, y = let;', 'function let() {}', '(let) => 1;', 'x = { let };',
+    'const s = "let" + `let ${let}` + /let/.source; // let', 'if (1) let\nx = 2;', 'if (1) {} else let\nx = 2;',
+    // 宣言の let（次が名前・[・{。間の改行・コメントは関係ない）
+    'let\nx = 1;', 'let /* c */ x = 1;', 'let [a] = [1];', 'let\n[a] = [1];', 'let {b} = {b: 1};', 'for (let x of [1]) {}',
+    'for (let [a] of [[1]]) {}', 'x = 1\nlet y = 2;', '"use strict"; var o = { let: 1, let() {} }; o.let;',
+  ]) {
+    assert.equal(nodeCheck(src), null, `本物は通す：${src}`);
+    same(src);
+  }
+});
+
+test('回避 8：strict のコード（"use strict"・クラスの中）と、let・const の名前では、本物と同じ構文エラー', () => {
+  for (const src of [
+    '"use strict";\nlet = 5;', 'function f() { "use strict"; return let; }', 'class A { m() { return let; } }', 'class B extends let {}',
+    'function f(let) { "use strict"; }', '() => { "use strict"; let; };', 'let let = 1;', 'const let = 1;',
+    '"use strict"; [let] = [1];',
+  ]) {
+    const real = nodeCheck(src);
+    assert.ok(real, `本物は誤りにする：${src}`);
+    let mine = null;
+    try { parse(src); } catch (e) { mine = { line: e.loc.line, message: e.messageEn }; assert.ok(e instanceof JSSyntaxError); }
+    assert.deepEqual(mine, real, JSON.stringify(src));
+  }
+  // strict は内側へ引き継ぎ、外へは出ない。ディレクティブは文の並びの先頭だけ
+  assert.doesNotThrow(() => parse('function f() { "use strict"; }\nlet = 1;'));
+  assert.doesNotThrow(() => parse('f();\n"use strict";\nlet = 1;'));
+  assert.doesNotThrow(() => parse('"use strict" + 1;\nlet = 1;'));
+});
+
 test('++f() は、本物（V8）と同じく構文エラーにしない（実行したときの ReferenceError。acorn は構文エラーにする）', () => {
   assert.equal(nodeCheck('++f();\nf()--;'), null);
   assert.equal(parse('++f();\nf()--;').body[1].expression.argument.type, 'CallExpression');

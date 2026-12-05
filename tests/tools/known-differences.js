@@ -36,6 +36,10 @@ export const KNOWN = [
     match: ({ diff }) => /empty/.test(`${diff.states?.real ?? ''}${diff.out?.real ?? ''}`) },
   { id: 'D-009', engine: 'current', aspects: ['out', 'states'], match: ({ program }) => uses(program.code, /\bclass\s+\w+\s+extends\b/) },
   { id: 'D-010', engine: 'current', aspects: ['out', 'error', 'states'], match: ({ program }) => uses(program.code, /\b(async|await|setTimeout|Promise)\b/) },
+  { id: 'D-012', engine: 'current', aspects: ['out', 'error', 'states'],
+    match: ({ program, mine }) => !/^\s*(['"])use strict\1/.test(program.code)
+      // 宣言していない変数への代入、または function の中の this（クラスの中はいつも strict なので除く）
+      && (/^未定義の変数への代入/.test(mine.error?.message ?? '') || (/\bfunction\b[^]*?\bthis\b/.test(program.code) && !/\bclass\b/.test(program.code))) },
 ];
 
 /**

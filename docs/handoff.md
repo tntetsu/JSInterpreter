@@ -11,14 +11,16 @@
   - 道具：`tests/tools/`（本物 `node-oracle.js`・今の JS 版 `current-js.js`・変数の状態 `state-changes.js`・違いの見分け方 `known-differences.js`）。
     止まる所の合わせ方は [ADR-103](adr/ADR-103-comparison-with-real-node.md) に追記した
   - 194 本＋`tests/cases` 13 本のうち 205 本を比べ、175 本が本物と同じ。違う 30 本は、違いの一覧 [differences.md](differences.md) の 10 件に当たる（一覧にない違いは 0）
-  - テスト `tests/compare.test.js`（18 本）。`npm run compare` で 194 本を比べる。わざと壊す確認（mutation）は 42 通り
+  - テスト `tests/compare.test.js`（18 本）。`npm run compare` で 194 本を比べる。わざと壊す確認（mutation）は 46 通り
 - 新しい JS 版の列は、評価器ができたら（Phase 2）`scripts/compare-three.mjs` の `ENGINES` と `tests/compare.test.js` に足す
 
 ### 次にやること
 
 1. **段階 L（ループを作る）**：GoVisualizer の段階 L（`docs/loops/`・`scripts/loop.mjs`・進捗ファイル）を写す（[development-plan.md](development-plan.md) の 4 節）
 2. Phase 2（評価器の作り直し）：ADR-102 の形で `src/engine/` に評価器を作り、3 つで比べる。違いの一覧の「新しい JS 版」の列を埋める
-3. 田中さんが選んだもの（2026-12-06）：D-003 は `process.stdout.write` を新しい JS 版に用意する（Phase 2 で作る）、D-011 の `let = 5;` は構文エラーのまま
+3. 田中さんが選んだもの（2026-12-06）：D-003 は `process.stdout.write` を新しい JS 版に用意する（Phase 2 で作る）。
+   D-012：strict のモードと strict でないモードの両方を扱い、strict でないモードも本物に合わせる（宣言していない変数への代入を通す・関数の `this` はグローバル。ADR-102 の決定 7。Phase 2 で作る）。
+   D-011：それに合わせて `let = 5;` も本物に合わせると変更した → パーサーに回避 8 を入れて済み（ADR-101 の決定 9。コミット済み・push はまだ）
 
 ### 利用者とのやり取りで決まっていること
 

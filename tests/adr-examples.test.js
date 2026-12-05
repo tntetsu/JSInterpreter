@@ -30,3 +30,15 @@ test('ADR-101 例 3：-2 ** 2 は本物と同じ構文エラー（日本語の�
     return true;
   });
 });
+
+test('ADR-101 例 4：strict でないスクリプトでは let = 5; の let は名前（本物と同じ）。"use strict" では構文エラー', () => {
+  const e = parse('let = 5;').body[0].expression;
+  assert.equal(e.type, 'AssignmentExpression');
+  assert.deepEqual([e.left.type, e.left.name], ['Identifier', 'let']);
+  assert.throws(() => parse('"use strict";\nlet = 5;'), (err) => {
+    assert.equal(err.message, 'strict モードでは、let を名前に使えません');
+    assert.equal(err.messageEn, 'Unexpected strict mode reserved word');
+    assert.deepEqual(err.loc, { line: 2, column: 1 });
+    return true;
+  });
+});

@@ -96,6 +96,7 @@ const EXPECTED = {
   '06_while_break.js': [], '07_closure.js': [],
   '08_runtime_error.js': ['D-001'], '09_try_catch.js': ['D-001'], '10_class.js': ['D-009'],
   '11_hoisting.js': ['D-007'], '12_array_holes.js': ['D-008'], '13_async_order.js': ['D-010'],
+  '14_sloppy_mode.js': ['D-012'], '15_use_strict.js': [],
 };
 
 for (const p of ownCases()) {

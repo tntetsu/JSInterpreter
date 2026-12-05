@@ -1,6 +1,6 @@
 # ADR-101: パーサー — `@lezer/javascript` で読み、演算子の式は組み直して、acorn と同じ ESTree にする
 
-- ステータス: 採用（Phase 0）
+- ステータス: 採用（Phase 0）。2026-12-06 に決定 9（`let` を名前に使う所）を追記
 - 日付: 2026-12-06
 
 ## 背景
@@ -17,6 +17,7 @@ Phase 0 で `@lezer/javascript`（1.5.7）を調べた結果（[phase0-report.md
   - 引数のかっこのない `new` を弱く結ぶ（`new A + 1` を `new (A + 1)`）
   - `**` を左から結ぶ（`a ** b ** c` を `(a ** b) ** c`。本物は右から）
 - **本物が構文エラーにする所を誤りにしない**：`-x ** 2`・`a ?? b || c`・`a + b = 1`（`a + (b = 1)` と読む）・`a + x => x`・閉じていない文字列（行の終わりで閉じたことにする）・引数のない `yield` を名前と読む
+- `let` をいつもキーワードとして読む。strict でないスクリプトでは `let = 5;`・`console.log(let)` の `let` は名前（本物は通す）だが、Lezer は誤りにする（`f(let, 1)` は JSX と読み違える）
 - 読む段階で本物が調べる誤り（同じ名前の `let` を 2 回・`const` に値がない・ループの外の `break`・`async` の外の `await` など。V8 の early errors）は、Lezer はもともと調べない
 
 ## 利用者に見える例
@@ -28,6 +29,8 @@ Phase 0 で `@lezer/javascript`（1.5.7）を調べた結果（[phase0-report.md
 console.log(-x++);                              // -(x++)。x は 1 増える
 let y = -2 ** 2;                                // 本物と同じ構文エラー：「** の左に -・! などを付けるときは、かっこで囲みます」
                                                 //   Unary operator used immediately before exponentiation expression. …
+let = 5;                                        // strict でないスクリプトでは、let は名前（本物と同じ。例 4）
+                                                //   "use strict" の下では構文エラー：Unexpected strict mode reserved word
 ```
 
 ## 決定
@@ -40,9 +43,14 @@ let y = -2 ** 2;                                // 本物と同じ構文エラ�
 6. `++f()`・`f()--` は、本物（V8）と同じく構文エラーにしない（実行したときの `ReferenceError`。acorn は構文エラーにする。本物に合わせる）
 7. **まだ扱わない構文**は「〜はまだ対応していません」と説明する（`JSUnsupportedError`）：`import`・`export`・`with`・`using`・デコレーター・`accessor`
 8. **early errors**（読む段階で本物が調べる誤り）は、Phase 2 で、名前の表（スコープ）を作る所で調べる。それまでは、本物が構文エラーにするプログラムを通すことがある（[phase0-report.md](../phase0-report.md) の 3.3 節の表）
+9. **`let` を名前に使う所（回避 8。2026-12-06 追記。違いの一覧の D-011・D-012 で、田中さんが本物に合わせると選んだ）**：
+   読む前に、名前として使った `let` を同じ長さの名前（ソースにない `$$l` など）に置き換える（`letAsName`）。名前は元のソースから取るので、AST では `let` のまま。
+   見分け方：Lezer が宣言のキーワードと読んだ所（文の始まり・`for` の見出し）で、次が名前（`in`・`instanceof` を除く）・`[`・`{` なら宣言（`let` と次の名前の間の改行・コメントは関係ない）。
+   `)`・`extends`・`else`・`do` の次は宣言にならない（1 つの文しか書けない所）。それ以外の `let` は名前（文字列・コメント・正規表現・プロパティの名前の中は除く）。
+   strict のコード（プログラム・関数の先頭の `"use strict"`、クラスの中。内側へ引き継ぐ）で名前の `let` を使ったら、本物と同じ構文エラー（`Unexpected strict mode reserved word`）。`let let = 1;`・`const let = 1;` も本物と同じ構文エラー（`let is disallowed as a lexically bound name`）
 
 ## 影響
 
-- 確かめ方：194 本と、構文の例 45 個（2 個は early errors で違う）と、乱数で作った式 15,000 個が acorn と同じ（テストでは 2,000 個）。初学者のよくある構文の誤り 30 件のうち、23 件で誤りの有無、21 件で行、16 件で文面が本物と同じ
+- 確かめ方：194 本と、構文の例 45 個（2 個は early errors で違う）と、乱数で作った式 15,000 個が acorn と同じ（テストでは 2,000 個）。初学者のよくある構文の誤り 30 件のうち、24 件で誤りの有無、21 件で行、16 件で文面が本物と同じ（回避 8 で `let = 5;` が本物と同じになった）
 - `@lezer/javascript` の版を上げたら、`tests/engine-parse.test.js`（乱数の式・回避ごとの例）が、回避が要るかを教える
 - 構文エラーの文面を本物にそろえる残り（`missing ) after argument list`・`Invalid or unexpected token`・`Invalid left-hand side in assignment` など）は Phase 2 で広げる（このリポジトリで直す）

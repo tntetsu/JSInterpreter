@@ -14,6 +14,9 @@
  *   5. 引数のかっこのない `new` を弱く結ぶ（`new A + 1` を `new (A + 1)` と読む）。→ 木を組み替える
  *   6. 演算子の被演算子に、かっこのない代入・アロー関数を認める（`a + b = 1` を `a + (b = 1)` と読む）。→ 構文エラーにする
  *   7. `**` を左から結ぶ（`a ** b ** c` を `(a ** b) ** c` と読む）。
+ *   8. `let` をいつもキーワードと読む（strict でないスクリプトでは `let = 5`・`console.log(let)` の `let` は名前）。
+ *      → 名前として使った `let` を、読む前に同じ長さの名前に置き換える（letAsName）。名前は元のソースから取るので `let` のまま。
+ *      strict のコード（"use strict"・クラスの中）では、本物と同じく構文エラーにする
  *   2・4・5・7 は、演算子の式を「被演算子（前置の演算子付き）と演算子の並び」に平らにし、JS の優先順位の表で組み直す（opExpr）。
  *   被演算子の中（呼び出し・メンバー・リテラル・関数）は Lezer の木をそのまま使う（GoVisualizer の ADR-001 と同じ考え）
  */
@@ -48,11 +51,73 @@ function firstError(tree) {
   return err;
 }
 
+/** source の中にない、長さ 3 の名前（回避 8 の置き換えに使う） */
+function placeholder(source) {
+  const cs = ['$', '_', 'l', 'L'];
+  const names = ['$', '_'].flatMap(a => cs.flatMap(b => cs.map(c => a + b + c)));
+  return names.find(name => !source.includes(name)) ?? '$$$';   // 32 個がすべてソースにあることは、まずない
+}
+
+/** let の次の、空白・コメントを飛ばした文字の位置 */
+function nextToken(src, p) {
+  for (;;) {
+    while (p < src.length && /\s/.test(src[p])) p++;
+    if (src.startsWith('//', p)) { while (p < src.length && src[p] !== '\n') p++; continue; }
+    if (src.startsWith('/*', p)) { const e = src.indexOf('*/', p + 2); p = e < 0 ? src.length : e + 2; continue; }
+    return p;
+  }
+}
+
+/** let の語が、コードでない所（文字列・コメント・正規表現）か、プロパティの名前・ラベルの中にあるか */
+const NOT_CODE = new Set(['String', 'TemplateString', 'LineComment', 'BlockComment', 'RegExp', 'PropertyName', 'PropertyDefinition', 'Label']);
+
+/** let を宣言のキーワードとして読める所（文の始まり・for の見出し） */
+const DECL = new Set(['VariableDeclaration', 'ForSpec', 'ForInSpec', 'ForOfSpec']);
+
+/**
+ * 回避 8：名前として使った `let` を、同じ長さの名前に置き換えたソースを返す。
+ * Lezer が `let` のキーワードと読んだ所は、次が名前（in・instanceof を除く）・[・{ なら宣言（本物と同じ。`let` と次の
+ * 名前の間の改行は関係ない）、そうでなければ名前。Lezer が宣言でない所（誤りの印（⚠）の中など）に置いた `let` も名前
+ * （`f(let, 1)` は JSX と読み違える）
+ */
+function letAsName(source) {
+  let src = source;
+  const name = placeholder(source);
+  for (let round = 0; round < 20; round++) {
+    const tree = parser.parse(src);
+    const at = [];
+    for (const m of src.matchAll(/(?<![\w$.\u0080-\uffff])let(?![\w$\u0080-\uffff])/g)) {
+      const n = tree.resolveInner(m.index + 1, 0);
+      let code = true;
+      for (let a = n; a && a.name !== 'Interpolation'; a = a.parent) {
+        if (!NOT_CODE.has(a.name)) continue;
+        // `${let}`：Lezer は閉じていない ${ の中を、テンプレートの文字と読むことがある
+        const p = m.index;
+        if (a.name === 'TemplateString' && a.getChildren('Interpolation').some(c => c.from <= p && (p < c.to || c.lastChild?.name !== 'InterpolationEnd'))) break;
+        code = false;
+        break;
+      }
+      if (!code) continue;
+      const before = /([\w$]+|\S)\s*$/.exec(src.slice(0, m.index).replace(/\/\/[^\n]*$/gm, ''))?.[1];
+      if (n.name === 'let' && DECL.has(n.parent?.name) && !/^(\)|extends|else|do)$/.test(before ?? '')) {
+        const p = nextToken(src, m.index + 3);
+        const word = /^[A-Za-z_$\u0080-\uffff][\w$\u0080-\uffff]*/.exec(src.slice(p))?.[0];
+        if ((word && word !== 'in' && word !== 'instanceof') || src[p] === '[' || src[p] === '{') continue;
+      }
+      at.push(m.index);
+    }
+    if (!at.length) return src;
+    for (const p of at) src = src.slice(0, p) + name + src.slice(p + 3);
+  }
+  /* c8 ignore next */
+  return src;
+}
+
 /**
  * 回避 1：分割代入の左辺を空白にして読み直す。左辺の範囲（covers）と、読めた木を返す
  */
 function parseWithCovers(source) {
-  let src = source;
+  let src = letAsName(source);
   const covers = new Map();
   for (;;) {
     const tree = parser.parse(src);
@@ -115,6 +180,25 @@ class Converter {
     this.pm = positions(source);
     this.parens = new WeakSet(); // かっこで囲んだ式（組み直さない・?? の混ぜ方を調べない）
     this.opAt = new WeakMap();   // 二項演算子の式 → 演算子の位置（構文エラーの位置）
+    this.strict = false;         // strict のコードの中か（"use strict"・クラスの中）
+  }
+
+  /** 文の並びの先頭に "use strict" があるか（ディレクティブ） */
+  useStrict(list) {
+    for (const s of list) {
+      if (s.name === 'Hashbang') continue;
+      const k = this.kids(s);
+      if (s.name !== 'ExpressionStatement' || k[0]?.name !== 'String' || !(k.length === 1 || k[1].name === ';')) return false;
+      if (this.text(k[0]).slice(1, -1) === 'use strict') return true;
+    }
+    return false;
+  }
+
+  /** strict のコードの中で f を動かす（strict は内側へ引き継ぐ） */
+  withStrict(on, f) {
+    const outer = this.strict;
+    this.strict = outer || on;
+    try { return f(); } finally { this.strict = outer; }
   }
 
   kids(n) {
@@ -242,7 +326,8 @@ class Converter {
   // ── プログラム・文 ─────────────────────────────────────────────
   program() {
     const top = this.tree.topNode;
-    return this.node('Program', 0, this.src.length, { body: this.body(this.kids(top)), sourceType: 'script' });
+    const list = this.kids(top);
+    return this.withStrict(this.useStrict(list), () => this.node('Program', 0, this.src.length, { body: this.body(list), sourceType: 'script' }));
   }
 
   body(list) {
@@ -307,6 +392,9 @@ class Converter {
     const rest = k.slice(1).filter(c => c.name !== ';');
     const declarations = this.groups(rest).map(g => {
       const id = this.pattern(g[0]);
+      if (kind !== 'var' && id.type === 'Identifier' && id.name === 'let') {
+        throw this.syntax('let・const で宣言する名前に let は使えません', g[0].from, 'let is disallowed as a lexically bound name');
+      }
       const init = g[1]?.name === 'Equals' ? this.expr(g[2]) : null;
       const last = g[g.length - 1];
       return this.node('VariableDeclarator', g[0].from, last.to, { id, init });
@@ -384,10 +472,10 @@ class Converter {
     const outer = this.inGenerator;
     this.inGenerator = generator;
     try {
-      return this.node(type, n.from, n.to, {
-        id: idNode ? this.ident(idNode) : null, expression: false, generator, async,
-        params: this.params(params), body: this.funcBody(body),
-      });
+      const id = idNode ? this.ident(idNode) : null;   // 関数の名前は、関数の外の strict に従う
+      return this.withStrict(this.useStrict(this.inner(body)), () => this.node(type, n.from, n.to, {
+        id, expression: false, generator, async, params: this.params(params), body: this.funcBody(body),
+      }));
     } finally { this.inGenerator = outer; }
   }
 
@@ -412,11 +500,13 @@ class Converter {
   arrow(n) {
     const k = this.kids(n);
     const async = k[0].name === 'async';
-    const params = this.params(k.find(c => c.name === 'ParamList'));
     const b = k[k.length - 1];
     const isBlock = b.name === 'Block';
-    return this.node('ArrowFunctionExpression', n.from, n.to, {
-      id: null, expression: !isBlock, generator: false, async, params, body: isBlock ? this.funcBody(b) : this.expr(b),
+    return this.withStrict(isBlock && this.useStrict(this.inner(b)), () => {
+      const params = this.params(k.find(c => c.name === 'ParamList'));
+      return this.node('ArrowFunctionExpression', n.from, n.to, {
+        id: null, expression: !isBlock, generator: false, async, params, body: isBlock ? this.funcBody(b) : this.expr(b),
+      });
     });
   }
 
@@ -425,12 +515,12 @@ class Converter {
     const idNode = k.find(c => c.name === 'VariableDefinition');
     const ext = k.findIndex(c => c.name === 'extends');
     const bodyNode = k[k.length - 1];
-    const body = this.inner(bodyNode).filter(c => c.name !== ';').map(c => this.classItem(c));
-    return this.node(type, n.from, n.to, {
+    // クラスは、名前・extends の式・中身のすべてが strict のコード
+    return this.withStrict(true, () => this.node(type, n.from, n.to, {
       id: idNode ? this.ident(idNode) : null,
       superClass: ext >= 0 ? this.expr(k[ext + 1]) : null,
-      body: this.node('ClassBody', bodyNode.from, bodyNode.to, { body }),
-    });
+      body: this.node('ClassBody', bodyNode.from, bodyNode.to, { body: this.inner(bodyNode).filter(c => c.name !== ';').map(c => this.classItem(c)) }),
+    }));
   }
 
   /** 修飾（static・async・get・set・*）と名前を読む */
@@ -446,7 +536,7 @@ class Converter {
 
   propKey(c) {
     switch (c.name) {
-      case 'PropertyDefinition': case 'PropertyName': case 'VariableDefinition': return this.ident(c);
+      case 'PropertyDefinition': case 'PropertyName': case 'VariableDefinition': return this.node('Identifier', c.from, c.to, { name: this.text(c) });
       case 'PrivatePropertyDefinition': case 'PrivatePropertyName':
         return this.node('PrivateIdentifier', c.from, c.to, { name: this.text(c).slice(1) });
       case 'Number': case 'String': return this.expr(c);
@@ -460,10 +550,10 @@ class Converter {
     const outer = this.inGenerator;
     this.inGenerator = mods.has('Star');
     try {
-      return this.node('FunctionExpression', params.from, body.to, {
+      return this.withStrict(this.useStrict(this.inner(body)), () => this.node('FunctionExpression', params.from, body.to, {
         id: null, expression: false, generator: mods.has('Star'), async: mods.has('async'),
         params: this.params(params), body: this.funcBody(body),
-      });
+      }));
     } finally { this.inGenerator = outer; }
   }
 
@@ -487,7 +577,12 @@ class Converter {
   }
 
   // ── パターン ───────────────────────────────────────────────
-  ident(n) { return this.node('Identifier', n.from, n.to, { name: this.text(n) }); }
+  ident(n) {
+    const name = this.text(n);
+    // 回避 8：名前の let（置き換えた所）。strict のコードでは使えない
+    if (name === 'let' && this.strict) throw this.syntax('strict モードでは、let を名前に使えません', n.from, 'Unexpected strict mode reserved word');
+    return this.node('Identifier', n.from, n.to, { name });
+  }
 
   pattern(n) {
     if ((n.name === 'ArrayPattern' || n.name === 'ObjectPattern') && this.covers.has(n.from)) return this.coverPattern(n.from);
@@ -528,11 +623,13 @@ class Converter {
   /** 回避 1：空白にした左辺を、元のソースから式として読み、パターンに直す */
   coverPattern(from) {
     const to = this.covers.get(from);
-    const masked = blank(this.src.slice(0, from)) + this.src.slice(from, to) + blank(this.src.slice(to));
+    const src = letAsName(this.src);
+    const masked = blank(src.slice(0, from)) + src.slice(from, to) + blank(src.slice(to));
     const tree = exprParser.parse(masked);
     const err = firstError(tree);
     if (err) throw this.syntax('分割代入の左辺が読めません', err.from, 'Invalid destructuring assignment target');
     const sub = new Converter(this.src, tree, new Map());
+    sub.strict = this.strict;
     return sub.toPattern(sub.expr(this.kids(tree.topNode)[0]));
   }
 
