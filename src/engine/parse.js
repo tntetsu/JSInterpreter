@@ -820,6 +820,28 @@ function errorAt(source, err, pm) {
   return new JSSyntaxError(`ここで「${tok}」は書けません`, pm.loc(p), en);
 }
 
+/**
+ * 呼び出しの引数の並びで、引数の後に「,」でも「)」でもないものが来た（閉じかっこ忘れ・「,」の書き忘れ）なら、引数の終わりの位置を返す。
+ * 本物（V8）は `missing ) after argument list` を、引数の最後の字の行で出す（次の字の行ではない）。
+ * `f(1 =>`（矢印）は本物が別の文面にするので、ここでは扱わない
+ */
+function unclosedArgumentEnd(source, err) {
+  let first = err, prev = err.prevSibling;
+  while (prev && SKIP.has(prev.name)) { first = prev; prev = prev.prevSibling; }
+  // Lezer は、名前の後の誤りを、名前のノードの中に入れる（`f(a b)` は VariableName(⚠)、`f(a /* x */ b)` は VariableName(BlockComment, ⚠)）。
+  // 名前が引数の右の端（`f(a = b c)`・`f(x => y z)` など）なら、引数はそこで終わっている
+  if (!prev && err.parent.name === 'VariableName') {
+    let n = err.parent;
+    while (n.parent.name !== 'ArgList' && n.parent.to === n.to) n = n.parent;
+    if (n.parent.name !== 'ArgList') return null;
+    let end = first.from;
+    while (/\s/.test(source[end - 1])) end--;
+    return end;
+  }
+  if (err.parent.name !== 'ArgList' || err.firstChild?.name === 'Arrow') return null;
+  return prev.name === '(' || prev.name === ',' ? null : prev.to;
+}
+
 /** ソース → ESTree の Program */
 export function parse(source) {
   const { tree, covers, err } = parseWithCovers(source);
@@ -829,6 +851,8 @@ export function parse(source) {
     tree.iterate({ to: err.from, enter(n) { if (open) return false; if (n.name === 'String') { const t = source.slice(n.from, n.to); if (t.length < 2 || t.at(-1) !== t[0]) open = n.from; } } });
     const pm = positions(source);
     if (open !== null) throw new JSSyntaxError('文字列が閉じていません（同じ行のうちに、引用符で閉じます）', pm.loc(open), 'Invalid or unexpected token');
+    const argEnd = unclosedArgumentEnd(source, err);
+    if (argEnd !== null) throw new JSSyntaxError('関数を呼ぶときの引数の並びが閉じていません（「)」の閉じ忘れか、引数の間の「,」の書き忘れ）', pm.end(argEnd), 'missing ) after argument list');
     throw errorAt(source, err, pm);
   }
   return new Converter(source, tree, covers).program();

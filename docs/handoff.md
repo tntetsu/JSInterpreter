@@ -2,7 +2,7 @@
 
 この文書は、今の作業の状態だけを書く（過去の分は `docs/handoff-history.md` に移す。80 行まで）。
 
-## 0. 最新（2026-12-06。段階 L の仕組みは済み。最初の 1 回は田中さんの起動を待つ）
+## 0. 最新（2026-12-06。ループの 1 回目（P2-001）は人に返り、人のセッションで片付けた）
 
 ### 今の状態
 
@@ -15,13 +15,16 @@
   - `handoff-gate.py` は、ループの実行中（`.loop/running`）は人のセッションを止めない。確認の印の対象に `scripts/loop.mjs` を足した
   - 進捗 [progress.md](progress.md)：最初の項目は、評価器がまだないので、パーサーの構文エラーの残り（P2-001〜010。Phase 0 の 30 件のうち本物とそろわない 13 件から）
   - 確認：`npm test`（node:test 90・jest 316）・`coverage:check`（行 100%）・わざと壊す確認（mutation）68 通りすべて通った
+- **ループの 1 回目（P2-001）は人に返った**（記録 0001。227 秒・1.5 ドル。[loops/inbox.md](loops/inbox.md) の 2026-12-06 の項目）
+  - 原因は人のセッションの誤り：直下に置くもののテスト（Cpp-HAR-006）が `.loop/` を許さず、ループの間は `npm test` が必ず落ちた → `.loop` を足した（[HAR-002](harness/HAR-002-loop-dir-not-allowed-at-root.md)）
+  - ループの差分（`.loop/P2-001.patch`。`missing ) after argument list`）を当てて確認を流し、人のセッションでコミットした。P2-001 は済み。inbox の項目は「済み」
+  - ループが見つけた範囲外の 3 つ（`f(1,,2)` で変換が落ちる など）は進捗の P2-011 にした
 - 新しい JS 版の列は、評価器ができたら（Phase 2）`scripts/compare-three.mjs` の `ENGINES` と `tests/compare.test.js` に足す
 
 ### 次にやること
 
 1. push は済み（2026-12-06、田中さんの了承）
-2. **田中さんがループの最初の 1 回を起動した（2026-12-06）**：`node scripts/loop.mjs --items 1`（費用がかかるので起動は田中さん。`--dry-run` は通った：次の項目は P2-001）。
-   終わったら、各回の記録（loops/README.md の 6 節）・`git log`・`inbox.md` を見て、仕組みの直す所を探す
+2. 片付けをコミットしたら push の許可を田中さんに尋ねる。その後、田中さんが次を起動する（`node scripts/loop.mjs --items 1` か、回数を増やす。次の項目は P2-002）
 3. Phase 2（評価器の作り直し）：ADR-102 の形で `src/engine/` に評価器の骨組みを人のセッションで作り、その後の項目を進捗に足す
 4. 田中さんが選んだもの（2026-12-06）：D-003 は `process.stdout.write` を新しい JS 版に用意する。D-012 は strict でないモードも本物に合わせる（ADR-102 の決定 7）。
    D-011（`let = 5;`）はパーサーの回避 8 で済み（ADR-101 の決定 9）。どれも評価器の分は Phase 2 で作る

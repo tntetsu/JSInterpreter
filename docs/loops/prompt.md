@@ -11,6 +11,7 @@
    - 構文エラーは `tests/engine-parse.test.js` に、`nodeCheck`（`tests/tools/node-check.js`）と行・英語の文面が同じことを確かめる例を足す
    - 動くプログラムは `tests/cases/NN_*.js` に足し、`tests/compare.test.js` の `EXPECTED` に今の JS 版の違いの番号を書く。`npm run compare` で 3 つ（新しい JS 版・今の JS 版・本物）を比べる
    - 本物で動かして正解を確かめてから直す（`node main.js`・`node -e` で `vm.Script`）。時刻・乱数に頼る出力は比べない
+   - 使い捨てのファイル（試しのスクリプト・ログ）は、セッションの一時ディレクトリ（`/tmp/claude-…`）に置く。`/tmp` の直下などリポジトリの外は hook が止める（HAR-002）
 3. 新しいエンジン（`src/engine/`）を直す。エラーは、英語は本物（Node）と同じ文面、日本語は初学者向けの説明（`messageEn` と `message`）。
    今の JS 版（`src/lexer/`・`src/parser/`・`src/interpreter/`）と共通コア（`src/core/`）は変えない（hook が止める）
 4. 確認を流し、すべて通す：`npm test`・`npm run coverage:check`・テストを変えたら `npm run mutation:check`。

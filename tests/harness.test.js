@@ -245,7 +245,7 @@ import { readdirSync } from 'node:fs';
 
 test('リポジトリの直下には、決まったものしか置かない（コマンドの途中の失敗で、ファイルが直下に書かれたのを見つける。Cpp-HAR-006）', () => {
   const allowed = new Set([
-    '.git', '.github', '.claude', '.gitignore', '.harness', 'CLAUDE.md', 'LICENSE', 'README.md', 'README.ja.md',
+    '.git', '.github', '.claude', '.gitignore', '.harness', '.loop', 'CLAUDE.md', 'LICENSE', 'README.md', 'README.ja.md',
     'docs', 'examples', 'scripts', 'src', 'tests', 'web', 'node_modules', 'package.json', 'package-lock.json',
   ]);
   const stray = readdirSync(ROOT).filter(f => !allowed.has(f));

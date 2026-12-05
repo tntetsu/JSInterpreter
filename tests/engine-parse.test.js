@@ -90,6 +90,36 @@ test('回避 3・6：本物が構文エラーにする式を、同じ行・同�
   }
 });
 
+test('P2-001：呼び出しの閉じかっこ忘れ・「,」の書き忘れは、本物と同じ missing ) after argument list（引数の最後の字の行）', () => {
+  const sameAsNode = (src) => {
+    const real = nodeCheck(src);
+    let mine = null;
+    try { parse(src); } catch (e) { mine = { line: e.loc.line, message: e.messageEn }; assert.ok(e instanceof JSSyntaxError); assert.ok(e.message.length > 0); }
+    assert.deepEqual(mine, real, JSON.stringify(src));
+  };
+  // 引数の並びの途中で終わる形・別の字が来る形
+  for (const src of [
+    'console.log("a";', 'console.log("a";\n', 'f(1, 2;', 'f(1', 'f(a, b', 'f(a\n', 'f(1, 2\n', 'f(a, b}', 'f(a]', 'f(1 {', 'f(1 @',
+    'f(a b);', 'f(1 2)', 'f("a" "b")', 'f(1, 2 3, 4)', 'a.b(c d)', 'f(a.b c)', 'f(a, ...b c)', 'f(a = b c)',
+    'f(x => x;', 'new A(1;', 'f(...a;', 'a?.(1;', 'f(1)(2;', 'f(a)(b;', 'tag`x`(1;', 'f(g(1);', 'f((1);', 'f(function(){};',
+    'f({a:1};', 'f([1];', 'f(`a`;', 'f(a ? b : c;', 'f(-1;', 'f(a++;', 'f(new A;', 'f(a[0];',
+    'class A extends B { constructor() { super(1; } }',
+    // 行は、次の字ではなく引数の最後の字の行
+    'f(1\nlet x = 2;', 'console.log("a"\nconsole.log("b");', 'f(a,\n b;', 'x = f(1\n+ 2;', 'f(1 // c\n2)', 'f(1 /* c */\n2)', 'f(a\n/* x */ b)',
+    'f(a /* x */ /* y */ b)', 'f(a // x\n b)', 'f(a.b /* x */\nc)', 'f(1 /* x */ 2)',
+    'f(x => y z)', 'f(a ? b : c d)', 'f(-a b)', 'f(a + b c)', 'f(a = b /* x */\nc)', 'f(a, ...b\nc)', 'f(a b',
+  ]) {
+    assert.equal(nodeCheck(src)?.message, 'missing ) after argument list', `本物の文面：${src}`);
+    sameAsNode(src);
+  }
+  // 引数の並びの外・引数の中の誤り・引数がまだない所は、別の文面のまま（本物と同じ）
+  for (const src of ['f(1,', 'f(', 'f(,)', 'f(1 +;', 'f(a)b', 'f(a) {', 'if (f(1) {}', 'f(a);)', 'import(a;', 'f(function () { a b });', 'f(() => { x y });']) {
+    assert.notEqual(nodeCheck(src)?.message, 'missing ) after argument list', `本物の文面：${src}`);
+    sameAsNode(src);
+  }
+  for (const src of ['f(a,);', 'f(a, b)(c);', 'f(1 /* c */, 2);']) assert.doesNotThrow(() => parse(src), src);
+});
+
 test('回避 8：strict でないスクリプトでは、let を名前に使える（acorn と同じ形）。宣言の let と見分ける', () => {
   for (const src of [
     'let = 5;\nconsole.log(let);', 'var let = 1;\nlet + 1;', 'for (let in {a: 1}) {}', 'let.x = 1;', 'x = let[0];', 'let(1);',
@@ -132,7 +162,8 @@ test('++f() は、本物（V8）と同じく構文エラーにしない（実行
 test('構文エラーの日本語の説明と位置（行・桁）', () => {
   const at = (src) => { try { parse(src); } catch (e) { return { line: e.loc.line, column: e.loc.column, ja: e.message, name: e.name }; } return null; };
   assert.deepEqual(at('let x = 1;\nlet y = (2;'), { line: 2, column: 11, ja: 'ここで「;」は書けません', name: 'SyntaxError' });
-  assert.equal(at('f(1').ja, 'プログラムが途中で終わっています（かっこの閉じ忘れなど）');
+  assert.equal(at('f(1,').ja, 'プログラムが途中で終わっています（かっこの閉じ忘れなど）');
+  assert.deepEqual(at('f(1\nlet x = 2;'), { line: 1, column: 3, ja: '関数を呼ぶときの引数の並びが閉じていません（「)」の閉じ忘れか、引数の間の「,」の書き忘れ）', name: 'SyntaxError' });
   assert.equal(at('let x = `a${}`;').ja, '${ } の中に式を書きます');
   assert.equal(at('let x = /(/;').name, 'SyntaxError');
   assert.equal(at('let x = 1 # 2;').ja, 'ここで「#」は書けません');

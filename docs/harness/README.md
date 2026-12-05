@@ -37,6 +37,7 @@ Cpp-HAR-001〜035 のうち、画面の道具に付いたもの（Cpp-HAR-004 �
 | HAR | 失敗・きっかけ | 仕組み | 状態 |
 |---|---|---|---|
 | [001](HAR-001-ci-checkout-is-protected-name.md) | CI の取り出し先が `…/JSInterpreter/JSInterpreter` で、運用中の master を守る hook が自分自身を止めた（最初の CI） | `ci-js-lezer.yml` の取り出し先・`protect-production.py` が自分のリポジトリを守る対象に入れない・`tests/harness.test.js`・わざと壊す確認（mutation）に 2 通り | 済み |
+| [002](HAR-002-loop-dir-not-allowed-at-root.md) | ループの 1 回目：直下に置くもののテストが `.loop/` を許さず、`npm test` が必ず落ちて人に返った（写すときに GoVisualizer との差を見なかった） | `tests/harness.test.js` の許す一覧に `.loop`・1 回分の指示に一時ファイルの置き場所 | 済み |
 
 ## エージェントが使う道具
 
