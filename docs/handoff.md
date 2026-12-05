@@ -2,7 +2,7 @@
 
 この文書は、今の作業の状態だけを書く（過去の分は `docs/handoff-history.md` に移す。80 行まで）。
 
-## 0. 最新（2026-12-06。ループの 3 回目の起動で P2-005（値のない const）・P2-006（同じ名前の宣言）を済ませた）
+## 0. 最新（2026-12-06。ループの 3 回目の起動で P2-005（値のない const）・P2-006（同じ名前の宣言）・P2-007（使えない所の break など）を済ませた）
 
 ### 今の状態
 
@@ -39,6 +39,11 @@
 - **ループ（3 回目の起動）で P2-006 を済ませた**：同じ名前の宣言（`let x; let x;`・`let` と `var`・`const` と `function`・引数と `let`・`for (let i = 0, i < 3, i++)`）を、
   本物と同じ 2 回目の名前の行の `Identifier 'x' has already been declared` にした（`src/engine/parse.js` の `redeclared`。Lezer の木で範囲を追う。誤りの前のものも先に出す）
   - 範囲外で見つけたもの（直していない）：引数どうしの重なり（`(a, a) => 1`・`function f(a = 1, a) {}`・strict の `function f(a, a)`）は本物が `Duplicate parameter name not allowed in this context`。今は通す
+- **ループ（3 回目の起動）で P2-007 を済ませた**：ループ・switch の外の `break`・`continue`、ないラベル、ループでないラベルへの `continue`、関数の外（static ブロックも）の `return` を、
+  本物と同じキーワードの行の `Illegal break statement` などにした（`src/engine/parse.js` の `illegalJump`。V8 のラベルの規則：if・with はラベルを中に渡す、ラベル付きの try はブロック扱い。誤りの前のものも先に出す）
+  - 範囲外で見つけたもの（直していない）：同じラベルを入れ子に付ける（`a: a: ;`・`a: { a: ; }`）は本物が `Label 'a' has already been declared`。今は通す。
+    `continue /*\n*/ a;` は本物が行の変わり目でラベルのない文にするが、Lezer はラベルと読み、AST も label を持つ（誤りの判定だけ直した）。
+    `with` の中の誤った `continue` は、本物は構文エラーだが、今は「with 文はまだ対応していません」が先に出る
 - 新しい JS 版の列は、評価器ができたら（Phase 2）`scripts/compare-three.mjs` の `ENGINES` と `tests/compare.test.js` に足す
 
 ### 次にやること

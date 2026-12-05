@@ -381,3 +381,57 @@ test('P2-006：同じ名前の宣言は、本物と同じ Identifier \'x\' has a
   assert.deepEqual(ja('for (let i = 0, i < 3, i++) {}'), [msg('i'), 1, 17]);
   assert.deepEqual(ja('let total;\n  function total() {}'), [msg('total'), 2, 12]);
 });
+
+test('P2-007：使えない所の break・continue・return、ないラベルは、本物と同じ文面（キーワードの行）。ループ・switch・関数の中は通す', () => {
+  const sameAsNode = (src) => {
+    const real = nodeCheck(src);
+    let mine = null;
+    try { parse(src); } catch (e) { mine = { line: e.loc.line, message: e.messageEn }; assert.ok(e instanceof JSSyntaxError); }
+    assert.deepEqual(mine, real, JSON.stringify(src));
+  };
+  for (const src of [
+    // ループ・switch の外の break、ループの外の continue、関数の外の return
+    'break;', 'continue;', 'return;', 'return 1;', 'if (1) break;', 'a: { break; }', 'a: { continue; }', 'switch (1) { case 1: continue; }',
+    'break\n;', 'break\na;', 'continue\na;', 'continue /*\n*/ a;', 'a: {\n continue /*\n*/ a; }', 'return\n;', 'return /*\n*/ 1;',
+    // 関数・static ブロックの中からは、外のループ・ラベルは見えない。static ブロックの中の return
+    'while (1) { function f() { break; } }', 'while(1) { () => { continue; } }', 'x = { m() { break; } }', 'while (1) { x = { a: (() => { break; }) } }',
+    'x = `${() => { break; }}`', 'class A { static { break; } }', 'while(1) { x = class { static { break; } } }', 'class A { static { return; } }',
+    'class A { static { while(1) break; return; } }', 'a: while (1) { function f() { break a; } }', 'a: while(1) { class A { static { continue a; } } }',
+    // ないラベル
+    'break a;', 'continue a;', 'break /* c */ a;', 'break a\n;', 'a: { }\nbreak a;', 'a: var x = 1; break a;', 'a: { b: ; break b; }', 'a: { b: ; continue b; }',
+    'while(1) { a: x; continue a; }', 'for(;;) { a: continue a; }', 'a: if (1) continue a;', 'a: if (1) ; else continue a;', 'label: function f() { break label; }',
+    'while (1) { a: function f() {} continue a; }',
+    // ループでないラベルへの continue
+    'a: { continue a; }', 'a: { { continue a; } }', 'a: b: { continue a; }', 'a: { b: while(1) continue a; }', 'a: while(1) { b: { continue b; } }',
+    'while(1) { a: switch(1) { case 1: continue a; } }', 'while(1) { a: try { continue a; } finally {} }', 'while(1) { a: if (1) { continue a; } }',
+    'a: if (1) while(1) continue a;',
+    // 先に出会う誤り
+    'x = 1;\nbreak;\nlet y = ;', 'let y = ;\nbreak;', 'return\n1 +;', 'break;\nlet x; let x;', 'let x; let x;\nbreak;', 'continue;\nlet x; let x;',
+    'while(1) { let x; let x; } break;', 'if (1) break; let x; let x;', 'break;\n1 = 2;', '1 = 2;\nbreak;', 'break;\nconst x;', 'return;\n#',
+  ]) {
+    assert.ok(nodeCheck(src), `本物は誤りにする：${src}`);
+    sameAsNode(src);
+  }
+  for (const src of [
+    'switch (1) { case 1: break; }', 'while (1) { switch (1) { case 1: continue; } }', 'do break; while (0)', 'for (;;) break;', 'for (const x of a) continue;',
+    'while (1) { try { break; } finally { continue; } }', 'while(1) a: { continue; }', 'while(1) break\na: ;',
+    'function f() { return; }', '() => { return 1; }', 'function* g() { return; }', 'async () => { return; }', 'class A { m() { return; } }',
+    'x = { get m() { return 1; } }', 'x = { a: 1, b() { return } }', 'class A { x = () => { return 1; } }', 'class A { [(() => { return 1; })()] = 1 }',
+    'class A { static { () => { return 1; }; } }', 'class A { x = 1 + (() => {while(1) break})() }',
+    // ラベル
+    'a: break a;', 'a: b: break a;', 'a: { break a; }', 'a: { b: { break a; } }', 'a: if (1) break a;', 'a: if (1) { break a; }', 'a: x = 1;', 'a: { x; } a: { y; }',
+    'a: while (1) continue a;', 'a: b: while(1) continue a;', 'a: while(1) { if (1) { continue a; } }', 'a: for(;;) { b: if (1) continue a; }',
+    'a: do continue a; while(0)', 'a: while(1) { switch(1) { case 1: continue a; } }', 'a: for (const x of y) continue a;', 'a: try { break a; } finally {}',
+    'a: { function f() { a: { break a; } } }',
+  ]) {
+    assert.equal(nodeCheck(src), null, `本物は通す：${src}`);
+    assert.doesNotThrow(() => parse(src), src);
+  }
+  // 日本語の説明と位置（キーワードの始まり）
+  const ja = (src) => { try { parse(src); } catch (e) { return [e.message, e.loc.line, e.loc.column]; } return null; };
+  assert.deepEqual(ja('let x = 1;\n  break;'), ['break は、ループ（for・while・do）か switch の中でだけ使えます（関数の中から、外のループは抜けられません）', 2, 3]);
+  assert.deepEqual(ja('if (x) continue;'), ['continue は、ループ（for・while・do）の中でだけ使えます（関数の中から、外のループには戻れません）', 1, 8]);
+  assert.deepEqual(ja('x = 1;\nreturn x;'), ['return は、関数の中でだけ使えます', 2, 1]);
+  assert.deepEqual(ja('while (1) { break outer; }'), ['ラベル「outer」が見つかりません（break・continue に書けるのは、その文を囲む文に付けたラベルだけです）', 1, 13]);
+  assert.deepEqual(ja('a: { continue a; }'), ['ラベル「a」はループに付いていません（continue に書けるのは、for・while・do に付けたラベルだけです）', 1, 6]);
+});

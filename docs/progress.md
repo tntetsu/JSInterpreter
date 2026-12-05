@@ -16,7 +16,7 @@ Phase 0 の 30 件（`scripts/spike/syntax-errors.mjs`）のうち、本物（No
 - [x] P2-004 閉じていないテンプレート文字列（`` `a ``）の行を本物と同じにする（本物はファイルの終わりの行）— 例が本物と同じ行・文面（試した回数: 0）
 - [x] P2-005 値のない const（`const x;`・`for (const x; ;)`）を、本物と同じ `Missing initializer in const declaration` にする（`for (const x of a)` は通す）— 例が本物と同じ行・文面（試した回数: 0）
 - [x] P2-006 同じ名前の宣言（`let x` を 2 回・`let` と `var`・`const` と `function`・関数の引数と `let`・for の `,` の書き間違い `for (let i = 0, i < 3, i++)`）を、本物と同じ `Identifier 'x' has already been declared` にする（`var` を 2 回・別のブロックは通す）— 例が本物と同じ行・文面（試した回数: 0）
-- [ ] P2-007 ループ・switch の外の `break`・`continue`、ないラベル、関数の外の `return` を、本物と同じ文面（`Illegal break statement`・`Illegal continue statement: no surrounding iteration statement`・`Undefined label 'a'`・`Illegal return statement`）にする — 例が本物と同じ行・文面（試した回数: 0）
+- [x] P2-007 ループ・switch の外の `break`・`continue`、ないラベル、関数の外の `return` を、本物と同じ文面（`Illegal break statement`・`Illegal continue statement: no surrounding iteration statement`・`Undefined label 'a'`・`Illegal return statement`）にする — 例が本物と同じ行・文面（試した回数: 0）
 - [ ] P2-008 async の外の `await`（`await f();`）・ジェネレーターの外の `yield`（strict でなければ名前。`yield 1` は `Unexpected number`）を本物と同じにする（strict のときの `yield` も）— 例が本物と同じ行・文面（試した回数: 0）
 - [ ] P2-009 アロー関数の `{` 忘れ（`const f = (x) =>\n  let y = x;`）など、文が来る所に宣言を書いた形の文面を本物（`Unexpected identifier 'y'`）と同じにする — 例が本物と同じ行・文面（試した回数: 0）
 - [ ] P2-011 引数の並びの残り（P2-001 でループが見つけた）：`f(1,,2)` で変換が TypeError で落ちる（本物は `Unexpected token ','`）・`f(1 =>` は本物が `Malformed arrow function parameter list`・関数の外の `super(1;` は本物が `'super' keyword unexpected here` — 例が本物と同じ行・文面。変換が落ちない（試した回数: 0）

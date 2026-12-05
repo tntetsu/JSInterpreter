@@ -340,6 +340,75 @@ function redeclared(tree, src, upTo = Infinity) {
   return found;
 }
 
+/** P2-007：使えない所の break・continue・return、ないラベル */
+const JUMP = {
+  break: ['break は、ループ（for・while・do）か switch の中でだけ使えます（関数の中から、外のループは抜けられません）', 'Illegal break statement'],
+  continue: ['continue は、ループ（for・while・do）の中でだけ使えます（関数の中から、外のループには戻れません）', 'Illegal continue statement: no surrounding iteration statement'],
+  return: ['return は、関数の中でだけ使えます', 'Illegal return statement'],
+  undefinedLabel: name => [`ラベル「${name}」が見つかりません（break・continue に書けるのは、その文を囲む文に付けたラベルだけです）`, `Undefined label '${name}'`],
+  notLoop: name => [`ラベル「${name}」はループに付いていません（continue に書けるのは、for・while・do に付けたラベルだけです）`,
+    `Illegal continue statement: '${name}' does not denote an iteration statement`],
+};
+/** 繰り返しの文（continue の行き先） */
+const LOOP = new Set(['WhileStatement', 'DoStatement', 'ForStatement']);
+
+/**
+ * P2-007：Lezer が誤りにした所（upTo）より前の、使えない所の break・continue・return（キーワードの位置と、日本語・英語の文面。なければ null）。
+ * 本物（V8）の規則：
+ *   - 関数（アロー関数・メソッドも）・クラスの static ブロックの中では、外のループ・switch・ラベルは見えない。return は関数の中だけ（static ブロックの中も使えない）
+ *   - ラベルのない break はループか switch の中、ラベルのない continue はループの中だけ
+ *   - ラベルは、ブロック・ループ・switch・try に付けると、その中から break で指せる（V8 は、ラベルの付いた try をブロックで包む）。
+ *     if・with に付けたラベルは中の文に渡る（`a: if (1) break a;` は通す）。ほかの文（式・宣言・空の文）に付けたラベルは、その文の中でだけ使える
+ *   - ラベルのある continue は、そのラベルが直接付いたループ（`a: b: while` の a・b）だけを指す。ほかの文のラベルなら「ループでない」、どこにもなければ「ないラベル」
+ *   - キーワードとラベルの間で行が変わると（コメントの中の改行も）、ラベルのない文になる（Lezer はラベルと読むので、ここで直す）
+ */
+function illegalJump(tree, src, upTo = Infinity) {
+  let found = null;
+  const report = (n, [ja, en]) => { if (found === null && n.from < upTo) found = { at: n.from, ja, en }; };
+
+  /** ctx：ret（return を使えるか）・targets（囲むブロック・ループ・switch。内側が後）。labels・own：この文に付いたラベル（own はループに直接付いたもの） */
+  function walk(n, ctx, labels = [], own = []) {
+    if (found !== null || n.from >= upTo) return;
+    const children = (c, l = [], o = []) => { for (let k = n.firstChild; k; k = k.nextSibling) walk(k, c, l, o); };
+    const inside = target => ({ ret: ctx.ret, targets: [...ctx.targets, target] });
+    switch (n.name) {
+      case 'FunctionDeclaration': case 'FunctionExpression': case 'ArrowFunction': case 'MethodDeclaration':
+        return children({ ret: true, targets: [] });
+      case 'Property': return children(n.getChild('ParamList') ? { ret: true, targets: [] } : ctx);
+      case 'StaticBlock': return children({ ret: false, targets: [] });
+      case 'LabeledStatement': {
+        const name = src.slice(n.firstChild.from, n.firstChild.to);
+        for (let k = n.firstChild.nextSibling; k; k = k.nextSibling) walk(k, ctx, [...labels, name], [...own, name]);
+        return;
+      }
+      case 'Block': return children(inside({ labels }));
+      case 'IfStatement': case 'WithStatement': return children(ctx, labels);
+      case 'SwitchStatement': return children(inside({ labels, anon: true }));
+      case 'TryStatement': return children(labels.length ? inside({ labels }) : ctx);
+      case 'BreakStatement': case 'ContinueStatement': {
+        const kw = n.firstChild;
+        let label = n.getChild('Label');
+        if (label && /[\n\r\u2028\u2029]/.test(src.slice(kw.to, label.from))) label = null;
+        const name = label && src.slice(label.from, label.to);
+        const has = t => t.labels.includes(name);
+        if (n.name === 'BreakStatement') {
+          if (!label) { if (!ctx.targets.some(t => t.anon)) report(kw, JUMP.break); }
+          else if (!labels.includes(name) && !ctx.targets.some(has)) report(kw, JUMP.undefinedLabel(name));
+        } else if (!label) { if (!ctx.targets.some(t => t.loop)) report(kw, JUMP.continue); }
+        else if (!ctx.targets.some(t => t.loop && t.own.includes(name))) report(kw, ctx.targets.some(has) ? JUMP.notLoop(name) : JUMP.undefinedLabel(name));
+        return;
+      }
+      case 'ReturnStatement':
+        if (!ctx.ret) report(n.firstChild, JUMP.return);
+        return children(ctx);
+      default:
+        return children(LOOP.has(n.name) ? inside({ labels, own, anon: true, loop: true }) : ctx);
+    }
+  }
+  walk(tree.topNode, { ret: false, targets: [] });
+  return found;
+}
+
 /** 文字列・テンプレートのエスケープを解く */
 function cook(s) {
   let out = '';
@@ -1164,7 +1233,9 @@ function parseSource(source) {
     const noInit = constWithoutInit(tree, source, err.from);
     // 誤りより前の、同じ名前の宣言（for の「;」を「,」と書き間違えた `for (let i = 0, i < 3, i++)` は、本物がここで止める）
     const redecl = redeclared(tree, source, noInit ?? err.from);
-    const stop = redecl?.at ?? noInit ?? err.from;
+    // 誤りより前の、使えない所の break・continue・return（`return\n1 +;` は、本物が return で止める）
+    const jump = illegalJump(tree, source, redecl?.at ?? noInit ?? err.from);
+    const stop = jump?.at ?? redecl?.at ?? noInit ?? err.from;
     for (const [from] of [...targets].sort((a, b) => a[0] - b[0])) {
       if (from >= stop) break;
       const op = ASSIGN_OP.exec(source.slice(nextToken(source, targets.get(from))))[0];
@@ -1175,25 +1246,28 @@ function parseSource(source) {
     tree.iterate({ to: stop, enter(n) { if (open !== null) return false; if (n.name === 'String') { const t = source.slice(n.from, n.to); if (t.length < 2 || t.at(-1) !== t[0]) open = n.from; } } });
     const pm = positions(source);
     if (open !== null) throw Object.assign(new JSSyntaxError('文字列が閉じていません（同じ行のうちに、引用符で閉じます）', pm.loc(open), 'Invalid or unexpected token'), { openString: open });
+    if (jump !== null) throw new JSSyntaxError(jump.ja, pm.loc(jump.at), jump.en);
     if (redecl !== null) throw new JSSyntaxError(redeclaredJa(redecl.name), pm.loc(redecl.at), redeclaredEn(redecl.name));
     if (noInit !== null) throw new JSSyntaxError(CONST_INIT_JA, pm.loc(noInit), CONST_INIT_EN);
     const argEnd = unclosedArgumentEnd(source, err);
     if (argEnd !== null) throw new JSSyntaxError('関数を呼ぶときの引数の並びが閉じていません（「)」の閉じ忘れか、引数の間の「,」の書き忘れ）', pm.end(argEnd), 'missing ) after argument list');
     throw errorAt(source, err, pm, openTemplate(tree, source));
   }
-  // 同じ名前の宣言は、組み直すときに出る構文エラー（値のない const など）のうち、それより前のものの後で出す（本物は前から読んで先に出会う誤りで止まる）
+  // 同じ名前の宣言・使えない所の break などは、組み直すときに出る構文エラー（値のない const など）のうち、それより前のものの後で出す（本物は前から読んで先に出会う誤りで止まる）
   const redecl = redeclared(tree, source);
+  const jump = illegalJump(tree, source, redecl?.at);
   const pm = positions(source);
-  const redeclErr = redecl && new JSSyntaxError(redeclaredJa(redecl.name), pm.loc(redecl.at), redeclaredEn(redecl.name));
+  const earlyErr = jump ? new JSSyntaxError(jump.ja, pm.loc(jump.at), jump.en)
+    : redecl && new JSSyntaxError(redeclaredJa(redecl.name), pm.loc(redecl.at), redeclaredEn(redecl.name));
   let program;
   try {
     program = new Converter(source, tree, covers, targets).program();
   } catch (e) {
     const before = (a, b) => a.line < b.line || (a.line === b.line && a.column < b.column);
-    if (redeclErr && e instanceof JSSyntaxError && !before(e.loc, redeclErr.loc)) throw redeclErr;
+    if (earlyErr && e instanceof JSSyntaxError && !before(e.loc, earlyErr.loc)) throw earlyErr;
     throw e;
   }
-  if (redeclErr) throw redeclErr;
+  if (earlyErr) throw earlyErr;
   return program;
 }
 
