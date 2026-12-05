@@ -409,7 +409,7 @@ test('Cpp-HAR-020：応答を終える所で、引継ぎが最後の変更（引
   const g = (...args) => { const r = spawnSync('git', ['-C', dir, ...args], { encoding: 'utf8' }); assert.equal(r.status, 0, r.stderr); };
   const at = (rel, sec) => utimes2(join(dir, rel), sec, sec);
   const stop = (input = {}) => {
-    const r = spawnSync('python3', [join(HOOKS, 'handoff-gate.py')], { input: JSON.stringify({ cwd: dir, ...input }), encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: dir } });
+    const r = spawnSync('python3', [join(HOOKS, 'handoff-gate.py')], { input: JSON.stringify({ cwd: dir, ...input }), encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: dir, JSL_LOOP: '' } });
     assert.equal(r.status, 0, r.stderr);
     return r.stdout.trim() ? JSON.parse(r.stdout) : null;
   };
@@ -444,6 +444,17 @@ test('Cpp-HAR-020：応答を終える所で、引継ぎが最後の変更（引
   g('-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-qm', 'feat: x');
   at('docs/handoff.md', now - 1000);
   assert.match(stop().reason, /コミット（.*feat: x）/);
+  // GoVisualizer の HAR-008：ループの実行中（印のプロセスが生きている）は、人のセッションでは止めない。ループのセッション・古い印では止める
+  mkdir2(join(dir, '.loop'));
+  write2(join(dir, '.loop/running'), `${process.pid}\n`);
+  assert.equal(stop(), null);
+  const inLoop = spawnSync('python3', [join(HOOKS, 'handoff-gate.py')], { input: JSON.stringify({ cwd: dir }), encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: dir, JSL_LOOP: '1' } });
+  assert.match(JSON.parse(inLoop.stdout).reason, /feat: x/);
+  write2(join(dir, '.loop/running'), '999999999\n');
+  assert.match(stop().reason, /feat: x/);
+  write2(join(dir, '.loop/running'), 'x\n');
+  assert.match(stop().reason, /feat: x/);
+  rm2(join(dir, '.loop'), { recursive: true, force: true });
   // 引継ぎを書き直せば通る
   at('docs/handoff.md', now + 10);
   assert.equal(stop(), null);

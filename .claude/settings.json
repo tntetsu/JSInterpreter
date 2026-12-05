@@ -18,6 +18,17 @@
         "hooks": [
           {
             "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/loop-guard.py",
+            "timeout": 30,
+            "statusMessage": "ループに許すことかを確かめています"
+          }
+        ]
+      },
+      {
+        "matcher": "Edit|Write|MultiEdit|NotebookEdit|Bash",
+        "hooks": [
+          {
+            "type": "command",
             "command": "python3 \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/protect-production.py",
             "timeout": 30,
             "statusMessage": "運用中のリポジトリを書き換えないかを確かめています"

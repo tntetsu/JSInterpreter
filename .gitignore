@@ -10,3 +10,5 @@ tests/.cache/
 
 # ローカル環境固有の Claude Code の権限設定
 .claude/settings.local.json
+.loop/
+__pycache__/

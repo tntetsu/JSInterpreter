@@ -19,12 +19,14 @@ Cpp-HAR-001〜035 のうち、画面の道具に付いたもの（Cpp-HAR-004 �
 | テストが通り、通っていない行に理由がある状態で push する | CI（[`.github/workflows/ci-js-lezer.yml`](../../.github/workflows/ci-js-lezer.yml)。この作業ブランチの push で `npm run coverage:check` と今の JS 版の jest のテスト。文書だけの push では走らない。Cpp-HAR-028） | `tests/harness.test.js` |
 | `src/`・`tests/` を変えたら、コミットの前に `npm run coverage:check` を通す | 印（`.harness/coverage.json`）と hook [`.claude/hooks/commit-gate.py`](../../.claude/hooks/commit-gate.py) | `tests/harness.test.js` |
 | 新しいエンジンを変えたら、コミットの前に画面の回帰テスト（`test:dom`）を流す | `commit-gate.py`。画面の回帰テストの道具を作る（Phase 0）までは求めない | `tests/harness.test.js` |
-| テスト・hook を変えたら、わざと壊したコードをテストが見つけることを確かめる（わざと壊す確認（mutation）） | [`scripts/mutation-check.mjs`](../../scripts/mutation-check.mjs)（`npm run mutation:check`。段階 S ではハーネス・文書の 28 通り）と、印・`commit-gate.py`（Cpp-HAR-001・010・031） | `tests/harness.test.js` |
+| テスト・hook を変えたら、わざと壊したコードをテストが見つけることを確かめる（わざと壊す確認（mutation）） | [`scripts/mutation-check.mjs`](../../scripts/mutation-check.mjs)（`npm run mutation:check`。段階 L の時点で、ハーネス・ループ・パーサー・比べる道具の 68 通り）と、印・`commit-gate.py`（Cpp-HAR-001・010・031） | `tests/harness.test.js` |
 | 文書が指すファイルは実在する。HAR は索引にある。他のリポジトリに回す課題は台帳の番号で指す | テスト。文書を変えたコミットの前に、`commit-gate.py` がその場で流す（Cpp-HAR-016・022） | [`tests/docs.test.js`](../../tests/docs.test.js) |
 | 他のリポジトリに回した課題を見落とさない | SessionStart の hook [`.claude/hooks/cross-repo-ledger.py`](../../.claude/hooks/cross-repo-ledger.py)（台帳の、JSInterpreter に関係する「まだ」の項目を見せる） | `tests/harness.test.js` |
 | 利用者が頼まずにセッションを終えても、次のセッションで続きができる | Stop の hook [`.claude/hooks/handoff-gate.py`](../../.claude/hooks/handoff-gate.py)（Cpp-HAR-020）と SessionStart の hook [`.claude/hooks/handoff-show.py`](../../.claude/hooks/handoff-show.py)（Cpp-HAR-027） | `tests/harness.test.js` |
 | 引継ぎ・CLAUDE.md を今のことだけに保つ。ADR の写しを古くしない | [`docs/sources-of-truth.md`](../sources-of-truth.md)・反映済みの印・長さの上限（Cpp-HAR-021） | `tests/docs.test.js` |
-| 本物の Node と同じに動く | 本物と比べるテスト（Phase 0・1 で作る） | — |
+| 本物の Node と同じに動く。違いはすべて一覧にある | 本物と比べるテスト（ADR-103。`tests/compare.test.js`・`tests/engine-parse.test.js`・`npm run compare`） | `tests/compare.test.js` |
+| ループ（人の見ていない間の作業）は、決めた範囲から出ない：push・タグ・`gh`・リポジトリの外・共通コアと今の JS 版・ハーネスとループ自身を変えない。確認を前景で流す | 環境変数 `JSL_LOOP=1` のときだけ働く hook [`.claude/hooks/loop-guard.py`](../../.claude/hooks/loop-guard.py) と、起動スクリプト [`scripts/loop.mjs`](../../scripts/loop.mjs)（hook が効くかを起動の前に確かめる・済んだ回を機械で判定する・人に返す）。仕様は [loops/README.md](../loops/README.md)（GoVisualizer の段階 L を写した） | [`tests/loop.test.js`](../../tests/loop.test.js) |
+| ループの実行中に、人のセッションが作業ツリーを汚さない | `handoff-gate.py` が、実行中の印（`.loop/running`）がある間は人のセッションに引継ぎを書かせない（GoVisualizer の HAR-008） | `tests/harness.test.js` |
 
 **わざと壊す確認（mutation）について**：テストされる側のコードをわざと壊し、テストが失敗する（誤りを見つける）ことを確かめる。見張り続けたい誤りを人が選んで表（`scripts/mutation-check.mjs` の `MUTATIONS`）に書く（CppVisualizer の `docs/harness/README.md` と同じ）。
 
@@ -46,3 +48,5 @@ Cpp-HAR-001〜035 のうち、画面の道具に付いたもの（Cpp-HAR-004 �
 | 印の確認 | `node scripts/harness-stamp.mjs check coverage｜mutation` |
 | 環境の点検 | `npm run doctor` |
 | わざと壊す確認（mutation） | `npm run mutation:check [名前の一部]` |
+| 本物との比較 | `npm run compare`（3 つで比べ、違いの一覧に当てる） |
+| ループ | `node scripts/loop.mjs --dry-run`（選ぶ項目と起動の前の確かめだけ）。起動は田中さん（[loops/README.md](../loops/README.md) の 3 節） |

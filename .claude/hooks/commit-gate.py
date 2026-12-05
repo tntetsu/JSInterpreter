@@ -31,7 +31,7 @@ JSV = os.path.realpath(os.path.join(ROOT, "..", "JSVisualizer-multilang"))
 
 COVERAGE_PATHS = ("src/", "tests/", "samples/", "scripts/coverage-check.mjs", "package.json")
 TEST_DOM_PATHS = ("src/engine/", "src/lang/", "samples/")
-MUTATION_PATHS = ("tests/", ".claude/hooks/", "scripts/mutation-check.mjs")
+MUTATION_PATHS = ("tests/", ".claude/hooks/", "scripts/mutation-check.mjs", "scripts/loop.mjs")
 DOCS_PATHS = ("CLAUDE.md", "docs/", "README.md", "README.ja.md", "manual/")
 DOCS_TESTS = ("tests/docs.test.js", "tests/manual.test.js")
 

@@ -26,7 +26,7 @@ export const TARGETS = {
   // npm run test:dom：画面の回帰（エンジン・言語プロファイル・サンプルの表示）
   'test-dom': { repo: ROOT, paths: ['src', 'samples', 'scripts/build.mjs'] },
   // npm run mutation:check：わざと壊して、テストが見つけるか（テスト・hook を変えたとき）
-  mutation: { repo: ROOT, paths: ['src', 'tests', '.claude/hooks', 'scripts/mutation-check.mjs'] },
+  mutation: { repo: ROOT, paths: ['src', 'tests', '.claude/hooks', 'scripts/mutation-check.mjs', 'scripts/loop.mjs'] },
   // scripts/check-siblings.mjs：画面（JSVisualizer の作業ブランチ）を変えても、JS・Python・Java の画面が変わらない
   siblings: { repo: JSV, paths: ['src', 'web/index.html', 'web/style.css'] },
 };
