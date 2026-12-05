@@ -1,10 +1,11 @@
 /**
- * compare-mini-eval.mjs — 試作の評価器（mini-eval.mjs）と本物の Node（node-oracle.mjs）で、出力と例外を比べる（ADR-102・103）
+ * compare-mini-eval.mjs — 試作の評価器（mini-eval.mjs）と本物の Node（Phase 1 で tests/tools/node-oracle.js に移した）で、出力と例外を比べる（ADR-102・103）
  *   node scripts/spike/compare-mini-eval.mjs   （3〜4 分。試作が扱わない構文を含むプログラムは数えるだけ）
  */
-import { collectCorpus } from './corpus.mjs';
+import { siblingCorpus as collectCorpus } from '../../tests/tools/corpus.js';
 import { run } from './mini-eval.mjs';
-import { runNode } from './node-oracle.mjs';
+import { runNodeReal } from '../../tests/tools/node-oracle.js';
+const runNode = (src) => { const r = runNodeReal(src); return { out: r.logs.filter(l => l.level === 'log').flatMap(l => l.text.split('\n')), error: r.error }; };
 import { parse } from '../../src/engine/parse.js';
 const OK = new Set('Program ExpressionStatement VariableDeclaration VariableDeclarator FunctionDeclaration BlockStatement IfStatement WhileStatement ForStatement ForOfStatement ReturnStatement BreakStatement ContinueStatement Literal TemplateLiteral TemplateElement Identifier ThisExpression ArrayExpression ObjectExpression Property FunctionExpression ArrowFunctionExpression MemberExpression CallExpression YieldExpression UnaryExpression UpdateExpression AssignmentExpression LogicalExpression BinaryExpression ConditionalExpression'.split(' '));
 function supported(code) {

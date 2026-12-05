@@ -1,0 +1,121 @@
+/**
+ * compare.test.js — 3 つで比べる道具（ADR-103。Phase 1）のテスト
+ *
+ * - 本物の側（tests/tools/node-oracle.js）：出力・例外・変数の状態の変化の列が、決めた形で取れる
+ * - エンジンの側（tests/tools/state-changes.js）：本物と同じ所で記録する（止まる所の合わせ方）
+ * - tests/cases/*.js を今の JS 版と本物で比べ、違いがすべて違いの一覧（docs/differences.md）の番号に当たる。
+ *   どの例がどの番号の違いを持つかも決めておく（見分け方を壊したら分かるように）
+ *
+ * 兄弟の作業ツリーの 194 本は、時間がかかるので scripts/compare-three.mjs で比べる（CI には兄弟がない）。
+ */
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { repr } from './tools/repr.js';
+import { runNodeReal, nodeStates } from './tools/node-oracle.js';
+import { runCurrent } from './tools/current-js.js';
+import { stateChanges, stopPoints } from './tools/state-changes.js';
+import { topLevelNames } from './tools/declared.js';
+import { compareProgram, skipReason } from './tools/compare.js';
+import { classify, KNOWN } from './tools/known-differences.js';
+import { ownCases } from './tools/corpus.js';
+import { parse } from '../src/engine/parse.js';
+
+const ROOT = resolve(new URL('..', import.meta.url).pathname);
+
+test('repr：値の書き方', () => {
+  assert.equal(repr(-0), '-0');
+  assert.equal(repr('a"b'), '"a\\"b"');
+  assert.equal(repr([1, , 3]), '[1, empty, 3]');   // eslint-disable-line no-sparse-arrays
+  assert.equal(repr({ a: [1, { b: { c: 1 } }] }), '{ a: [1, { b: … }] }');   // 深さ 3 から先は …
+  assert.equal(repr(() => 1), '<function>');
+  assert.equal(repr({ __type__: 'JSFunction', name: 'f' }), '<function>');
+  class P { constructor() { this.x = 1; } }
+  assert.equal(repr(new P()), 'P { x: 1 }');
+  assert.equal(repr({ __type__: '__instance__', __class__: { name: 'P' }, x: 1 }), 'P { x: 1 }');
+  assert.equal(repr(Promise.resolve()), '<Promise>');
+  assert.equal(repr(Symbol('TDZ')), '<TDZ>');
+  assert.equal(repr(Array.from({ length: 60 }, () => 0)).endsWith(', …]'), true);
+});
+
+test('本物の側：スクリプトとして動かし、console の種類・process.stdout.write・非同期の後の出力と例外を取る', () => {
+  const r = runNodeReal('console.log({ a: 1 });\nconsole.warn("w");\nprocess.stdout.write("x");\nsetTimeout(() => { console.log("t"); null.f; }, 0);\n');
+  assert.deepEqual(r.logs, [{ level: 'log', text: '{ a: 1 }' }, { level: 'warn', text: 'w' }, { level: 'write', text: 'x' }, { level: 'log', text: 't' }]);
+  assert.deepEqual(r.error, { name: 'TypeError', message: "Cannot read properties of null (reading 'f')", line: 4 });
+  // CommonJS ではないので、関数の外の return は構文エラー
+  assert.equal(runNodeReal('return 1;').error.name, 'SyntaxError');
+});
+
+test('本物の側：変数の状態の変化（最初の文から・いちばん外のグローバルは宣言した名前だけ・呼び出しごとのフレーム・非同期の続き）', () => {
+  const src = [
+    'let total = 0;',
+    'var g = 1;',
+    'function add(a, b) {',
+    '  const s = a + b;',
+    '  return s;',
+    '}',
+    'for (let i = 0; i < 2; i++) {',
+    '  total = add(total, i);',
+    '}',
+    '[3, 1].sort((a, b) => a - b);',
+    'async function later() { const v = await 7; g = v; }',
+    'later();',
+  ].join('\n');
+  const r = nodeStates(src, topLevelNames(src).globals);
+  assert.deepEqual(r.changes, [
+    '0:add=<function>', '0:g=undefined', '0:later=<function>',   // 巻き上げた関数・var（最初の文で止まった所）
+    '0:total=0', '0:g=1', '0:i=0',
+    '1:a=0', '1:b=0', '1:s=0',        // 1 回目の add
+    '0:i=1',
+    '1:a=0', '1:b=1', '1:s=1',        // 2 回目の add は別のフレーム（同じ値でも記録する）
+    '0:total=1', '0:i=2',
+    '1:a=1', '1:b=3',                 // sort の比較の関数（続けて呼ばれても、呼び出しごとに別のフレーム）
+    '1:v=7',                          // await の後（いちばん外から呼ばれたものとして、深さ 1）。
+                                      // いちばん外にはもう止まらないので、g = v の変化は出ない（エンジンの側も同じ）
+  ]);
+  assert.equal(r.truncated, false);
+});
+
+test('エンジンの側：本物が止まる所でだけ記録する（文の途中の交換・for の見出し・組み込みから続けて呼ばれる関数）', () => {
+  const src = 'const d = [3, 1, 2];\nfor (let i = 0; i < 2; i++) {\n  [d[i], d[i + 1]] = [d[i + 1], d[i]];\n}\nd.sort((a, b) => a - b);\n';
+  const names = topLevelNames(src);
+  const stops = stopPoints(parse(src));
+  assert.ok(stops.has('BinaryExpression@2:17') && stops.has('UpdateExpression@2:24'), 'for の条件と更新の式で止まる');
+  assert.ok(!stops.has('BlockStatement@2:30'), 'ブロックでは止まらない');
+  const engine = stateChanges(runCurrent(src).trace, names, stops);
+  assert.deepEqual(engine, nodeStates(src, names.globals).changes);
+  assert.ok(!engine.includes('0:d=[3, 3, 2]'), '交換の途中の値は記録しない');
+  // stops を渡さないと、すべてのイベントで記録する（交換の途中も出る）
+  assert.ok(stateChanges(runCurrent(src).trace, names).includes('0:d=[1, 1, 2]'));
+});
+
+/** tests/cases の例ごとの、今の JS 版の違い（違いの一覧の番号）。空 = 本物と同じ */
+const EXPECTED = {
+  '01_basics.js': [], '02_arrays.js': [], '03_objects.js': [], '04_recursion.js': [], '05_strings.js': [],
+  '06_while_break.js': [], '07_closure.js': [],
+  '08_runtime_error.js': ['D-001'], '09_try_catch.js': ['D-001'], '10_class.js': ['D-009'],
+  '11_hoisting.js': ['D-007'], '12_array_holes.js': ['D-008'], '13_async_order.js': ['D-010'],
+};
+
+for (const p of ownCases()) {
+  const file = p.name.replace(/^case /, '');
+  test(`今の JS 版と本物：${file} の違いは、違いの一覧の番号にすべて当たる`, () => {
+    assert.equal(skipReason(p), null);
+    const r = compareProgram(p, runCurrent);
+    const parts = classify({ program: p, diff: r, real: r.real, mine: r.mine }, 'current');
+    const unknown = parts.filter(x => !x.ids.length).map(x => `${x.aspect}: ${JSON.stringify(r[x.aspect])}`);
+    assert.deepEqual(unknown, [], 'まだ違いの一覧にない違い（docs/differences.md に書き、tests/tools/known-differences.js に見分け方を足す）');
+    assert.deepEqual([...new Set(parts.flatMap(x => x.ids))].sort(), EXPECTED[file] ?? ['（EXPECTED に足す）']);
+  });
+}
+
+test('違いの一覧：見分け方のある番号は、すべて docs/differences.md に節がある', () => {
+  const doc = readFileSync(join(ROOT, 'docs/differences.md'), 'utf8');
+  const sections = new Set([...doc.matchAll(/^### (D-\d{3})/gm)].map(m => m[1]));
+  assert.deepEqual(KNOWN.map(k => k.id).filter(id => !sections.has(id)), []);
+  // 分け方は 3 つのどれか（台帳 XR-029 の「確かめ方」）
+  for (const m of doc.matchAll(/^- 分け方：(.*)$/gm)) {
+    assert.match(m[1].replace(/\*\*/g, ''), /^(今の JS 版の不具合（本物に合わせる）|意図した違い（残す）|新しく作った所の誤り（直す）|田中さんが選ぶ)/, m[0]);
+  }
+});

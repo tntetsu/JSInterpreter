@@ -2,22 +2,23 @@
 
 この文書は、今の作業の状態だけを書く（過去の分は `docs/handoff-history.md` に移す。80 行まで）。
 
-## 0. 最新（2026-12-06。Phase 0 は済み。次は Phase 1）
+## 0. 最新（2026-12-06。Phase 1 は済み。次は段階 L）
 
 ### 今の状態
 
-- 台帳 XR-029。段階 S（立ち上げ）は済み（前の分は [handoff-history.md](handoff-history.md)）
-- **Phase 0（スパイク）**：報告書は [phase0-report.md](phase0-report.md)。コミット・push 済み（326d3a1 ほか。push は田中さんの了承を得た）
-  - パーサー（[ADR-101](adr/ADR-101-parser-lezer-estree.md)、採用）：`src/engine/parse.js`。`@lezer/javascript` の読み違い 7 つを回避し、194 本・乱数の式 15,000 個で acorn と同じ AST。
-    構文エラーは 30 件中 23 件で誤りの有無、16 件で文面が本物と同じ（残りは early errors と V8 の文面。Phase 2）
-  - 本物との比べ方（[ADR-103](adr/ADR-103-comparison-with-real-node.md)、採用）：`vm.Script` でスクリプトとして動かす（`node main.js` は CommonJS なので使わない）・`node:inspector` で変数を読む
-  - 評価器の形と値（[ADR-102](adr/ADR-102-evaluator-and-values.md)、採用。2026-12-06 に田中さんが了承）：値はホストの JS の値、例外の文面と `console.log` の書き方は自前。試作 `scripts/spike/mini-eval.mjs` で、扱える 168 本のうち 164 本が本物と同じ
-- 足した依存：`@lezer/javascript`・`@lezer/common`・`acorn`（開発用）。わざと壊す確認（mutation）は 37 通り（ADR-101 の 9 通りを足した）
+- 台帳 XR-029。段階 S・Phase 0 は済み（[phase0-report.md](phase0-report.md)。ADR-101〜103 を採用。push 済み）
+- **Phase 1（比べる道具と違いの一覧）は済み**：報告書は [phase1-report.md](phase1-report.md)。コミット済み・push はまだ（田中さんの許可を取ってから）
+  - 道具：`tests/tools/`（本物 `node-oracle.js`・今の JS 版 `current-js.js`・変数の状態 `state-changes.js`・違いの見分け方 `known-differences.js`）。
+    止まる所の合わせ方は [ADR-103](adr/ADR-103-comparison-with-real-node.md) に追記した
+  - 194 本＋`tests/cases` 13 本のうち 205 本を比べ、175 本が本物と同じ。違う 30 本は、違いの一覧 [differences.md](differences.md) の 10 件に当たる（一覧にない違いは 0）
+  - テスト `tests/compare.test.js`（18 本）。`npm run compare` で 194 本を比べる。わざと壊す確認（mutation）は 42 通り
+- 新しい JS 版の列は、評価器ができたら（Phase 2）`scripts/compare-three.mjs` の `ENGINES` と `tests/compare.test.js` に足す
 
 ### 次にやること
 
-1. **Phase 1（比べる道具と違いの一覧）：`scripts/spike/node-oracle.mjs`・`corpus.mjs` を `tests/tools/` に移し、新しい JS 版・今の JS 版・本物の 3 つで比べる**。変数の状態の比べ方（止まり方の合わせ方）を ADR-103 に追記する
-2. 授業の演習 2 本が `process.stdout.write` を使う（Node の API）。扱いを Phase 1 の違いの一覧で決める
+1. **段階 L（ループを作る）**：GoVisualizer の段階 L（`docs/loops/`・`scripts/loop.mjs`・進捗ファイル）を写す（[development-plan.md](development-plan.md) の 4 節）
+2. Phase 2（評価器の作り直し）：ADR-102 の形で `src/engine/` に評価器を作り、3 つで比べる。違いの一覧の「新しい JS 版」の列を埋める
+3. 田中さんが選ぶもの（学期後のマージの前でよい）：D-003（`process.stdout.write`。案 (a) で進める）・D-011（`let = 5;`。構文エラーのまま進める）
 
 ### 利用者とのやり取りで決まっていること
 

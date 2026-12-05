@@ -15,7 +15,7 @@
 | `src/engine/parse.js`・`src/engine/errors.js` | Lezer の木 → ESTree（acorn と同じ形）。回避 7 つ（ADR-101 の表）と、構文エラーの日本語・英語の対 |
 | `tests/engine-parse.test.js`・`tests/adr-examples.test.js` | acorn と同じ AST か（構文の例・回避ごとの例・乱数の式 2,000 個）、構文エラーが本物と同じ行・文面か |
 | `tests/tools/` | acorn との比べ方（`ast-diff.js`）・乱数の式（`random-expr.js`）・本物の構文の調べ方（`node-check.js`） |
-| `scripts/spike/` | 試作（捨てる前提）：194 本を集める（`corpus.mjs`）・試作の評価器（`mini-eval.mjs`）・本物で動かす（`node-oracle.mjs`）・比べる（`compare-mini-eval.mjs`・`corpus-ast.mjs`・`precedence.mjs`・`syntax-errors.mjs`）・`node:inspector` の確かめ（`inspector-probe.cjs`）・Lezer の木を見る（`lezer-tree.mjs`） |
+| `scripts/spike/` | 試作（捨てる前提）：試作の評価器（`mini-eval.mjs`）・比べる（`compare-mini-eval.mjs`・`corpus-ast.mjs`・`precedence.mjs`・`syntax-errors.mjs`）・`node:inspector` の確かめ（`inspector-probe.cjs`）・Lezer の木を見る（`lezer-tree.mjs`）。194 本を集める所と本物で動かす所は、Phase 1 で `tests/tools/corpus.js`・`tests/tools/node-oracle.js` に移した |
 
 依存を 3 つ足した：`@lezer/javascript`・`@lezer/common`（実行に使う）、`acorn`（開発用。AST の正解）。
 
@@ -96,7 +96,7 @@
 
 ## 9. 計画への反映
 
-- Phase 1（比べる道具）は、`scripts/spike/node-oracle.mjs`・`corpus.mjs` を `tests/tools/` に移すところから始める。変数の状態の比べ方（止まり方の合わせ方）は Phase 1 で ADR-103 に追記する
+- Phase 1（比べる道具）は、本物で動かす所と 194 本を集める所を `tests/tools/` に移すところから始める。変数の状態の比べ方（止まり方の合わせ方）は Phase 1 で ADR-103 に追記する（[phase1-report.md](phase1-report.md)）
 
 ## 10. 再現方法
 

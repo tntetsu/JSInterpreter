@@ -17,6 +17,7 @@
     "coverage:check": "node scripts/coverage-check.mjs",
     "doctor": "node scripts/doctor.mjs",
     "mutation:check": "node scripts/mutation-check.mjs",
+    "compare": "node scripts/compare-three.mjs",
     "start": "node src/index.js",
     "build:web": "esbuild src/interpreter/debugger.js --bundle --format=esm --outfile=web/interpreter.bundle.js",
     "dev:web": "esbuild src/interpreter/debugger.js --bundle --format=esm --outfile=web/interpreter.bundle.js --servedir=web --watch"

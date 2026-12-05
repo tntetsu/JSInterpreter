@@ -1,0 +1,184 @@
+/**
+ * node-oracle.js — 本物の Node で動かした結果（比べるテストの正解。ADR-103）
+ *
+ * - runNodeReal(src)：出力と、捕まえなかった例外
+ * - nodeStates(src)：変数の状態の変化の列（node:inspector で 1 歩ずつ止めて読む）
+ *
+ * どちらも、子プロセスの Node で、ブラウザの <script> と同じ「スクリプト」として動かす
+ * （vm.Script(…, { filename: 'main.js' }).runInThisContext()。`node main.js` は CommonJS なので使わない）。
+ * 結果は tests/.cache/ に、Node の版・道具の版・ソースのハッシュで残す（GoVisualizer の go-oracle.js と同じ）。
+ *
+ * 出力は console の呼び出しごとに { level, text }（text は本物の util.format の書き方）。
+ * process.stdout.write は level 'write' として残す（ブラウザにはない Node の API。違いの一覧の D-003）。
+ */
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { repr } from './repr.js';
+
+const ROOT = resolve(new URL('../..', import.meta.url).pathname);
+const CACHE = join(ROOT, 'tests/.cache');
+/** 道具の版。結果の形を変えたら上げる（動かし方（下の RUNNER の文字列）を変えたときは、キャッシュの鍵が自然に変わる） */
+const VERSION = 'node-oracle-8';
+/** 状態を読むとき、止まる回数の上限（超えたら、そこまでの列を truncated として返す） */
+export const MAX_PAUSES = 20000;
+
+const PRELUDE = `
+const vm = require('node:vm');
+const { format } = require('node:util');
+const { writeSync } = require('node:fs');
+const input = JSON.parse(require('node:fs').readFileSync(0, 'utf8'));
+const logs = [];
+for (const level of ['log', 'info', 'debug', 'warn', 'error']) console[level] = (...a) => { logs.push({ level, text: format(...a) }); };
+process.stdout.write = (chunk) => { logs.push({ level: 'write', text: String(chunk) }); return true; };
+const done = (extra) => { writeSync(1, JSON.stringify({ logs, ...extra })); process.exit(0); };
+// スクリプトの後の非同期の続き（Promise・await・setTimeout）も待つ。そこで捕まえなかった例外も、例外として返す
+const finish = (extra) => {
+  process.once('beforeExit', () => done({ ...extra, error: null }));
+  process.on('uncaughtException', (e) => done({ ...extra, error: describe(e) }));
+  process.on('unhandledRejection', (e) => done({ ...extra, error: describe(e) }));
+};
+function describe(e) {
+  const at = /main\\.js:(\\d+)/.exec(String(e?.stack))?.[1];
+  return e instanceof Error ? { name: e.name, message: e.message, line: at ? Number(at) : null }
+    : { name: null, message: String(e), line: null };
+}
+`;
+
+// 道具の名前が、利用者のプログラムのいちばん外の名前（スクリプトのスコープ）と混ざらないように、関数で包む
+const OUTPUT_RUNNER = `(function () {${PRELUDE}
+try { new vm.Script(input.src, { filename: 'main.js' }).runInThisContext(); finish({}); }
+catch (e) { done({ error: describe(e) }); }
+})();`;
+
+const STATES_RUNNER = `(function () {${PRELUDE}
+const inspector = require('node:inspector');
+const REPR = ${JSON.stringify(`function () { return (${repr.toString()})(this); }`)};
+const GLOBAL_REPR = ${JSON.stringify(`function (names) { const repr = ${repr.toString()}; return names.map(n => [n, repr(this[n])]); }`)};
+const s = new inspector.Session(); s.connect();
+const call = (method, params) => { let out; s.post(method, params, (err, r) => { if (err) throw new Error(err.message); out = r; }); return out; };
+let scriptId = null, pauses = 0, started = false, firstStop = null;
+const changes = [];
+const stack = [];   // main.js のフレーム（下から）：{ at: 関数の位置, prev: 変数名 → 最後に記録した値 }
+function primitive(v) {
+  if ('unserializableValue' in v) {
+    const u = v.unserializableValue;
+    return u.endsWith('n') ? u : u === '-0' ? '-0' : u;   // NaN・Infinity・-Infinity・-0・1n
+  }
+  return v.type === 'undefined' ? 'undefined' : v.type === 'string' ? JSON.stringify(v.value) : String(v.value);
+}
+function valueRepr(v) {
+  if (v.objectId) return call('Runtime.callFunctionOn', { objectId: v.objectId, functionDeclaration: REPR, returnByValue: true }).result.value;
+  return primitive(v);
+}
+function frameVars(frame, top) {
+  const vars = new Map();
+  // 関数のフレームは、内側のブロックから関数自身のスコープ（local）まで。その外（for の let の回ごとのスコープなど）は
+  // V8 が block と書くことがあるが、取り込んだ外の変数なので除く
+  let own = frame.scopeChain;
+  if (!top) { const k = own.findIndex(sc => sc.type === 'local'); if (k >= 0) own = own.slice(0, k + 1); }
+  for (const sc of own) {
+    if (sc.type === 'closure' || sc.type === 'with' || sc.type === 'module' || sc.type === 'eval') continue;
+    if (!top && (sc.type === 'script' || sc.type === 'global')) continue;
+    if (sc.type === 'global') {
+      const r = call('Runtime.callFunctionOn', { objectId: sc.object.objectId, functionDeclaration: GLOBAL_REPR, arguments: [{ value: input.globals }], returnByValue: true });
+      for (const [n, v] of r.result.value) if (!vars.has(n)) vars.set(n, v);
+      continue;
+    }
+    for (const p of call('Runtime.getProperties', { objectId: sc.object.objectId, ownProperties: true }).result) {
+      if (vars.has(p.name)) continue;
+      vars.set(p.name, p.value ? valueRepr(p.value) : null);   // 値がない = まだ初期化していない（TDZ）
+    }
+  }
+  return vars;
+}
+s.on('Debugger.scriptParsed', ({ params }) => { if (params.url === 'main.js') scriptId = params.scriptId; });
+s.on('Debugger.paused', ({ params }) => {
+  const frames = params.callFrames;
+  if (frames[0].location.scriptId !== scriptId) {
+    // main.js から呼ばれた先（console.log の中など）なら戻る。まだ main.js に入っていなければ、入るまで進む
+    if (frames.some(f => f.location.scriptId === scriptId)) s.post('Debugger.stepOut');
+    // main.js を終えたら、道具の側は 1 歩ずつ進めない（非同期の続きは、各行のブレークポイントで止まる）
+    else s.post(started ? 'Debugger.resume' : 'Debugger.stepInto');
+    return;
+  }
+  started = true;
+  if (firstStop) { call('Debugger.removeBreakpoint', { breakpointId: firstStop }); firstStop = null; }
+  if (++pauses > ${MAX_PAUSES}) done({ changes, truncated: true, error: null });
+  const mine = frames.filter(f => f.location.scriptId === scriptId).reverse();   // 下（いちばん外）から
+  // 非同期の続き（await の後・setTimeout の中）は、いちばん外のフレームがない。いちばん外から呼ばれたものとして数える
+  // （深さ 1 から。いちばん外のフレームの覚えた値もそのまま使う）
+  if (mine[0].scopeChain.some(sc => sc.type === 'local')) mine.unshift(null);
+  const at = mine.map(f => (f ? \`\${f.functionLocation?.lineNumber}:\${f.functionLocation?.columnNumber}\` : 'top'));
+  at[0] = 'top';
+  let k = 0;
+  // 戻る所（returnValue がある）で止まったフレームの次は、同じ関数でも別の呼び出し（sort の比較の関数を続けて呼ぶなど）
+  while (k < stack.length && k < at.length && stack[k].at === at[k] && !stack[k].returned) k++;
+  stack.length = k;
+  for (; stack.length < at.length;) stack.push({ at: at[stack.length], prev: new Map() });
+  const depth = at.length - 1;
+  const frame = stack[depth];
+  frame.returned = depth > 0 && 'returnValue' in mine[depth];
+  const vars = frameVars(mine[depth], depth === 0);
+  for (const name of [...vars.keys()].sort()) {
+    const v = vars.get(name);
+    if (v === null || name === 'this' || name === 'arguments') continue;
+    if (frame.prev.get(name) !== v) changes.push(\`\${depth}:\${name}=\${v}\`);
+    frame.prev.set(name, v);
+  }
+  s.post('Debugger.stepInto');
+});
+call('Debugger.enable');
+call('Debugger.setBlackboxPatterns', { patterns: ['^node:', '^internal'] });
+// 1 行目にブレークポイントを置くと、1 行目が関数の宣言のとき、関数の中で初めて止まる。
+// スクリプトを動かす直前に止まる仕組み（beforeScriptExecution）で、main.js の最初で止める
+const script = new vm.Script(input.src, { filename: 'main.js' });
+firstStop = call('Debugger.setInstrumentationBreakpoint', { instrumentation: 'beforeScriptExecution' }).breakpointId;
+// スクリプトを終えた後の非同期の続き（await の後・setTimeout の中）は、1 歩ずつの流れが切れるので、止まれる所すべてに
+// ブレークポイントを置いて止める（同期の部分の止まり方を変えないように、スクリプトを終えてから置く）
+function breakEverywhere() {
+  const { locations } = call('Debugger.getPossibleBreakpoints', { start: { scriptId, lineNumber: 0, columnNumber: 0 } });
+  for (const l of locations) call('Debugger.setBreakpoint', { location: { scriptId, lineNumber: l.lineNumber, columnNumber: l.columnNumber } });
+}
+try { script.runInThisContext(); breakEverywhere(); finish({ changes, truncated: false }); }
+catch (e) { s.disconnect(); done({ changes, truncated: false, error: describe(e) }); }
+})();`;
+
+function cached(kind, runner, src, extra, run) {
+  const key = createHash('sha256').update(`${VERSION}\0${kind}\0${process.version}\0${JSON.stringify(extra)}\0${runner}\0`).update(src).digest('hex').slice(0, 24);
+  mkdirSync(CACHE, { recursive: true });
+  const file = join(CACHE, `node-${kind}-${key}.json`);
+  if (existsSync(file)) return JSON.parse(readFileSync(file, 'utf8'));
+  const result = run();
+  writeFileSync(file, JSON.stringify(result));
+  return result;
+}
+
+function child(runner, input, timeout) {
+  try {
+    const out = execFileSync(process.execPath, ['-e', runner], { input: JSON.stringify(input), encoding: 'utf8', timeout, maxBuffer: 256 * 1024 * 1024 });
+    return JSON.parse(out);
+  } catch (e) {
+    if (e.code === 'ETIMEDOUT' || e.signal) return { logs: [], error: { name: 'Timeout', message: `本物が ${timeout} ms で終わらない`, line: null }, timeout: true };
+    throw e;
+  }
+}
+
+/**
+ * 本物の Node で動かした出力と、捕まえなかった例外
+ * @returns {{ logs: {level: string, text: string}[], error: {name: string|null, message: string, line: number|null}|null, timeout?: boolean }}
+ */
+export function runNodeReal(src) {
+  return cached('out', OUTPUT_RUNNER, src, null, () => child(OUTPUT_RUNNER, { src }, 10_000));
+}
+
+/**
+ * 本物の Node で 1 歩ずつ止めて読んだ、変数の状態の変化の列（「深さ:変数名=値」。深さは main.js のフレームの数 - 1）
+ * @param {string} src
+ * @param {string[]} globals いちばん外の var・function の名前（グローバルのオブジェクトから読む名前）
+ * @returns {{ changes: string[], truncated: boolean, error: object|null, timeout?: boolean }}
+ */
+export function nodeStates(src, globals) {
+  return cached('states', STATES_RUNNER, src, globals, () => child(STATES_RUNNER, { src, globals }, 60_000));
+}
