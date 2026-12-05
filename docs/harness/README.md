@@ -1,0 +1,47 @@
+<!-- 反映済み: Cpp-HAR-035 -->
+# ハーネス（エージェントが動く環境）の記録（feature/js-lezer）
+
+JSInterpreter の作業ブランチ `feature/js-lezer`（JS の Lezer 化と評価器の作り直し。台帳 XR-029）のハーネス（テスト・本物との比較・hooks・権限・CI・スクリプト）と、その変更の記録。
+
+**ハーネスの正は CppVisualizer**（[sources-of-truth.md](../sources-of-truth.md) の 1 節）。ここにあるものはその写しで、段階 S（2026-12-06）に写した（対応は [development-plan.md](../development-plan.md) の 5 節）。写したファイルの中の `Cpp-HAR-NNN` は CppVisualizer の `docs/harness/` の記録を指す。先頭の `<!-- 反映済み: Cpp-HAR-NNN -->` は、CppVisualizer のどの HAR まで読んで、こちらに要るかを決めたか（`tests/docs.test.js` が、CppVisualizer が手元にあるときに向こうの最新と比べる）。
+
+Cpp-HAR-001〜035 のうち、画面の道具に付いたもの（Cpp-HAR-004 の画面の比較・012 以外の 013〜015・017・023〜025・033）は、画面に載せる Phase 0・5 で道具と一緒に写す。gcc・gdb に付いたもの（Cpp-HAR-002・018）は、本物の Node との比べ方を決める Phase 0 で考える。マニュアル（Cpp-HAR-019）は、この作業ブランチでは作らない（JSVisualizer のマニュアルへの影響は、違いの一覧に書く）。
+
+## ルールと、それを強制している仕組み
+
+| ルール | 仕組み | 確かめているテスト |
+|---|---|---|
+| JSInterpreter（master）・JSVisualizer・BhvVisualizer（運用中）を書き換えない | PreToolUse の hook [`.claude/hooks/protect-production.py`](../../.claude/hooks/protect-production.py)：そのファイルの Edit・Write と、書き換えるコマンドを止める（Cpp-HAR-007・026・035）。この worktree（`../JSInterpreter-lezer`）と、共通コア・画面の作業ブランチの worktree は止めない | `tests/harness.test.js` |
+| push・タグの push・公開につながる操作は、確認を取る | `.claude/settings.json` の `permissions.ask` と、hook [`.claude/hooks/command-guard.py`](../../.claude/hooks/command-guard.py) | `tests/harness.test.js` |
+| `pkill -f`・`killall`・待ちの条件の `pgrep -f` を使わない（自分のシェルに当たる） | hook `command-guard.py` が止める（Cpp-HAR-005・034） | `tests/harness.test.js` |
+| 共有のリポジトリ（agentic-coding-notes・ほかの worktree）で、ほかのセッションの変更を自分のコミット・push に入れない | hook `command-guard.py`（Cpp-HAR-029・032） | `tests/harness.test.js` |
+| リポジトリの直下に、決まったもの以外を置かない | テスト（Cpp-HAR-006） | `tests/harness.test.js` |
+| テストが通り、通っていない行に理由がある状態で push する | CI（[`.github/workflows/ci-js-lezer.yml`](../../.github/workflows/ci-js-lezer.yml)。この作業ブランチの push で `npm run coverage:check` と今の JS 版の jest のテスト。文書だけの push では走らない。Cpp-HAR-028） | `tests/harness.test.js` |
+| `src/`・`tests/` を変えたら、コミットの前に `npm run coverage:check` を通す | 印（`.harness/coverage.json`）と hook [`.claude/hooks/commit-gate.py`](../../.claude/hooks/commit-gate.py) | `tests/harness.test.js` |
+| 新しいエンジンを変えたら、コミットの前に画面の回帰テスト（`test:dom`）を流す | `commit-gate.py`。画面の回帰テストの道具を作る（Phase 0）までは求めない | `tests/harness.test.js` |
+| テスト・hook を変えたら、わざと壊したコードをテストが見つけることを確かめる（わざと壊す確認（mutation）） | [`scripts/mutation-check.mjs`](../../scripts/mutation-check.mjs)（`npm run mutation:check`。段階 S ではハーネス・文書の 26 通り）と、印・`commit-gate.py`（Cpp-HAR-001・010・031） | `tests/harness.test.js` |
+| 文書が指すファイルは実在する。HAR は索引にある。他のリポジトリに回す課題は台帳の番号で指す | テスト。文書を変えたコミットの前に、`commit-gate.py` がその場で流す（Cpp-HAR-016・022） | [`tests/docs.test.js`](../../tests/docs.test.js) |
+| 他のリポジトリに回した課題を見落とさない | SessionStart の hook [`.claude/hooks/cross-repo-ledger.py`](../../.claude/hooks/cross-repo-ledger.py)（台帳の、JSInterpreter に関係する「まだ」の項目を見せる） | `tests/harness.test.js` |
+| 利用者が頼まずにセッションを終えても、次のセッションで続きができる | Stop の hook [`.claude/hooks/handoff-gate.py`](../../.claude/hooks/handoff-gate.py)（Cpp-HAR-020）と SessionStart の hook [`.claude/hooks/handoff-show.py`](../../.claude/hooks/handoff-show.py)（Cpp-HAR-027） | `tests/harness.test.js` |
+| 引継ぎ・CLAUDE.md を今のことだけに保つ。ADR の写しを古くしない | [`docs/sources-of-truth.md`](../sources-of-truth.md)・反映済みの印・長さの上限（Cpp-HAR-021） | `tests/docs.test.js` |
+| 本物の Node と同じに動く | 本物と比べるテスト（Phase 0・1 で作る） | — |
+
+**わざと壊す確認（mutation）について**：テストされる側のコードをわざと壊し、テストが失敗する（誤りを見つける）ことを確かめる。見張り続けたい誤りを人が選んで表（`scripts/mutation-check.mjs` の `MUTATIONS`）に書く（CppVisualizer の `docs/harness/README.md` と同じ）。
+
+## ハーネスの変更の記録（HAR）
+
+失敗が起きたら、指示を足すだけで済ませず、ハーネスの側を直し、ここに `HAR-NNN-*.md` として記録する。まだない。
+
+| HAR | 失敗・きっかけ | 仕組み | 状態 |
+|---|---|---|---|
+
+## エージェントが使う道具
+
+| 道具 | 使い方 |
+|---|---|
+| 全テスト | `npm test`（`node:test` の `tests/*.test.js` と、今の JS 版の jest のテスト） |
+| 今の JS 版のテストだけ | `npm run test:jest` |
+| カバレッジの抜け | `npm run coverage:check`（新しいエンジン `src/engine/` を測る） |
+| 印の確認 | `node scripts/harness-stamp.mjs check coverage｜mutation` |
+| 環境の点検 | `npm run doctor` |
+| わざと壊す確認（mutation） | `npm run mutation:check [名前の一部]` |

@@ -1,3 +1,12 @@
 node_modules/
 coverage/
 web/interpreter.bundle.js
+
+# ハーネスの印（scripts/harness-stamp.mjs。確かめたソースのハッシュ）
+.harness/
+
+# 本物（Node）の結果のキャッシュ
+tests/.cache/
+
+# ローカル環境固有の Claude Code の権限設定
+.claude/settings.local.json

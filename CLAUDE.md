@@ -1,6 +1,47 @@
+<!-- 反映済み: ADR-100 -->
 # CLAUDE.md
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## この作業ブランチ（feature/js-lezer）
+
+この作業ツリー（`../JSInterpreter-lezer`、ブランチ `feature/js-lezer`）では、**JS のパーサーを Lezer にし、評価器をジェネレーター＋トランポリンにして、本物の Node を正解に作り直す**（台帳 XR-029。ジェネレーターと async／await は GoVisualizer の ADR-008 の流れとして動かす）。ほかの 5 つの言語（Python・Java・C/C++・Go）と同じやり方の、6 つ目の言語として進める。
+**作業を始めるときは、まず [docs/handoff.md](docs/handoff.md)（引継ぎ）を読む**（「0. 最新」の節は、SessionStart の hook がセッションの始まりに見せる）。計画は [docs/development-plan.md](docs/development-plan.md)、始めた経緯と段階 S の決定は [docs/start-plan.md](docs/start-plan.md)、どの文書が正かは [docs/sources-of-truth.md](docs/sources-of-truth.md)。
+
+**現在のステータス**（2026-12-06）: **段階 S（立ち上げ）は済み**。CppVisualizer のハーネスを写し、計画を書いた（段階 S の 6 つの決定は田中さんの確認待ち）。次は Phase 0（スパイク）。段階ごとの内容は [docs/development-plan.md](docs/development-plan.md) の 4 節の表（経緯はそちらを正とし、ここには書き足さない）。
+
+方針の要点：
+
+- **本物に合わせる**。今の JS 版（`../JSInterpreter` の master。学生が見ているもの）と本物の Node が違うときは本物に合わせ、違いをすべて一覧にする。学期後のマージの前に田中さんが 1 件ずつ選ぶ。エラーメッセージは、英語は本物（Node）と同じ文面、日本語は初学者向けの説明
+- **新しいエンジンは `src/engine/`**。今の JS 版（`src/lexer/`・`src/parser/`・`src/interpreter/`）は、マージで入れ替えるまで残して比べる相手にする。外から見える API（`JSDebugger` など）は同じ形で出す
+- **AST のノード型名は ESTree の名前**（今の評価器・ほかの言語と同じ）。Lezer の木から組み直す
+- **この作業ブランチの ADR は 101 番から**（`docs/adr/` の 001〜020 は master・共通コアのもの。番号がぶつからないように）。設計上の決定は ADR に記録する
+- **共通コア（`src/core/`）は変えない**。変える必要が出たら、`../JSInterpreter-core`（`feature/interp-core`）で変えてタグを付け、ここに取り込む（5 つの言語がタグで使っている）
+- テストは `node:test`（`tests/*.test.js`）。今の JS 版の jest のテストは `npm run test:jest`（`npm test` は両方）
+- ドキュメントは日本語で書く（初学者にも分かる平易な日本語）
+
+### ハーネス（[docs/harness/](docs/harness/README.md)。正は CppVisualizer）
+
+- ルールは、できるだけ文章でなく仕組み（hooks・権限・テスト・CI）で強制する。どのルールをどの仕組みが強制しているかは [docs/harness/README.md](docs/harness/README.md) の表。CppVisualizer に HAR が増えたら読み、要るものを写して「反映済み: Cpp-HAR-NNN」の印を上げる（**テストが強制する**）
+- master（`../JSInterpreter`）・JSVisualizer・BhvVisualizer は学期中に書き換えない（**hook が強制する**）。マージは学期後（2027 年 2 月以降。台帳 XR-001）
+- push・タグの push・公開は、実行する前に確認を取る（**仕組みが強制する**）
+- **引継ぎは、頼まれなくても応答を終える前に今の状態にする**（**hook が強制する**）
+- **他のリポジトリに回す課題**は、台帳 `../agentic-coding-notes/cross-repo/` に 1 件 1 ファイルで載せ、番号（`XR-NNN`）で指す（**テストが強制する**）
+- **ルーチン**：`src/`・`tests/` を変えたら、コミットの前に `npm run coverage:check`（**hook が強制する**）。テスト・hook を変えたら `npm run mutation:check`（わざと壊す確認（mutation）。**hook が強制する**）
+- 失敗が起きたら、指示を足すだけで済ませず、ハーネスの側を直して `docs/harness/HAR-NNN-*.md` に記録する
+
+### コマンド（この作業ブランチ）
+
+```bash
+npm test                 # 全テスト（node:test と、今の JS 版の jest）
+npm run test:jest        # 今の JS 版のテストだけ
+npm run coverage:check   # カバレッジの抜けの確認（通ると印を書く）
+npm run mutation:check   # わざと壊す確認（mutation）
+npm run doctor           # 開発環境の点検（Node 22・node:inspector・hooks）
+node main.js             # 本物で実行（比較の正解）
+```
+
+以下は、master から引き継いだ、今の JS 版の説明（マージのときに新しいエンジンの説明に書き換える）。
 
 ## プロジェクト概要
 

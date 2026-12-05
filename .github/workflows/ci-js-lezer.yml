@@ -1,0 +1,50 @@
+name: CI (feature/js-lezer)
+
+# JS のパーサーの Lezer 化と評価器の作り直し（台帳 XR-029）の作業ブランチの CI。master の ci.yml・deploy.yml には触らない
+# （学期後のマージでぶつからないように。master の ci.yml は master への push でしか走らない）。
+# push のたびに、全テストをカバレッジを測りながら流す（CppVisualizer の docs/harness-plan.md 3-6、docs/harness/README.md）。
+# テストが通らない・テストが通っていない行に理由（tests/coverage-allowlist.json）がない、のどちらかで失敗する。
+# 今の JS 版の jest のテスト（src/**/*.test.js）も流す（作り直しの途中も、今の JS 版を壊していないことを確かめる）。
+on:
+  push:
+    branches: [feature/js-lezer]
+    # 文書だけの push では走らせない（Cpp-HAR-028）。変更がすべてこれに当たるときだけ飛ばす。
+    # 文書のテストは、コミットの前に hook（commit-gate.py）が手元で流す（Cpp-HAR-022）
+    paths-ignore:
+      - 'docs/**'
+      - '*.md'
+  pull_request:
+    branches: [feature/js-lezer]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# 同じまとまりの新しい実行は、走っている実行を取り消す。push と手動の実行は別のまとまりにする（Cpp-HAR-028 の追記）
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      # 本物（Node）との比較も、このバージョンで流す（docs/start-plan.md）
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+
+      - name: Install dependencies
+        run: npm ci
+
+      # npm test と同じテストを、カバレッジを測りながら流す
+      - name: Run tests (with coverage check)
+        run: npm run coverage:check
+
+      - name: Run the current JS engine's tests (jest)
+        run: npm run test:jest
