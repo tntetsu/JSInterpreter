@@ -2,7 +2,7 @@
 
 この文書は、今の作業の状態だけを書く（過去の分は `docs/handoff-history.md` に移す。80 行まで）。
 
-## 0. 最新（2026-12-06。ループの 3 回目の起動で P2-005（値のない const）・P2-006（同じ名前の宣言）・P2-007（使えない所の break など）・P2-008（await・yield）・P2-009（1 つの文の所の宣言）、4 回目の起動で P2-011（引数の並びの残り）・P2-012（テンプレートの中の誤り）、その後 P2-013（名前の中の \u）・P2-014（for の左辺）を済ませた）
+## 0. 最新（2026-12-06。ループの 3 回目の起動で P2-005（値のない const）・P2-006（同じ名前の宣言）・P2-007（使えない所の break など）・P2-008（await・yield）・P2-009（1 つの文の所の宣言）、4 回目の起動で P2-011（引数の並びの残り）・P2-012（テンプレートの中の誤り）、その後 P2-013（名前の中の \u）・P2-014（for の左辺）・P2-015（閉じていない /*・行の区切り）を済ませた）
 
 ### 今の状態
 
@@ -28,9 +28,7 @@
 - **ループで P2-004 を済ませた**：閉じていないテンプレート（`` `a ``）を、本物と同じくファイルの終わりの行の `Unexpected end of input` にした（`src/engine/parse.js` の `errorAt`・`openTemplate`）
   - 本物は終わりの改行の後の空の行も数える。テンプレートでない `Unexpected end of input`（`x = 1 +\n` など）も同じ行に直した。日本語はテンプレートなら「「`」で閉じます」
   - 範囲外で見つけたもの（直していない）：閉じていない `${`（`` x = `a${b ``・`` `${ a b }` ``）は本物が `Missing } in template expression`。
-    テンプレートの誤ったエスケープ（`` `\x` `` は本物が `Invalid hexadecimal escape sequence`、今は通す。`` `\u{` `` は変換が RangeError で落ちる）。
-    閉じていない `/*` は本物が `Invalid or unexpected token`（その行）。行の区切りの `\r` 単独・`\u2028`・`\u2029` を、本物は行に数える（`positions` は `\n` だけ）。
-    終わりが `\` のテンプレート（`` `a\ ``）は本物が行 0 を出す（V8 の癖。合わせない）
+    テンプレートの誤ったエスケープ（P2-012 で済み）。閉じていない `/*`・行の区切り（P2-015 で済み）。終わりが `\` のテンプレート（`` `a\ ``）は本物が行 0 を出す（V8 の癖。合わせない）
 - **ループ（3 回目の起動）で P2-005 を済ませた**：値のない const（`const x;`・`for (const x; ;)`・`const x 1`）を、本物と同じ名前の行の
   `Missing initializer in const declaration` にした（`src/engine/parse.js` の `varDecl`・`constWithoutInit`。Lezer が後で誤りにしたときも、その前の const を先に出す）
   - 範囲外で見つけたもの（直していない）：値のない分割の宣言（`const {a};`・`let [a];`）は本物が `Missing initializer in destructuring declaration`。今は通す
@@ -62,6 +60,8 @@
   - 範囲外（直していない）：`l\u0065t x = 1`（本物は誤り）・`o.#a`（クラスの外の private）・async の中の `var \u0061wait` は、今は通す
 - **ループで P2-014 を済ませた**：for-in・for-of の書けない左辺（`for (1 of a)`・`for (a?.b in c)`・`for (a, b in c)`）を本物と同じ左辺の行の `Invalid left-hand side in for-loop` にし、`for (f() in a)`・`for ((a) of b)` は通す（回避 9 を広げた。`forLhs`・`forLeft`。ADR-101 の決定 10 に追記）。本体は見出しの後で組み直す
   - 範囲外（直していない）：`for ([1] of b)`（本物は `Invalid destructuring assignment target`）・`for (async of a)`・`for (let.x of a)`・`for ([...a, b] of c)` は本物が誤り、今は通すか別の文面。`x\n++\n;` は本物が `'++'`、今は `'+'`
+- **ループで P2-015 を済ませた**：閉じていない `/*` を本物と同じ `/*` の行の `Invalid or unexpected token`（書けない文字と同じく前で切って読む。`f(1 /*` は missing )。`codeSkips` の `unclosed`）、`\r` 単独・`\u2028`・`\u2029` を行の区切りに数えた（`positions`。文字列の中も数える）。Lezer の 1 行のコメントは `\n` でしか終わらないので、Lezer に渡す前に、文字列・テンプレートの文字の所の外の区切りを `\n` にする（`lineBreaks`。同じ長さ）
+  - 範囲外（直していない）：閉じていない正規表現（`x = /a\n/;`）は本物が `/a` の行の `Invalid regular expression: missing /`、今は次の行の `Unexpected token`
 - 新しい JS 版の列は、評価器ができたら（Phase 2）`scripts/compare-three.mjs` の `ENGINES` と `tests/compare.test.js` に足す
 
 ### 次にやること

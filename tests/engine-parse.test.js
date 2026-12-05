@@ -686,3 +686,31 @@ test('P2-014：for-in・for-of の左辺は、本物と同じ。書けない左�
   const ja = (src) => { try { parse(src); } catch (e) { return [e.message, e.loc.line, e.loc.column]; } return null; };
   assert.deepEqual(ja('x = 1;\nfor (1 of a) {}'), ['for の in・of の左には、変数かプロパティを書きます（値を 1 つずつ入れる所です）', 2, 6]);
 });
+
+test('P2-015：閉じていない /* は、本物と同じ /* の行の Invalid or unexpected token。\\r 単独・\\u2028・\\u2029 は、本物と同じく行の区切りに数える', () => {
+  const sameAsNode = (src) => {
+    const real = nodeCheck(src);
+    let mine = null;
+    try { parse(src); } catch (e) { mine = { line: e.loc.line, message: e.messageEn }; assert.ok(e instanceof JSSyntaxError, `${src}\n${e}`); }
+    assert.deepEqual(mine, real, JSON.stringify(src));
+  };
+  for (const src of [
+    // 閉じていない /*（その前の誤りが先。引数の後なら missing )）
+    '/*', 'x = 1;\n/* abc\n\ny', 'x = 1 /* a', 'x = (1 /*\n a', 'x = 1 /* a *', '/* a */ x = 1; /*/', '/* a */\n/* b', 'f(1 /*', '"a\n/*', '1 +;\n/*', '/* a */ x = 1;',
+    // 行の区切り
+    'x = 1;\r1 +;', 'x = 1;\u20281 +;', 'x = 1;\u20291 +;', 'x = 1;\r\n1 +;', 'x = 1;\r\r1 +;', 'x = 1;\n\r\n1 +;', '/* a\r b */ 1 +;', 'x = 1\ry = 2\r#',
+    'x = 1;\u2028y = 2\u2028let x; let x;', 'x = 1 +\r', 'x = 1 +\u2028', 'x = `a\r', 'a\u2028b +;', 'return\u20281', 'x = 1\u2028++y\u2028;', 'x = 1;\r',
+    // 1 行のコメントも \r・\u2028・\u2029 で終わる。文字列・テンプレートの中の \u2028 は文字のまま（行には数える）
+    '// c\u2028 1 +;', 'x = 1; // c\r 1+;', '"😀"; // a\u2028// b\u2029 1 +;', '// a\u2028x = "b\u2028c" // d\u2028 1 +;', '#! a\u2028 1 +;',
+    'x = "a\u2028b"; 1+;', 'x = `a\rb`\r1+;', 'x = `a${1}\u2028${2}`;\n1+;', 'x = "a\rb";', 'x = "a\u2028b"; // c\u2029y = 1',
+  ]) sameAsNode(src);
+  // 文字列・テンプレートの中の \u2028・\u2029 の値はそのまま。テンプレートの \r は \n（本物と同じ）
+  const p = parse('x = "a\u2028b"; y = `c\u2029d`;\rz = `e\rf`;');
+  assert.equal(p.body[0].expression.right.value, 'a\u2028b');
+  assert.deepEqual(p.body[1].expression.right.quasis[0].value, { raw: 'c\u2029d', cooked: 'c\u2029d' });
+  assert.deepEqual(p.body[2].expression.right.quasis[0].value, { raw: 'e\nf', cooked: 'e\nf' });
+  assert.deepEqual([p.body[1].loc, p.body[2].loc], [{ line: 2, column: 5 }, { line: 4, column: 1 }]);   // 文字列・テンプレートの中の \u2028・\u2029 も行に数える
+  same('x = 1;\u2028y = "a\u2028b";\u2029z = 3;');
+  const ja = (src) => { try { parse(src); } catch (e) { return [e.message, e.loc.line, e.loc.column]; } return null; };
+  assert.deepEqual(ja('x = 1;\ny = 2 /* a\n'), ['コメントが閉じていません（「/*」で始めたコメントは、「*/」で閉じます）', 2, 7]);
+});

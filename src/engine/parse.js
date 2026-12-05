@@ -31,7 +31,11 @@ const SKIP = new Set(['LineComment', 'BlockComment']);
 /** オフセット → 行・桁 */
 function positions(src) {
   const starts = [0];
-  for (let i = 0; i < src.length; i++) if (src[i] === '\n') starts.push(i + 1);
+  // 本物（V8）は、\n・\r 単独・\r\n・\u2028・\u2029 を行の区切りに数える（文字列の中の \u2028 も。P2-015）
+  for (let i = 0; i < src.length; i++) {
+    const c = src[i];
+    if (c === '\n' || c === '\u2028' || c === '\u2029' || (c === '\r' && src[i + 1] !== '\n')) starts.push(i + 1);
+  }
   const lineOf = off => {
     let lo = 0, hi = starts.length - 1;
     while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (starts[mid] <= off) lo = mid; else hi = mid - 1; }
@@ -1586,11 +1590,15 @@ const SPACE = /[\s\p{Zs}﻿]/u;
  * `@` はデコレーター（まだ対応していない構文として別に説明する）だけ、`\` は名前の中の `\u` だけ
  */
 function invalidChar(source) {
-  const { skip, deco } = codeSkips(source);
+  const { skip, deco, unclosed } = codeSkips(source);
   let k = 0;
   for (let i = 0; i < source.length;) {
     while (k < skip.length && skip[k][1] <= i) k++;
-    if (k < skip.length && skip[k][0] <= i) { i = skip[k][1]; continue; }
+    if (k < skip.length && skip[k][0] <= i) {
+      if (unclosed.has(skip[k][0])) return skip[k][0];
+      i = skip[k][1];
+      continue;
+    }
     const ch = String.fromCodePoint(source.codePointAt(i));
     const prev = i > 0 ? source[i - 1] : '';
     const ok = ch < '\x80'
@@ -1603,12 +1611,17 @@ function invalidChar(source) {
   return null;
 }
 
-/** コードでない所（文字列・コメント・正規表現・テンプレートの文字の所・先頭の #!）の [from, to] の並びと、デコレーターの `@` の位置 */
+/**
+ * コードでない所（文字列・コメント・正規表現・テンプレートの文字の所・先頭の #!）の [from, to] の並びと、デコレーターの `@` の位置と、
+ * 閉じていない `/*` の位置の集まり（本物は `/*` の所で `Invalid or unexpected token`。P2-015）
+ */
 function codeSkips(source) {
   const skip = [];
   const deco = new Set();
+  const unclosed = new Set();
   parser.parse(source).iterate({
     enter(n) {
+      if (n.name === 'BlockComment' && (n.to - n.from < 4 || !source.startsWith('*/', n.to - 2))) unclosed.add(n.from);
       if (TEXT.has(n.name) || (n.name === 'Hashbang' && n.from === 0)) { skip.push([n.from, n.to]); return false; }
       if (n.name === 'Decorator' && ID_START.test(source[n.from + 1] ?? '')) deco.add(n.from);
       if (n.name === 'TemplateString') {
@@ -1625,7 +1638,7 @@ function codeSkips(source) {
     },
   });
   skip.sort((a, b) => a[0] - b[0]);
-  return { skip, deco };
+  return { skip, deco, unclosed };
 }
 
 /** 名前の中のエスケープの誤りの日本語 */
@@ -1723,6 +1736,7 @@ function escapedKeyword(text, runs) {
 
 /** 書けない文字の構文エラー。全角の英数字・記号は、半角で書くことを勧める */
 function invalidCharError(source, at, pm) {
+  if (source.startsWith('/*', at)) return new JSSyntaxError('コメントが閉じていません（「/*」で始めたコメントは、「*/」で閉じます）', pm.loc(at), 'Invalid or unexpected token');
   const ch = String.fromCodePoint(source.codePointAt(at));
   const c = ch.codePointAt(0);
   const half = c >= 0xff01 && c <= 0xff5e ? String.fromCharCode(c - 0xfee0) : null;
@@ -1809,6 +1823,56 @@ function parseSource(source) {
 /** p の行の終わり */
 const lineEnd = (source, p) => { const n = source.indexOf('\n', p); return n < 0 ? source.length : n; };
 
+/** 文字列・テンプレートの文字の所の [from, to] の並びと、中に \u2028・\u2029 のある最初の 1 行のコメントの、その字の位置 */
+function literalRanges(text) {
+  const ranges = [];
+  let comment = null;
+  parser.parse(text).iterate({
+    enter(n) {
+      if (n.name === 'String') { ranges.push([n.from, n.to]); return false; }
+      if (n.name === 'LineComment') {
+        const m = /[\u2028\u2029]/.exec(text.slice(n.from, n.to));
+        if (m && (comment === null || n.from + m.index < comment)) comment = n.from + m.index;
+        return false;
+      }
+      if (n.name === 'TemplateString') {
+        let p = n.from;
+        for (let c = n.node.firstChild; c; c = c.nextSibling) if (c.name === 'Interpolation') { ranges.push([p, c.from]); p = c.to; }
+        ranges.push([p, n.to]);
+      }
+    },
+  });
+  return { ranges, comment };
+}
+
+/**
+ * P2-015：行の区切り。本物（V8）は \r 単独・\u2028・\u2029 も行の区切りにする（1 行のコメントもそこで終わる）。
+ * Lezer は 1 行のコメントを \n でしか終えないので、Lezer に渡す前に、行の区切りを \n にする（同じ長さ。行・列は変わらない）。
+ * \r 単独はどこでも \n にする（文字列の中では本物も誤り。テンプレートの中では、本物も \n と読む）。
+ * \u2028・\u2029 は、文字列・テンプレートの文字の所では文字のまま（本物も通す）。1 行のコメントの中のものはコメントを終えるので、そこまでを置き換えて読み直す
+ */
+function lineBreaks(source) {
+  let text = source.replace(/\r(?!\n)/g, '\n');
+  for (let from = 0; ;) {
+    const re = /[\u2028\u2029]/g;
+    re.lastIndex = from;
+    if (!re.test(text)) return text;
+    const { ranges, comment } = literalRanges(text);
+    const stop = comment ?? text.length;
+    const chars = text.split('');
+    let changed = false;
+    for (let i = from; i <= Math.min(stop, text.length - 1); i++) {
+      if (text[i] !== '\u2028' && text[i] !== '\u2029') continue;
+      if (i !== comment && ranges.some(([a, b]) => a <= i && i < b)) continue;
+      chars[i] = '\n';
+      changed = true;
+    }
+    text = chars.join('');
+    if (!changed || comment === null) return text;
+    from = comment + 1;
+  }
+}
+
 /** 書けない文字の前で切ったために出る誤り（本物はその前に、書けない文字に出会う） */
 const CUT = new Set(['Unexpected end of input']);
 
@@ -1817,7 +1881,8 @@ const CUT = new Set(['Unexpected end of input']);
  * 書けない文字があれば、本物と同じく前から読み、その字より前に誤りがあればそれを、なければ書けない文字の誤りを出す。
  * その字より前を、字の所で切って読んで確かめる（引数の後の書けない文字（`f(1 #`）は、本物も missing ) after argument list）
  */
-export function parse(source) {
+export function parse(original) {
+  const source = lineBreaks(original);
   const at = invalidChar(source);
   // 名前の中の \u は、読み解いた名前に置き換えて読む（P2-013）。誤ったエスケープ・エスケープで書いたキーワードは、書けない文字と同じく前から読んで先に出会う誤りを出す
   const esc = identEscapes(source);
