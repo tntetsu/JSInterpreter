@@ -120,6 +120,44 @@ test('P2-001：呼び出しの閉じかっこ忘れ・「,」の書き忘れは�
   for (const src of ['f(a,);', 'f(a, b)(c);', 'f(1 /* c */, 2);']) assert.doesNotThrow(() => parse(src), src);
 });
 
+test('P2-002：書けない文字（#・全角のかっこ・全角の記号など）は、本物と同じ Invalid or unexpected token（先に出会う誤りを出す）', () => {
+  const sameAsNode = (src) => {
+    const real = nodeCheck(src);
+    let mine = null;
+    try { parse(src); } catch (e) { mine = { line: e.loc.line, message: e.messageEn }; assert.ok(e instanceof JSSyntaxError); assert.ok(e.message.length > 0); }
+    assert.deepEqual(mine, real, JSON.stringify(src));
+  };
+  for (const src of [
+    'let x = 1 # 2;', '#', 'let x = 1;\n# 2', 'x = "a" # 1', 'class A { #x; m() { # } }', 'let x = 1;\n#!foo', 'if (x) { #', 'x = {a: #}',
+    'f（1）;', 'console.log（"a"）;', 'if (x) {\n  console.log（"a"）;\n}', 'let x = 1；', 'console.log("a")。', 'let a = 1、b = 2;', 'let s = 「a」;',
+    'x = 1 ＋ 2;', 'if (x ＝＝ 1) {}', 'let x = 1;\nx ＝ 2;', 'for (let i = 0; i < 3; i＋＋) {}', 'let x = "a" ＋ "b";', 'x = `a` ＃', '  ＃', 'let x = 1;\n\n（',
+    '"a"（', 'f(（', 'f(a, （b）)', '[a（] = 1', 'x = `${（}`', 'x（\n#', '#!/usr/bin/env node\nx（',
+    'let x = 1 @ 2;', '@', '\\', 'x = 1 \\ 2', 'x = ¥1;', 'x = 1 ×2', 'x = 1 ÷ 2;', 'x = 1 ‐ 2;', 'x = 1 ✓', 'x = 😀;', 'let 😀 = 1;', 'x = \u200b1;', 'x = \x01;', 'x = 1\x7f', 'x = ١',
+    // 先に出会う誤り：書けない文字の前の誤りはそのまま、後の誤りより書けない文字
+    'x = 1 +; #', '# x = 1 +;', 'x = 1 # +;', 'let x = -2 ** 2; #', '#\nlet x = -2 ** 2;', 'let x = 1 +\n#', 'x = 1 # #', '#\n#', '#\n\n（', 'x = 1 # 2\n#',
+    // 引数の後の書けない文字は、本物も missing ) after argument list
+    'f(1 #', 'f(1 （', 'f(1 #\n#',
+    // 閉じていない文字列：すぐ次が書けない文字なら、本物はその字の行を出す
+    'let x = "abc\n#', 'let x = "abc\n\n#', '"abc\n# "', 'let x = "abc\nx #',
+  ]) {
+    assert.ok(nodeCheck(src), `本物は誤りにする：${src}`);
+    sameAsNode(src);
+  }
+  // 書ける：全角の空白・全角の英字（名前）・文字列・コメント・正規表現・テンプレートの中・private の名前・先頭の #!
+  for (const src of ['let　x = 1;', 'x\u3000= 1;', 'let ｘ = 1;', 'a\u00a0= 1', '\uFEFFx = 1', 'x\u2028= 1', 'let x\u200c = 1', 'x١ = 1', 'let 𝑥 = 1;', 'x = a\u00b7b',
+    'let s = "（";\n// （\n/* （ */ x = `（${a}（`; y = /（/;', 'class A { #x = 1; m() { return #x in this; } }', '#!/usr/bin/env node\nlet a = 1;']) {
+    assert.equal(nodeCheck(src), null, `本物は通す：${src}`);
+    assert.doesNotThrow(() => parse(src), src);
+  }
+  // 日本語の説明：全角の英数字・記号は、半角で書くことを勧める
+  const ja = (src) => { try { parse(src); } catch (e) { return [e.message, e.loc.column]; } return null; };
+  assert.deepEqual(ja('f（1）;'), ['全角の「（」は書けません（半角の「(」で書きます）', 2]);
+  assert.deepEqual(ja('x = 1 ＋ 2;'), ['全角の「＋」は書けません（半角の「+」で書きます）', 7]);
+  assert.deepEqual(ja('let x = 1 # 2;'), ['「#」は、文字列・コメントの外には書けません', 11]);
+  assert.deepEqual(ja('let s = 「a」;'), ['「「」は、文字列・コメントの外には書けません', 9]);
+  assert.deepEqual(ja('x = 😀;'), ['「😀」は、文字列・コメントの外には書けません', 5]);
+});
+
 test('回避 8：strict でないスクリプトでは、let を名前に使える（acorn と同じ形）。宣言の let と見分ける', () => {
   for (const src of [
     'let = 5;\nconsole.log(let);', 'var let = 1;\nlet + 1;', 'for (let in {a: 1}) {}', 'let.x = 1;', 'x = let[0];', 'let(1);',
@@ -166,7 +204,7 @@ test('構文エラーの日本語の説明と位置（行・桁）', () => {
   assert.deepEqual(at('f(1\nlet x = 2;'), { line: 1, column: 3, ja: '関数を呼ぶときの引数の並びが閉じていません（「)」の閉じ忘れか、引数の間の「,」の書き忘れ）', name: 'SyntaxError' });
   assert.equal(at('let x = `a${}`;').ja, '${ } の中に式を書きます');
   assert.equal(at('let x = /(/;').name, 'SyntaxError');
-  assert.equal(at('let x = 1 # 2;').ja, 'ここで「#」は書けません');
+  assert.equal(at('let x = 1 # 2;').ja, '「#」は、文字列・コメントの外には書けません');
   assert.equal(at('let x = 1 @ 2;').line, 1);
   assert.match(at('[a + 1] = [2];').ja, /配列・オブジェクトの要素/);
   assert.match(at('({ a: 1 + 2 } = o);').ja, /配列・オブジェクトの要素/);

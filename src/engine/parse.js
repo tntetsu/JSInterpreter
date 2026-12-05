@@ -668,7 +668,7 @@ class Converter {
       }
       case 'String': {
         const t = this.text(n);
-        if (t.length < 2 || t[t.length - 1] !== t[0]) throw this.syntax('文字列が閉じていません（同じ行のうちに、引用符で閉じます）', n.from, 'Invalid or unexpected token');
+        if (t.length < 2 || t[t.length - 1] !== t[0]) throw Object.assign(this.syntax('文字列が閉じていません（同じ行のうちに、引用符で閉じます）', n.from, 'Invalid or unexpected token'), { openString: n.from });
         return this.node('Literal', n.from, n.to, { value: cook(t.slice(1, -1)), raw: t });
       }
       case 'BooleanLiteral': return this.node('Literal', n.from, n.to, { value: this.text(n) === 'true', raw: this.text(n) });
@@ -842,18 +842,96 @@ function unclosedArgumentEnd(source, err) {
   return prev.name === '(' || prev.name === ',' ? null : prev.to;
 }
 
-/** ソース → ESTree の Program */
-export function parse(source) {
+/** コードでない所（中の文字を調べない）。テンプレートは ${ } の中だけコード */
+const TEXT = new Set(['String', 'LineComment', 'BlockComment', 'RegExp']);
+const ID_START = /[\p{ID_Start}$_]/u;
+const ID_PART = /[\p{ID_Continue}$‌‍]/u;
+const SPACE = /[\s\p{Zs}﻿]/u;
+
+/**
+ * コードの中で、最初の書けない文字（本物は `Invalid or unexpected token`）の位置。なければ null。
+ * Lezer は 0xA1 以上の文字をすべて名前の文字と読み（`f（1）` は 1 つの名前）、`#`・`@`・`\` を誤りの印にするので、ここで見る。
+ * 書ける：空白（全角の空白も）・名前の文字（全角の英字も）・ASCII の記号。`#` は `#x`（private の名前）と先頭の `#!` だけ、
+ * `@` はデコレーター（まだ対応していない構文として別に説明する）だけ、`\` は名前の中の `\u` だけ
+ */
+function invalidChar(source) {
+  const skip = [];
+  const deco = new Set();
+  parser.parse(source).iterate({
+    enter(n) {
+      if (TEXT.has(n.name) || (n.name === 'Hashbang' && n.from === 0)) { skip.push([n.from, n.to]); return false; }
+      if (n.name === 'Decorator' && ID_START.test(source[n.from + 1] ?? '')) deco.add(n.from);
+      if (n.name === 'TemplateString') {
+        let p = n.from;
+        for (let c = n.node.firstChild; c; c = c.nextSibling) if (c.name === 'Interpolation') { skip.push([p, c.from]); p = c.to; }
+        skip.push([p, n.to]);
+      }
+    },
+  });
+  skip.sort((a, b) => a[0] - b[0]);
+  let k = 0;
+  for (let i = 0; i < source.length;) {
+    while (k < skip.length && skip[k][1] <= i) k++;
+    if (k < skip.length && skip[k][0] <= i) { i = skip[k][1]; continue; }
+    const ch = String.fromCodePoint(source.codePointAt(i));
+    const prev = i > 0 ? source[i - 1] : '';
+    const ok = ch < '\x80'
+      ? (ch >= ' ' && ch < '\x7f' && !'#@\\'.includes(ch)) || '\t\n\v\f\r'.includes(ch)
+        || (ch === '#' && ID_START.test(source[i + 1] ?? '')) || (ch === '@' && deco.has(i)) || (ch === '\\' && source[i + 1] === 'u')
+      : SPACE.test(ch) || ID_START.test(ch) || (ID_PART.test(ch) && ID_PART.test(prev));
+    if (!ok) return i;
+    i += ch.length;
+  }
+  return null;
+}
+
+/** 書けない文字の構文エラー。全角の英数字・記号は、半角で書くことを勧める */
+function invalidCharError(source, at, pm) {
+  const ch = String.fromCodePoint(source.codePointAt(at));
+  const c = ch.codePointAt(0);
+  const half = c >= 0xff01 && c <= 0xff5e ? String.fromCharCode(c - 0xfee0) : null;
+  const ja = half ? `全角の「${ch}」は書けません（半角の「${half}」で書きます）` : `「${ch}」は、文字列・コメントの外には書けません`;
+  return new JSSyntaxError(ja, pm.loc(at), 'Invalid or unexpected token');
+}
+
+/** ソース（書けない文字のないもの）→ ESTree の Program */
+function parseSource(source) {
   const { tree, covers, err } = parseWithCovers(source);
   if (err) {
     // 閉じていない文字列は、Lezer が行の終わりで閉じて次の行で誤りにするので、先に見る（本物は文字列の行で止める）
     let open = null;
-    tree.iterate({ to: err.from, enter(n) { if (open) return false; if (n.name === 'String') { const t = source.slice(n.from, n.to); if (t.length < 2 || t.at(-1) !== t[0]) open = n.from; } } });
+    tree.iterate({ to: err.from, enter(n) { if (open !== null) return false; if (n.name === 'String') { const t = source.slice(n.from, n.to); if (t.length < 2 || t.at(-1) !== t[0]) open = n.from; } } });
     const pm = positions(source);
-    if (open !== null) throw new JSSyntaxError('文字列が閉じていません（同じ行のうちに、引用符で閉じます）', pm.loc(open), 'Invalid or unexpected token');
+    if (open !== null) throw Object.assign(new JSSyntaxError('文字列が閉じていません（同じ行のうちに、引用符で閉じます）', pm.loc(open), 'Invalid or unexpected token'), { openString: open });
     const argEnd = unclosedArgumentEnd(source, err);
     if (argEnd !== null) throw new JSSyntaxError('関数を呼ぶときの引数の並びが閉じていません（「)」の閉じ忘れか、引数の間の「,」の書き忘れ）', pm.end(argEnd), 'missing ) after argument list');
     throw errorAt(source, err, pm);
   }
   return new Converter(source, tree, covers).program();
+}
+
+/** p の行の終わり */
+const lineEnd = (source, p) => { const n = source.indexOf('\n', p); return n < 0 ? source.length : n; };
+
+/** 書けない文字の前で切ったために出る誤り（本物はその前に、書けない文字に出会う） */
+const CUT = new Set(['Unexpected end of input', 'Unterminated template literal']);
+
+/**
+ * ソース → ESTree の Program。
+ * 書けない文字があれば、本物と同じく前から読み、その字より前に誤りがあればそれを、なければ書けない文字の誤りを出す。
+ * その字より前を、字の所で切って読んで確かめる（引数の後の書けない文字（`f(1 #`）は、本物も missing ) after argument list）
+ */
+export function parse(source) {
+  const at = invalidChar(source);
+  if (at === null) return parseSource(source);
+  const bad = invalidCharError(source, at, positions(source));
+  try {
+    parseSource(source.slice(0, at));
+  } catch (e) {
+    if (!(e instanceof JSSyntaxError) || CUT.has(e.messageEn)) throw bad;
+    // 本物は、閉じていない文字列のすぐ次が書けない文字なら、その字の位置を出す（どちらも同じ文面。V8 は 1 つ先まで読んでいる）
+    if (e.openString !== undefined && nextToken(source, lineEnd(source, e.openString)) === at) throw bad;
+    throw e;
+  }
+  throw bad;
 }
