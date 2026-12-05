@@ -16,7 +16,7 @@
 
 ### 次にやること
 
-1. HAR-001 の修正の CI が通ることを確かめる（コミット・push の後）
+1. （済み）HAR-001 の修正 c53a8e3 を push し、CI（`ci-js-lezer.yml`）が通った（12-06）
 2. Phase 0（スパイク。人とのセッション）：`@lezer/javascript` を入れて評価する（今のパーサーのテスト・194 本を読めるか、エラーの位置）。
    ESTree の名前への組み直し、小さな評価器（共通コアの `drive`）、本物の Node との比べ方（出力・例外の文面・`node:inspector` で変数の状態）を決めて ADR-101〜に書く
 3. 台帳 XR-029 の進み具合と地図の worktree の行は書いた（agentic-coding-notes 70a74a4、push 済み）
