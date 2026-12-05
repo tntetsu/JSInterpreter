@@ -158,6 +158,44 @@ test('P2-002：書けない文字（#・全角のかっこ・全角の記号な�
   assert.deepEqual(ja('x = 😀;'), ['「😀」は、文字列・コメントの外には書けません', 5]);
 });
 
+test('P2-003・回避 9：代入できない左辺は、本物と同じ Invalid left-hand side in assignment（左辺の行）。かっこ・呼び出しの左辺は本物と同じく通す', () => {
+  const sameAsNode = (src) => {
+    const real = nodeCheck(src);
+    let mine = null;
+    try { parse(src); } catch (e) { mine = { line: e.loc.line, message: e.messageEn }; assert.ok(e instanceof JSSyntaxError); }
+    assert.deepEqual(mine, real, JSON.stringify(src));
+  };
+  for (const src of [
+    '1 = x;', 'a + b = c;', 'x++ = 1', 'let a;\n\n(a) = 1; (1) = 2', '1 += 2', 'x\n=\n1 = 2', '"a" = 1', 'this = 1', '`a` = 1', 'new f() = 1', '-a = 1', '-(a) = 1',
+    'a?.b = 1', 'x.y?.z.w = 1', 'a?.() = 1', '(a?.b) = 1', 'f`x` = 1', '(a, b) = 1', '(a = 1) = 2', 'x = (1 = 2)', 'a = 1 = 2', '({a}) = 1', '([a]) = 1', '[a] += 1', '({a}) += 1',
+    'f() &&= 1', 'f() ??= 1', '(f()) ||= 1', 'a + (b) = 1', '(1 = 2) = 3', 'f((1) = 1) = 2', 'x = a => (1) = 2', 'a ? b : (1) = 2', '[(1)] = [1]',
+    // 左辺が何行にもわたる・後の行の誤り
+    '(a\n+ b) = 1', '(\na) = 1;\nx = 1 +;', '(a\n) = 1;\n1 = 2', 'let x;\n(\n  x\n) = 1;\nlet y = (\nx\n) += 2;\n1 = 3;',
+    // 先に出会う誤り：左辺の誤りの後の誤りより左辺、前の誤りはそのまま
+    '1 = ;', '1 =', '1 = 2; x = 1 +;', 'x = 1 +; 1 = 2', 'let x = 1;\n#\n1 = 2', '1 = 2 #',
+    // 文の見出しのかっこは左辺ではない
+    'if (x) = 1', 'while (1) = 2',
+  ]) {
+    assert.ok(nodeCheck(src), `本物は誤りにする：${src}`);
+    sameAsNode(src);
+  }
+  // 本物が通す：かっこで囲んだ左辺・呼び出しの左辺（実行したときの ReferenceError。++f() と同じ）
+  for (const src of ['f() = 1;', 'f() += 1', '(f()) = 1', '"use strict"; f() = 1', 'f()\n= 1', 'f()() = 1', '(a) += 1', '((a)) = 1', '(a.b) = 1',
+    'a.b = 1;\n(a) = 2;\n[a] = [1];', 'x = (a) = (b) = 1', 'f((a) = 1) = 2', '[(a)] = [1]', '({a: (b)} = 1)', 'a.b\n= c\n= 1', '(let) = 1', 'a ? b : c = 1', 'a => a = 1']) {
+    assert.equal(nodeCheck(src), null, `本物は通す：${src}`);
+    assert.doesNotThrow(() => parse(src), src);
+  }
+  // AST は acorn と同じ（acorn も通すもの）
+  for (const src of ['(a) = 1;', '((a.b)) += 1;', 'x = (a) = (b) = 1;', '(\n  a\n) = 1;', '[(a)] = [1];', '(a[i]) **= 2;', 'o.f = (a) => (b) = 1;']) same(src);
+  // 呼び出しの左辺は CallExpression のまま（位置は元のソースの所）
+  const left = parse('f() = 1;\n(g()) += 2;').body.map(s => [s.expression.left.type, s.expression.left.loc, s.expression.operator]);
+  assert.deepEqual(left, [['CallExpression', { line: 1, column: 1 }, '='], ['CallExpression', { line: 2, column: 2 }, '+=']]);
+  // 日本語の説明と位置（左辺の始まり）
+  const ja = (src) => { try { parse(src); } catch (e) { return [e.message, e.loc.line, e.loc.column]; } return null; };
+  assert.deepEqual(ja('x = 1;\n  1 = x;'), ['代入の左辺には、変数かプロパティを書きます', 2, 3]);
+  assert.deepEqual(ja('(1) = 2'), ['代入の左辺には、変数かプロパティを書きます', 1, 1]);
+});
+
 test('回避 8：strict でないスクリプトでは、let を名前に使える（acorn と同じ形）。宣言の let と見分ける', () => {
   for (const src of [
     'let = 5;\nconsole.log(let);', 'var let = 1;\nlet + 1;', 'for (let in {a: 1}) {}', 'let.x = 1;', 'x = let[0];', 'let(1);',

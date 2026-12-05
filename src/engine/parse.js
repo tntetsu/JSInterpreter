@@ -17,6 +17,8 @@
  *   8. `let` をいつもキーワードと読む（strict でないスクリプトでは `let = 5`・`console.log(let)` の `let` は名前）。
  *      → 名前として使った `let` を、読む前に同じ長さの名前に置き換える（letAsName）。名前は元のソースから取るので `let` のまま。
  *      strict のコード（"use strict"・クラスの中）では、本物と同じく構文エラーにする
+ *   9. 代入の左辺に、名前・プロパティ・分割代入の形しか書けない（`(a) = 1`・`f() = 1`（本物は通す）・`1 = x` を誤りの印にする）。
+ *      → 左辺を名前に置き換えて読み直し、左辺は元のソースから式として読んで、本物と同じ規則で確かめる（assignTarget）
  *   2・4・5・7 は、演算子の式を「被演算子（前置の演算子付き）と演算子の並び」に平らにし、JS の優先順位の表で組み直す（opExpr）。
  *   被演算子の中（呼び出し・メンバー・リテラル・関数）は Lezer の木をそのまま使う（GoVisualizer の ADR-001 と同じ考え）
  */
@@ -113,25 +115,68 @@ function letAsName(source) {
   return src;
 }
 
+/** 代入の演算子（`==`・`=>` は除く） */
+const ASSIGN_OP = /^(?:=(?![=>])|\+=|-=|\*\*=|\*=|\/=|%=|<<=|>>>=|>>=|&&=|\|\|=|\?\?=|&=|\|=|\^=)/;
+/** 代入の左辺を探すとき、そこで上に登るのをやめる式（右の被演算子に代入を書ける） */
+const RIGHT_ASSIGN = new Set(['AssignmentExpression', 'ArrowFunction', 'ConditionalExpression', 'YieldExpression']);
+
 /**
- * 回避 1：分割代入の左辺を空白にして読み直す。左辺の範囲（covers）と、読めた木を返す
+ * 回避 9：Lezer が代入の左辺に書けないとして、代入の演算子で誤りにした左辺（`1 = x`・`(a) = 1`・`f() += 1`・`x++ = 1`）の範囲。
+ * 本物（V8）は、かっこを外して名前・プロパティ・（論理代入でなければ）呼び出しなら通し、それ以外は `Invalid left-hand side in assignment`
  */
-function parseWithCovers(source) {
+function assignLhs(tree, src, err) {
+  let q = err.from;
+  while (q < src.length && /\s/.test(src[q])) q++;
+  if (!ASSIGN_OP.test(src.slice(q))) return null;
+  let p = q;
+  while (p > 0 && /\s/.test(src[p - 1])) p--;
+  const isLhs = n => n.type.is('Expression') || n.name === 'ArrayPattern' || n.name === 'ObjectPattern';
+  let n = tree.resolveInner(p, -1);
+  while (n && n.to === p && !isLhs(n)) n = n.parent;
+  if (!n || n.to !== p) return null;
+  while (n.parent.to === p && n.parent.type.is('Expression') && !RIGHT_ASSIGN.has(n.parent.name)) n = n.parent;
+  // `if (x) = 1` などの文の見出しのかっこは、左辺ではない
+  if (/Statement$/.test(n.parent.name) && n.parent.name !== 'ExpressionStatement') return null;
+  return n;
+}
+
+/**
+ * 左辺を、同じ長さの名前にする。左辺の中の改行は、名前の後ろ（代入の演算子の前。改行があっても文は続く）に寄せる
+ * （Lezer は、かっこで囲んだ左辺も読めない）
+ */
+function maskLhs(s) {
+  const breaks = s.replace(/[^\n\r]/g, '');
+  return '$'.repeat(s.length - breaks.length) + breaks;
+}
+
+/**
+ * 回避 1：分割代入の左辺を空白にして読み直す。左辺の範囲（covers）と、読めた木を返す。
+ * 回避 9：Lezer が読めない代入の左辺は名前に置き換えて読み直し、範囲を targets に入れる
+ */
+function parseWithCovers(source, p = parser) {
   let src = letAsName(source);
-  const covers = new Map();
+  const covers = new Map(), targets = new Map();
   for (;;) {
-    const tree = parser.parse(src);
+    const tree = p.parse(src);
     const err = firstError(tree);
-    if (!err) return { tree, src, covers };
+    if (!err) return { tree, src, covers, targets };
     const eq = err.firstChild;
-    if (!eq || eq.name !== 'Equals') return { tree, src, covers, err };
-    let p = eq.from;
-    while (p > 0 && /\s/.test(src[p - 1])) p--;
-    let lhs = tree.resolveInner(p, -1);
-    while (lhs && !(lhs.to === p && (lhs.name === 'ArrayExpression' || lhs.name === 'ObjectExpression'))) lhs = lhs.parent;
-    if (!lhs || covers.has(lhs.from)) return { tree, src, covers, err };
-    covers.set(lhs.from, lhs.to);
-    src = src.slice(0, lhs.from + 1) + blank(src.slice(lhs.from + 1, lhs.to - 1)) + src.slice(lhs.to - 1);
+    let lhs = null;
+    if (eq?.name === 'Equals') {
+      let q = eq.from;
+      while (q > 0 && /\s/.test(src[q - 1])) q--;
+      lhs = tree.resolveInner(q, -1);
+      while (lhs && !(lhs.to === q && (lhs.name === 'ArrayExpression' || lhs.name === 'ObjectExpression'))) lhs = lhs.parent;
+    }
+    if (lhs && !covers.has(lhs.from)) {
+      covers.set(lhs.from, lhs.to);
+      src = src.slice(0, lhs.from + 1) + blank(src.slice(lhs.from + 1, lhs.to - 1)) + src.slice(lhs.to - 1);
+      continue;
+    }
+    const t = assignLhs(tree, src, err);
+    if (!t || targets.has(t.from)) return { tree, src, covers, targets, err };
+    targets.set(t.from, t.to);
+    src = src.slice(0, t.from) + maskLhs(src.slice(t.from, t.to)) + src.slice(t.to);
   }
 }
 
@@ -173,10 +218,11 @@ const PREC = {
 };
 
 class Converter {
-  constructor(source, tree, covers) {
+  constructor(source, tree, covers, targets = new Map()) {
     this.src = source;
     this.tree = tree;
     this.covers = covers;
+    this.targets = targets;
     this.pm = positions(source);
     this.parens = new WeakSet(); // かっこで囲んだ式（組み直さない・?? の混ぜ方を調べない）
     this.opAt = new WeakMap();   // 二項演算子の式 → 演算子の位置（構文エラーの位置）
@@ -650,6 +696,28 @@ class Converter {
     }
   }
 
+  /**
+   * 代入の左辺。本物（V8）は、かっこを外して名前・プロパティ（?. を含まない）・（論理代入でなければ）呼び出しなら通す
+   * （呼び出し（`f() = 1`）は、実行したときの ReferenceError。++f() と同じ）。それ以外は `Invalid left-hand side in assignment`
+   */
+  assignTarget(n, op) {
+    const e = this.targets.has(n.from) ? this.coverTarget(n.from) : this.target(n);
+    if (op === '=' && (e.type === 'ArrayPattern' || e.type === 'ObjectPattern')) return e;
+    if (e.type === 'Identifier' || e.type === 'MemberExpression' || (e.type === 'CallExpression' && !['&&=', '||=', '??='].includes(op))) return e;
+    throw this.syntax('代入の左辺には、変数かプロパティを書きます', n.from, 'Invalid left-hand side in assignment');
+  }
+
+  /** 回避 9：名前に置き換えた左辺を、元のソースから式として読む */
+  coverTarget(from) {
+    const to = this.targets.get(from);
+    const masked = blank(this.src.slice(0, from)) + this.src.slice(from, to) + blank(this.src.slice(to));
+    const { tree, covers, targets, err } = parseWithCovers(masked, exprParser);
+    if (err) throw errorAt(this.src, err, this.pm);
+    const sub = new Converter(this.src, tree, covers, targets);
+    sub.strict = this.strict;
+    return sub.expr(this.kids(tree.topNode)[0]);
+  }
+
   /** 代入・for…in／of の左辺 */
   target(n) {
     if (n.name === 'VariableName') return this.ident(n);
@@ -713,7 +781,10 @@ class Converter {
       }
       case 'BinaryExpression': case 'ConditionalExpression': return this.opExpr(n);
       case 'AssignmentExpression':
-        return this.node('AssignmentExpression', n.from, n.to, { operator: this.text(k[1]), left: this.target(k[0]), right: this.expr(k[2]) });
+        {
+        const operator = this.text(k[1]);
+        return this.node('AssignmentExpression', n.from, n.to, { operator, left: this.assignTarget(k[0], operator), right: this.expr(k[2]) });
+      }
       case 'ArrowFunction': return this.arrow(n);
       case 'FunctionExpression': return this.func(n, 'FunctionExpression');
       case 'ClassExpression': return this.cls(n, 'ClassExpression');
@@ -896,8 +967,15 @@ function invalidCharError(source, at, pm) {
 
 /** ソース（書けない文字のないもの）→ ESTree の Program */
 function parseSource(source) {
-  const { tree, covers, err } = parseWithCovers(source);
+  const { tree, covers, targets, err } = parseWithCovers(source);
   if (err) {
+    // 誤りより前の、書けない代入の左辺（本物は、左辺の次の代入の演算子で止める）
+    const conv = new Converter(source, tree, covers, targets);
+    for (const [from] of [...targets].sort((a, b) => a[0] - b[0])) {
+      if (from >= err.from) break;
+      const op = ASSIGN_OP.exec(source.slice(nextToken(source, targets.get(from))))[0];
+      conv.assignTarget({ name: 'VariableName', from }, op);
+    }
     // 閉じていない文字列は、Lezer が行の終わりで閉じて次の行で誤りにするので、先に見る（本物は文字列の行で止める）
     let open = null;
     tree.iterate({ to: err.from, enter(n) { if (open !== null) return false; if (n.name === 'String') { const t = source.slice(n.from, n.to); if (t.length < 2 || t.at(-1) !== t[0]) open = n.from; } } });
@@ -907,7 +985,7 @@ function parseSource(source) {
     if (argEnd !== null) throw new JSSyntaxError('関数を呼ぶときの引数の並びが閉じていません（「)」の閉じ忘れか、引数の間の「,」の書き忘れ）', pm.end(argEnd), 'missing ) after argument list');
     throw errorAt(source, err, pm);
   }
-  return new Converter(source, tree, covers).program();
+  return new Converter(source, tree, covers, targets).program();
 }
 
 /** p の行の終わり */
