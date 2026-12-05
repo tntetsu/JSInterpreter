@@ -28,16 +28,25 @@ concurrency:
 jobs:
   test:
     runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: JSInterpreter-lezer
 
     steps:
+      # 手元と同じ名前のディレクトリに取り出す（HAR-001）。既定の …/JSInterpreter/JSInterpreter では、運用中の ../JSInterpreter（master）を
+      # 守る hook のテストが、自分自身を master と見て止める
       - name: Checkout
         uses: actions/checkout@v5
+        with:
+          path: JSInterpreter-lezer
 
       # 本物（Node）との比較も、このバージョンで流す（docs/start-plan.md）
       - name: Setup Node.js
         uses: actions/setup-node@v5
         with:
           node-version: '22'
+          cache: npm
+          cache-dependency-path: JSInterpreter-lezer/package-lock.json
 
       - name: Install dependencies
         run: npm ci

@@ -19,7 +19,7 @@ Cpp-HAR-001〜035 のうち、画面の道具に付いたもの（Cpp-HAR-004 �
 | テストが通り、通っていない行に理由がある状態で push する | CI（[`.github/workflows/ci-js-lezer.yml`](../../.github/workflows/ci-js-lezer.yml)。この作業ブランチの push で `npm run coverage:check` と今の JS 版の jest のテスト。文書だけの push では走らない。Cpp-HAR-028） | `tests/harness.test.js` |
 | `src/`・`tests/` を変えたら、コミットの前に `npm run coverage:check` を通す | 印（`.harness/coverage.json`）と hook [`.claude/hooks/commit-gate.py`](../../.claude/hooks/commit-gate.py) | `tests/harness.test.js` |
 | 新しいエンジンを変えたら、コミットの前に画面の回帰テスト（`test:dom`）を流す | `commit-gate.py`。画面の回帰テストの道具を作る（Phase 0）までは求めない | `tests/harness.test.js` |
-| テスト・hook を変えたら、わざと壊したコードをテストが見つけることを確かめる（わざと壊す確認（mutation）） | [`scripts/mutation-check.mjs`](../../scripts/mutation-check.mjs)（`npm run mutation:check`。段階 S ではハーネス・文書の 26 通り）と、印・`commit-gate.py`（Cpp-HAR-001・010・031） | `tests/harness.test.js` |
+| テスト・hook を変えたら、わざと壊したコードをテストが見つけることを確かめる（わざと壊す確認（mutation）） | [`scripts/mutation-check.mjs`](../../scripts/mutation-check.mjs)（`npm run mutation:check`。段階 S ではハーネス・文書の 28 通り）と、印・`commit-gate.py`（Cpp-HAR-001・010・031） | `tests/harness.test.js` |
 | 文書が指すファイルは実在する。HAR は索引にある。他のリポジトリに回す課題は台帳の番号で指す | テスト。文書を変えたコミットの前に、`commit-gate.py` がその場で流す（Cpp-HAR-016・022） | [`tests/docs.test.js`](../../tests/docs.test.js) |
 | 他のリポジトリに回した課題を見落とさない | SessionStart の hook [`.claude/hooks/cross-repo-ledger.py`](../../.claude/hooks/cross-repo-ledger.py)（台帳の、JSInterpreter に関係する「まだ」の項目を見せる） | `tests/harness.test.js` |
 | 利用者が頼まずにセッションを終えても、次のセッションで続きができる | Stop の hook [`.claude/hooks/handoff-gate.py`](../../.claude/hooks/handoff-gate.py)（Cpp-HAR-020）と SessionStart の hook [`.claude/hooks/handoff-show.py`](../../.claude/hooks/handoff-show.py)（Cpp-HAR-027） | `tests/harness.test.js` |
@@ -30,10 +30,11 @@ Cpp-HAR-001〜035 のうち、画面の道具に付いたもの（Cpp-HAR-004 �
 
 ## ハーネスの変更の記録（HAR）
 
-失敗が起きたら、指示を足すだけで済ませず、ハーネスの側を直し、ここに `HAR-NNN-*.md` として記録する。まだない。
+失敗が起きたら、指示を足すだけで済ませず、ハーネスの側を直し、ここに `HAR-NNN-*.md` として記録する。
 
 | HAR | 失敗・きっかけ | 仕組み | 状態 |
 |---|---|---|---|
+| [001](HAR-001-ci-checkout-is-protected-name.md) | CI の取り出し先が `…/JSInterpreter/JSInterpreter` で、運用中の master を守る hook が自分自身を止めた（最初の CI） | `ci-js-lezer.yml` の取り出し先・`protect-production.py` が自分のリポジトリを守る対象に入れない・`tests/harness.test.js`・わざと壊す確認（mutation）に 2 通り | 済み |
 
 ## エージェントが使う道具
 

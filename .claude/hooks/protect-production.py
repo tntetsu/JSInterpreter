@@ -45,9 +45,17 @@ def projects_dir():
     return os.path.realpath(os.path.join(here, "..", "..", ".."))
 
 
+def own_root():
+    """この hook のあるリポジトリ（.claude/hooks/ の 2 つ上）"""
+    return os.path.realpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+
+
 def protected_roots():
+    """守るリポジトリ。自分のリポジトリは入れない（HAR-001：CI では /home/runner/work/JSInterpreter/JSInterpreter に取り出され、
+    兄弟の ../JSInterpreter（master）の場所が自分自身になって、自分の Edit・コミットを止めた）"""
     base = projects_dir()
-    return {name: os.path.join(base, name) for name in PROTECTED}
+    own = own_root()
+    return {name: os.path.join(base, name) for name in PROTECTED if os.path.realpath(os.path.join(base, name)) != own}
 
 
 def inside(path, root):

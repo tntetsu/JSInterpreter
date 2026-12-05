@@ -44,7 +44,7 @@
 | CppVisualizer | ここ | 直したこと |
 |---|---|---|
 | `.claude/settings.json`・`.claude/hooks/*.py`（6 つ） | 同じ場所 | 台帳の hook の名前（JSInterpreter）。commit-gate：test:dom は画面の回帰テストを作るまで求めない、文書に `README.ja.md` |
-| `scripts/harness-stamp.mjs`・`coverage-check.mjs`・`mutation-check.mjs`・`lib/worktree-overlay.mjs` | 同じ場所 | カバレッジは新しいエンジン（`src/engine/`）だけを測る。わざと壊す確認（mutation）は、ハーネス・文書の 26 通りだけ（評価器の壊し方は、評価器を作ってから ADR ごとに足す） |
+| `scripts/harness-stamp.mjs`・`coverage-check.mjs`・`mutation-check.mjs`・`lib/worktree-overlay.mjs` | 同じ場所 | カバレッジは新しいエンジン（`src/engine/`）だけを測る。わざと壊す確認（mutation）は、ハーネス・文書の 28 通りだけ（HAR-001 の 2 通りを含む）（評価器の壊し方は、評価器を作ってから ADR ごとに足す） |
 | `scripts/doctor.mjs` | 同じ場所 | 書き直した（Node 22・`node:inspector`・jest・hooks） |
 | `tests/harness.test.js`・`tests/docs.test.js` | 同じ場所 | 画面の道具のテストは外した（Phase 0・5 で写す）。ADR は 101 番から調べる。ハーネスの写しの印のテスト（GoVisualizer から） |
 | `.github/workflows/ci.yml` | `.github/workflows/ci-js-lezer.yml` | この作業ブランチの push だけ。jest のテストも流す。公開しない |

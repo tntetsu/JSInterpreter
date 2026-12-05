@@ -15,7 +15,7 @@ JSInterpreter の JS を、ほかの 5 つの言語（Python・Java・C/C++・Go
 3. **本物はまず Node**。変数の状態は Node のインスペクター（`node:inspector`）で読む。仮想 DOM（`document.*`。JSInterpreter の ADR-010）を使うプログラムの Chrome は後
 4. **順**：XR-026 の後（12-05 に済み）に `feature/interp-core` から切る。RsVisualizer より先
 
-## 2. 段階 S で決めたこと（2026-12-06。Claude の既定の案で進めた。田中さんの確認待ち）
+## 2. 段階 S で決めたこと（2026-12-06。Claude の既定の案で進め、同日に田中さんが「OK」）
 
 | # | 論点 | 案（このとおりに作った） | 理由 |
 |---|---|---|---|

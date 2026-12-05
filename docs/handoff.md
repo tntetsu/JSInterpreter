@@ -10,15 +10,16 @@
 - **段階 S（立ち上げ）は済み**：`feature/interp-core` の 939d706（共通コアのタグ multilang-core-2026.12.05 と同じ）から `feature/js-lezer` を切り、worktree `../JSInterpreter-lezer` を作った。
   CppVisualizer のハーネス（hooks 6 つ・印・わざと壊す確認（mutation）・文書のテスト・CI）を写した（対応は [development-plan.md](development-plan.md) の 5 節）
 - 段階 S で決めた 6 つ（worktree の名前・ADR は 101 番から・新しいエンジンは `src/engine/`・テストは `node:test`＋jest・CI は `ci-js-lezer.yml`・ループは Phase 1 の後）は、
-  Claude の既定の案で作った。**田中さんの確認待ち**（[start-plan.md](start-plan.md) の 2 節）
-- push していない（ブランチ `feature/js-lezer` は手元だけ。CI はまだ走っていない）
+  田中さんが「OK」（12-06。[start-plan.md](start-plan.md) の 2 節）
+- push 済み（12-06、田中さんの許可）：d20fdf6。最初の CI が失敗した（CI の取り出し先 `…/JSInterpreter/JSInterpreter` で、master を守る hook が自分を止めた）。
+  [HAR-001](harness/HAR-001-ci-checkout-is-protected-name.md) で直した（取り出し先を `JSInterpreter-lezer` に・hook が自分のリポジトリを守らない）。わざと壊す確認（mutation）は 28 通り
 
 ### 次にやること
 
-1. 段階 S の 6 つの決定を田中さんに確かめる。push の許可をもらったら、`feature/js-lezer` を push して CI（`ci-js-lezer.yml`）が通ることを確かめる
+1. HAR-001 の修正の CI が通ることを確かめる（コミット・push の後）
 2. Phase 0（スパイク。人とのセッション）：`@lezer/javascript` を入れて評価する（今のパーサーのテスト・194 本を読めるか、エラーの位置）。
    ESTree の名前への組み直し、小さな評価器（共通コアの `drive`）、本物の Node との比べ方（出力・例外の文面・`node:inspector` で変数の状態）を決めて ADR-101〜に書く
-3. 台帳：projects-map.md の worktree の行（名前を `JSInterpreter-lezer` に）・XR-029 の進み具合を agentic-coding-notes で書く
+3. 台帳 XR-029 の進み具合と地図の worktree の行は書いた（agentic-coding-notes 70a74a4、push 済み）
 
 ### 利用者とのやり取りで決まっていること
 

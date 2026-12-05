@@ -8,7 +8,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 const ROOT = resolve(new URL('..', import.meta.url).pathname);
@@ -37,6 +37,24 @@ test('運用中のリポジトリのファイルは Edit・Write できない（
   assert.equal(run(h, 'Edit', { file_path: join(PROJECTS, 'JSInterpreter-core/src/core/recorder.js') }), null);
   assert.equal(run(h, 'Edit', { file_path: join(PROJECTS, 'JSVisualizer-articles/a.md') }), null);
   assert.equal(run(h, 'Edit', { file_path: join(ROOT, 'src/engine/parse.js') }), null);
+});
+
+test('HAR-001：自分のリポジトリは、運用中のリポジトリと同じ名前の場所にあっても守る対象にしない（CI の取り出し先）。兄弟は今までどおり守る', (t) => {
+  // CI の既定の取り出し先 …/JSInterpreter/JSInterpreter と同じ形：兄弟の ../JSInterpreter の場所が自分自身になる
+  const base = mkdtempSync(join(tmpdir(), 'jsl-own-'));
+  t.after(() => rmSync(base, { recursive: true, force: true }));
+  const own = join(base, 'JSInterpreter');
+  mkdirSync(join(own, '.claude/hooks'), { recursive: true });
+  copyFileSync(join(HOOKS, 'protect-production.py'), join(own, '.claude/hooks/protect-production.py'));
+  const r = (tool_input, tool_name = 'Edit') => {
+    const p = spawnSync('python3', [join(own, '.claude/hooks/protect-production.py')], { input: JSON.stringify({ tool_name, tool_input, cwd: own }), encoding: 'utf8' });
+    assert.equal(p.status, 0, p.stderr);
+    return p.stdout.trim() ? JSON.parse(p.stdout).hookSpecificOutput.permissionDecision : null;
+  };
+  assert.equal(r({ file_path: join(own, 'src/engine/parse.js') }), null);
+  assert.equal(r({ command: 'git commit -m x' }, 'Bash'), null);
+  assert.equal(r({ file_path: join(base, 'JSVisualizer/src/app.js') }), 'deny');
+  assert.equal(r({ command: 'cd ../BhvVisualizer && git commit -m x' }, 'Bash'), 'deny');
 });
 
 test('運用中のリポジトリを書き換えるコマンドは止める', () => {
@@ -479,6 +497,9 @@ test('CI は、作業ブランチの push で、カバレッジを測りなが�
   assert.match(ci, /branches: \[feature\/js-lezer\]/);
   assert.match(ci, /npm run coverage:check/);
   assert.match(ci, /npm run test:jest/);
+  // 手元と同じ名前のディレクトリに取り出す（HAR-001）
+  assert.match(ci, /path: JSInterpreter-lezer/);
+  assert.match(ci, /working-directory: JSInterpreter-lezer/);
   assert.doesNotMatch(ci, /pages: write|deploy-pages/);
 });
 

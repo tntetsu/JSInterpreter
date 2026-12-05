@@ -8,7 +8,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 この作業ツリー（`../JSInterpreter-lezer`、ブランチ `feature/js-lezer`）では、**JS のパーサーを Lezer にし、評価器をジェネレーター＋トランポリンにして、本物の Node を正解に作り直す**（台帳 XR-029。ジェネレーターと async／await は GoVisualizer の ADR-008 の流れとして動かす）。ほかの 5 つの言語（Python・Java・C/C++・Go）と同じやり方の、6 つ目の言語として進める。
 **作業を始めるときは、まず [docs/handoff.md](docs/handoff.md)（引継ぎ）を読む**（「0. 最新」の節は、SessionStart の hook がセッションの始まりに見せる）。計画は [docs/development-plan.md](docs/development-plan.md)、始めた経緯と段階 S の決定は [docs/start-plan.md](docs/start-plan.md)、どの文書が正かは [docs/sources-of-truth.md](docs/sources-of-truth.md)。
 
-**現在のステータス**（2026-12-06）: **段階 S（立ち上げ）は済み**。CppVisualizer のハーネスを写し、計画を書いた（段階 S の 6 つの決定は田中さんの確認待ち）。次は Phase 0（スパイク）。段階ごとの内容は [docs/development-plan.md](docs/development-plan.md) の 4 節の表（経緯はそちらを正とし、ここには書き足さない）。
+**現在のステータス**（2026-12-06）: **段階 S（立ち上げ）は済み**。CppVisualizer のハーネスを写し、計画を書いた（段階 S の 6 つの決定は田中さんが了承）。次は Phase 0（スパイク）。段階ごとの内容は [docs/development-plan.md](docs/development-plan.md) の 4 節の表（経緯はそちらを正とし、ここには書き足さない）。
 
 方針の要点：
 

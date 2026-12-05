@@ -25,6 +25,11 @@ const MUTATIONS = [
   // ハーネス（CppVisualizer の HAR-005・007・010・016・020〜022・026〜035 から写したもの）。評価器の壊し方は、評価器を作ってから足す（ADR ごと）
   { name: 'hook：運用中のリポジトリの Edit を止めない', file: '.claude/hooks/protect-production.py',
     from: '        if name:\n            deny(REASON.format(name=name))\n        return', to: '        return', test: 'tests/harness.test.js' },
+  // このリポジトリの HAR（docs/harness/）
+  { name: 'hook：自分のリポジトリも、運用中のリポジトリと同じ場所なら守る（HAR-001）', file: '.claude/hooks/protect-production.py',
+    from: ' for name in PROTECTED if os.path.realpath(os.path.join(base, name)) != own}', to: ' for name in PROTECTED}', test: 'tests/harness.test.js' },
+  { name: 'CI：既定の取り出し先（…/JSInterpreter/JSInterpreter）に戻す（HAR-001）', file: '.github/workflows/ci-js-lezer.yml',
+    from: '        with:\n          path: JSInterpreter-lezer\n', to: '', test: 'tests/harness.test.js' },
   { name: 'hook：pkill -f を止めない', file: '.claude/hooks/command-guard.py', from: '           for w in commands_of(command)):', to: '           for w in []):', test: 'tests/harness.test.js' },
   { name: 'hook：共有のリポジトリの git add -A を止めない（Cpp-HAR-029、台帳 XR-013）', file: '.claude/hooks/command-guard.py',
     from: '    bulk = bulk_stage_in_other_repo(command, cwd)\n', to: '    bulk = []\n', test: 'tests/harness.test.js' },
