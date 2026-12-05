@@ -1,0 +1,48 @@
+# ADR-101: パーサー — `@lezer/javascript` で読み、演算子の式は組み直して、acorn と同じ ESTree にする
+
+- ステータス: 採用（Phase 0）
+- 日付: 2026-12-06
+
+## 背景
+
+JS のソースを、ESTree の名前の AST（CLAUDE.md の方針。今の評価器・ほかの言語と同じ）に直す方法を決める（[development-plan.md](../development-plan.md) の 4 節の Phase 0）。
+台帳 XR-029 で、パーサーは Lezer（`@lezer/javascript`。CodeMirror の JS の色分けと同じ文法）に決まっている。ほかの言語も Lezer の木を組み直している（GoVisualizer の ADR-001）。
+
+Phase 0 で `@lezer/javascript`（1.5.7）を調べた結果（[phase0-report.md](../phase0-report.md) の 3 節）：
+
+- 194 本（JSVisualizer のサンプル・記事の題材・examples・授業の演習・追加ケース）のうち、**12 本が読めない**。すべて配列の要素の交換 `[a[i], a[j]] = [a[j], a[i]]`（授業の整列の演習でよく使う）。Lezer の文法は、分割代入の左辺の配列・オブジェクトの中に名前しか書けない（`({a: this.x} = o)` も読めない）
+- **式の木が、本物と違う結び方をする**（乱数の式で acorn と比べて見つけた）：
+  - 前置の演算子を後置の `++`／`--` より強く結ぶ（`-x++` を `(-x)++` と読む。本物は `-(x++)`）
+  - `yield` を前置の演算子と同じ強さで結ぶ（`yield a + b` を `(yield a) + b`）
+  - 引数のかっこのない `new` を弱く結ぶ（`new A + 1` を `new (A + 1)`）
+  - `**` を左から結ぶ（`a ** b ** c` を `(a ** b) ** c`。本物は右から）
+- **本物が構文エラーにする所を誤りにしない**：`-x ** 2`・`a ?? b || c`・`a + b = 1`（`a + (b = 1)` と読む）・`a + x => x`・閉じていない文字列（行の終わりで閉じたことにする）・引数のない `yield` を名前と読む
+- 読む段階で本物が調べる誤り（同じ名前の `let` を 2 回・`const` に値がない・ループの外の `break`・`async` の外の `await` など。V8 の early errors）は、Lezer はもともと調べない
+
+## 利用者に見える例
+
+テストは `tests/adr-examples.test.js`（ADR-101 例 1〜3）。
+
+```js
+[data[i], data[min]] = [data[min], data[i]];   // 交換：読める（Lezer のままでは読めない）
+console.log(-x++);                              // -(x++)。x は 1 増える
+let y = -2 ** 2;                                // 本物と同じ構文エラー：「** の左に -・! などを付けるときは、かっこで囲みます」
+                                                //   Unary operator used immediately before exponentiation expression. …
+```
+
+## 決定
+
+1. **`@lezer/javascript` を使う**。文・宣言・関数・クラス・パターン・リテラルの形は木から作る（`src/engine/parse.js` の `Converter`）
+2. **AST は acorn（ESTree の基準の実装）と同じ形にする**。位置の欄を除いて、acorn の AST と同じことをテストで比べる（`tests/engine-parse.test.js`。acorn は開発用の依存）。位置は今の JS 版・ほかの言語に合わせる：`loc`（1 始まりの行・桁）・`end`（最後の文字）・`range`（ソースの添字）
+3. **分割代入の左辺は、左辺の中身を空白にして読み直す**（`[      ] = …` は読める）。左辺は元のソースから式として別に読み（Lezer の `SingleExpression`）、パターンに直す（仕様の cover grammar と同じ考え）。空白にするだけなので、行・桁は変わらない
+4. **演算子の式は、平らにして JS の優先順位の表で組み直す**（`opExpr`）：二項演算子・条件演算子・前置の演算子（`new`（かっこなし）・単項・`await`・`yield`）・後置の `++`／`--` を「被演算子（前置の演算子付き）と演算子の並び」に平らにし、優先順位（`**` だけ右から）で組み直す。被演算子の中（呼び出し・メンバー・リテラル・関数・かっこの中）は Lezer の木をそのまま使う。GoVisualizer の ADR-001 と同じ考え
+5. **Lezer が誤りにしない構文エラー**は、組み直すときに見つけ、本物（V8）と同じ英語の文面（`messageEn`）と初学者向けの日本語の説明（`message`）を対にする（`JSSyntaxError`。`src/engine/errors.js`）
+6. `++f()`・`f()--` は、本物（V8）と同じく構文エラーにしない（実行したときの `ReferenceError`。acorn は構文エラーにする。本物に合わせる）
+7. **まだ扱わない構文**は「〜はまだ対応していません」と説明する（`JSUnsupportedError`）：`import`・`export`・`with`・`using`・デコレーター・`accessor`
+8. **early errors**（読む段階で本物が調べる誤り）は、Phase 2 で、名前の表（スコープ）を作る所で調べる。それまでは、本物が構文エラーにするプログラムを通すことがある（[phase0-report.md](../phase0-report.md) の 3.3 節の表）
+
+## 影響
+
+- 確かめ方：194 本と、構文の例 45 個（2 個は early errors で違う）と、乱数で作った式 15,000 個が acorn と同じ（テストでは 2,000 個）。初学者のよくある構文の誤り 30 件のうち、23 件で誤りの有無、21 件で行、16 件で文面が本物と同じ
+- `@lezer/javascript` の版を上げたら、`tests/engine-parse.test.js`（乱数の式・回避ごとの例）が、回避が要るかを教える
+- 構文エラーの文面を本物にそろえる残り（`missing ) after argument list`・`Invalid or unexpected token`・`Invalid left-hand side in assignment` など）は Phase 2 で広げる（このリポジトリで直す）

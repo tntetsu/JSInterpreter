@@ -1,0 +1,738 @@
+/**
+ * parse.js — JS のソースを、`@lezer/javascript` で読み、ESTree の AST に組み直す（ADR-101）
+ *
+ * AST は acorn（ESTree の基準の実装）と同じ形にする（位置の欄を除いて、tests/engine-parse.test.js が比べる）。
+ * 位置は今の JS 版・ほかの言語に合わせる：loc = {line（1 始まり）, column（1 始まり）}、
+ * end = {line, column（1 始まりの最後の文字）}、range = [始まり, 終わり)（ソースの添字）。
+ *
+ * `@lezer/javascript`（1.5.x）の読み違いと、その回避（ADR-101 の表）：
+ *   1. 分割代入の左辺の配列・オブジェクトの中に、名前しか書けない（`[a[i], a[j]] = …`・`({x: this.x} = o)`）。
+ *      → 左辺の中身を空白にして読み（`[      ] = …` は読める）、左辺は式として別に読んでパターンに直す（cover grammar）
+ *   2. 前置の演算子を後置の ++／-- より強く結ぶ（`-x++` を `(-x)++` と読む）。→ 木を組み替える
+ *   3. 本物が構文エラーにする所を誤りにしない（`-x ** 2`・`a ?? b || c`・閉じていない文字列）。→ ここで見つける
+ *   4. `yield` を前置の演算子と同じ強さで結ぶ（`yield a + b` を `(yield a) + b` と読む）。→ 木を組み替える
+ *   5. 引数のかっこのない `new` を弱く結ぶ（`new A + 1` を `new (A + 1)` と読む）。→ 木を組み替える
+ *   6. 演算子の被演算子に、かっこのない代入・アロー関数を認める（`a + b = 1` を `a + (b = 1)` と読む）。→ 構文エラーにする
+ *   7. `**` を左から結ぶ（`a ** b ** c` を `(a ** b) ** c` と読む）。
+ *   2・4・5・7 は、演算子の式を「被演算子（前置の演算子付き）と演算子の並び」に平らにし、JS の優先順位の表で組み直す（opExpr）。
+ *   被演算子の中（呼び出し・メンバー・リテラル・関数）は Lezer の木をそのまま使う（GoVisualizer の ADR-001 と同じ考え）
+ */
+import { parser } from '@lezer/javascript';
+import { JSSyntaxError, JSUnsupportedError } from './errors.js';
+
+const exprParser = parser.configure({ top: 'SingleExpression' });
+const SKIP = new Set(['LineComment', 'BlockComment']);
+
+/** オフセット → 行・桁 */
+function positions(src) {
+  const starts = [0];
+  for (let i = 0; i < src.length; i++) if (src[i] === '\n') starts.push(i + 1);
+  const lineOf = off => {
+    let lo = 0, hi = starts.length - 1;
+    while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (starts[mid] <= off) lo = mid; else hi = mid - 1; }
+    return lo;
+  };
+  return {
+    loc(off) { const l = lineOf(off); return { line: l + 1, column: off - starts[l] + 1 }; },
+    end(to) { const off = Math.max(0, to - 1); const l = lineOf(off); return { line: l + 1, column: off - starts[l] + 1 }; },
+  };
+}
+
+/** 改行以外を空白にする（行・桁を変えずに消す） */
+const blank = s => s.replace(/[^\n\r]/g, ' ');
+
+/** 最初の誤りのノード */
+function firstError(tree) {
+  let err = null;
+  tree.iterate({ enter(n) { if (err) return false; if (n.type.isError) { err = n.node; return false; } } });
+  return err;
+}
+
+/**
+ * 回避 1：分割代入の左辺を空白にして読み直す。左辺の範囲（covers）と、読めた木を返す
+ */
+function parseWithCovers(source) {
+  let src = source;
+  const covers = new Map();
+  for (;;) {
+    const tree = parser.parse(src);
+    const err = firstError(tree);
+    if (!err) return { tree, src, covers };
+    const eq = err.firstChild;
+    if (!eq || eq.name !== 'Equals') return { tree, src, covers, err };
+    let p = eq.from;
+    while (p > 0 && /\s/.test(src[p - 1])) p--;
+    let lhs = tree.resolveInner(p, -1);
+    while (lhs && !(lhs.to === p && (lhs.name === 'ArrayExpression' || lhs.name === 'ObjectExpression'))) lhs = lhs.parent;
+    if (!lhs || covers.has(lhs.from)) return { tree, src, covers, err };
+    covers.set(lhs.from, lhs.to);
+    src = src.slice(0, lhs.from + 1) + blank(src.slice(lhs.from + 1, lhs.to - 1)) + src.slice(lhs.to - 1);
+  }
+}
+
+/** 文字列・テンプレートのエスケープを解く */
+function cook(s) {
+  let out = '';
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (c !== '\\') { out += c; continue; }
+    const d = s[++i];
+    switch (d) {
+      case 'n': out += '\n'; break;
+      case 't': out += '\t'; break;
+      case 'r': out += '\r'; break;
+      case 'b': out += '\b'; break;
+      case 'f': out += '\f'; break;
+      case 'v': out += '\v'; break;
+      case '0': out += '\0'; break;
+      case 'x': out += String.fromCharCode(parseInt(s.slice(i + 1, i + 3), 16)); i += 2; break;
+      case 'u':
+        if (s[i + 1] === '{') { const j = s.indexOf('}', i); out += String.fromCodePoint(parseInt(s.slice(i + 2, j), 16)); i = j; }
+        else { out += String.fromCharCode(parseInt(s.slice(i + 1, i + 5), 16)); i += 4; }
+        break;
+      case '\r': if (s[i + 1] === '\n') i++; break;
+      case '\n': case ' ': case ' ': break;
+      default: out += d;
+    }
+  }
+  return out;
+}
+
+const PREFIX = new Set(['UnaryExpression', 'AwaitExpression', 'YieldExpression']);
+/** 二項演算子・条件演算子の強さ（大きいほど強く結ぶ）。** だけ右から結ぶ */
+const PREC = {
+  '?': 1, '??': 2, '||': 3, '&&': 4, '|': 5, '^': 6, '&': 7,
+  '==': 8, '!=': 8, '===': 8, '!==': 8,
+  '<': 9, '>': 9, '<=': 9, '>=': 9, instanceof: 9, in: 9,
+  '<<': 10, '>>': 10, '>>>': 10, '+': 11, '-': 11, '*': 12, '/': 12, '%': 12, '**': 13,
+};
+
+class Converter {
+  constructor(source, tree, covers) {
+    this.src = source;
+    this.tree = tree;
+    this.covers = covers;
+    this.pm = positions(source);
+    this.parens = new WeakSet(); // かっこで囲んだ式（組み直さない・?? の混ぜ方を調べない）
+    this.opAt = new WeakMap();   // 二項演算子の式 → 演算子の位置（構文エラーの位置）
+  }
+
+  kids(n) {
+    const out = [];
+    for (let c = n.firstChild; c; c = c.nextSibling) if (!SKIP.has(c.name)) out.push(c);
+    return out;
+  }
+  text(n) { return this.src.slice(n.from, n.to); }
+  node(type, from, to, props) {
+    return { type, ...props, loc: this.pm.loc(from), end: this.pm.end(to), range: [from, to] };
+  }
+  syntax(ja, at, en) { return new JSSyntaxError(ja, this.pm.loc(at), en); }
+  unsupported(what, n, en) { return new JSUnsupportedError(what, this.pm.loc(n.from), en); }
+
+  /** 開き・閉じのかっこの間を、"," で区切った組にする（空の組は穴） */
+  groups(list) {
+    const out = [[]];
+    for (const c of list) {
+      if (c.name === ',') out.push([]);
+      else out[out.length - 1].push(c);
+    }
+    if (out.length === 1 && out[0].length === 0) return [];
+    if (out.length > 1 && out[out.length - 1].length === 0) out.pop();
+    return out;
+  }
+  inner(n) { const k = this.kids(n); return k.slice(1, -1); }
+
+  /** 回避 6：演算子の被演算子が、かっこのない代入・アロー関数なら構文エラー */
+  operand(c) {
+    if (c.name === 'AssignmentExpression') throw this.syntax('代入の左辺には、変数かプロパティを書きます', c.from, 'Invalid left-hand side in assignment');
+    if (c.name === 'ArrowFunction') throw this.syntax('アロー関数を式の途中に書くときは、かっこで囲みます', c.from, 'Malformed arrow function parameter list');
+    return c;
+  }
+
+  // ── 演算子の式：平らにして、JS の優先順位で組み直す（回避 4・5・7） ─────────
+  /**
+   * Lezer の木の二項演算子・条件演算子・（引数のかっこのない）new・前置の演算子を、
+   * 被演算子（前に付いた前置の演算子の並び）と演算子の並びに平らにする。かっこの中は 1 つの被演算子
+   */
+  flatten(n, out = []) {
+    const k = this.kids(n);
+    const isPrefix = (n.name === 'NewExpression' && !k[2]) || (PREFIX.has(n.name) && k.length > 1 && k.at(-1).name !== 'Star');
+    if (n.name === 'BinaryExpression') {
+      this.flatten(this.operand(k[0]), out);
+      out.push({ op: this.text(k[1]), at: k[1].from });
+      this.flatten(this.operand(k[2]), out);
+    } else if (n.name === 'ConditionalExpression') {
+      this.flatten(this.operand(k[0]), out);
+      out.push({ op: '?', at: k[1].from, middle: k[2] });
+      this.flatten(k[4], out);
+    } else if (n.name === 'YieldExpression' && isPrefix && ['AssignmentExpression', 'ArrowFunction'].includes(k.at(-1).name)) {
+      out.push({ node: k.at(-1), prefixes: [n] }); // yield a = b
+    } else if (isPrefix) {
+      const start = out.length;
+      this.flatten(this.operand(k.at(-1)), out);
+      out[start].prefixes.unshift(n);
+    } else if (n.name === 'PostfixExpression' && PREFIX.has(k[0].name)) {
+      // 回避 2：-x++ → -(x++)。後置の ++／-- は、前置の演算子より強く結ぶ
+      this.flatten(k[0], out);
+      out[out.length - 1].postfix = n;
+    } else out.push({ node: n, prefixes: [] });
+    return out;
+  }
+
+  opExpr(n) {
+    const items = this.flatten(n);
+    let i = 0;
+    const self = this;
+    function operand(allowYield) {
+      const it = items[i++];
+      return prefixed(it, 0, allowYield);
+    }
+    function prefixed(it, j, allowYield) {
+      if (j === it.prefixes.length) return it.postfix ? self.postfix(it.postfix, self.kids(it.postfix), self.expr(it.node)) : self.expr(it.node);
+      const p = it.prefixes[j];
+      const pk = self.kids(p);
+      if (p.name === 'YieldExpression') {
+        if (!allowYield || j > 0) throw self.syntax('yield は、式の始めに書きます（途中に書くときは、かっこで囲みます）', p.from, 'Unexpected identifier \'yield\'');
+        // yield は代入と同じ弱さ：この後の並び全部を受け取る
+        it.prefixes = it.prefixes.slice(1);
+        i--;
+        const arg = level(1, true);
+        return self.node('YieldExpression', p.from, arg.range[1], { delegate: pk[1]?.name === 'Star', argument: arg });
+      }
+      const arg = prefixed(it, j + 1, false);
+      if (p.name === 'NewExpression') return self.node('NewExpression', p.from, arg.range[1], { callee: arg, arguments: [] });
+      return self.unary(p, pk, arg, arg.range[1]);
+    }
+    function level(min, allowYield) {
+      let left = operand(allowYield);
+      for (;;) {
+        const it = items[i];
+        if (!it) return left;
+        const prec = PREC[it.op];
+        if (prec < min) return left;
+        i++;
+        if (it.op === '?') {
+          const consequent = self.expr(it.middle);
+          const alternate = level(1, true);
+          left = self.node('ConditionalExpression', left.range[0], alternate.range[1], { test: left, consequent, alternate });
+          continue;
+        }
+        const right = level(it.op === '**' ? prec : prec + 1, false);
+        if (it.op === '**' && (left.type === 'UnaryExpression' || left.type === 'AwaitExpression') && !self.parens.has(left)) {
+          throw self.syntax('** の左に -・! などを付けるときは、かっこで囲みます（例：(-x) ** 2）', it.at,
+            'Unary operator used immediately before exponentiation expression. Parenthesis must be used to disambiguate operator precedence');
+        }
+        const logic = e => e.type === 'LogicalExpression' && !self.parens.has(e) && (e.operator === '||' || e.operator === '&&');
+        const nullish = e => e.type === 'LogicalExpression' && !self.parens.has(e) && e.operator === '??';
+        // 本物（V8）は、混ぜたうちの後に書いた演算子の所で止める
+        if ((it.op === '??' && logic(left)) || ((it.op === '||' || it.op === '&&') && nullish(left))) {
+          throw self.syntax('?? と ||・&& を混ぜるときは、かっこで囲みます', it.at, `Unexpected token '${it.op}'`);
+        }
+        if ((it.op === '??' && logic(right)) || ((it.op === '||' || it.op === '&&') && nullish(right))) {
+          throw self.syntax('?? と ||・&& を混ぜるときは、かっこで囲みます', self.opAt.get(right), `Unexpected token '${right.operator}'`);
+        }
+        const type = it.op === '||' || it.op === '&&' || it.op === '??' ? 'LogicalExpression' : 'BinaryExpression';
+        left = self.node(type, left.range[0], right.range[1], { left, operator: it.op, right });
+        self.opAt.set(left, it.at);
+      }
+    }
+    return level(0, true);
+  }
+
+  // ── プログラム・文 ─────────────────────────────────────────────
+  program() {
+    const top = this.tree.topNode;
+    return this.node('Program', 0, this.src.length, { body: this.body(this.kids(top)), sourceType: 'script' });
+  }
+
+  body(list) {
+    const out = [];
+    let prologue = true;
+    for (const s of list) {
+      if (s.name === 'Hashbang') continue;
+      const st = this.stmt(s);
+      if (prologue && st.type === 'ExpressionStatement' && this.kids(s)[0]?.name === 'String') {
+        st.directive = this.text(this.kids(s)[0]).slice(1, -1);
+      } else prologue = false;
+      out.push(st);
+    }
+    return out;
+  }
+
+  stmt(n) {
+    const k = this.kids(n);
+    switch (n.name) {
+      case 'ExpressionStatement': return this.node('ExpressionStatement', n.from, n.to, { expression: this.expr(k[0]) });
+      case 'VariableDeclaration': return this.varDecl(n);
+      case 'FunctionDeclaration': return this.func(n, 'FunctionDeclaration');
+      case 'ClassDeclaration': return this.cls(n, 'ClassDeclaration');
+      case 'IfStatement': {
+        const elseAt = k.findIndex(c => c.name === 'else');
+        return this.node('IfStatement', n.from, n.to, {
+          test: this.paren(k[1]), consequent: this.stmt(k[2]), alternate: elseAt >= 0 ? this.stmt(k[elseAt + 1]) : null,
+        });
+      }
+      case 'WhileStatement': return this.node('WhileStatement', n.from, n.to, { test: this.paren(k[1]), body: this.stmt(k[2]) });
+      case 'DoStatement': return this.node('DoWhileStatement', n.from, n.to, { body: this.stmt(k[1]), test: this.paren(k[3]) });
+      case 'ForStatement': return this.forStmt(n, k);
+      case 'SwitchStatement': return this.switchStmt(n, k);
+      case 'TryStatement': return this.tryStmt(n, k);
+      case 'ReturnStatement': {
+        const arg = k[1] && k[1].name !== ';' ? this.expr(k[1]) : null;
+        return this.node('ReturnStatement', n.from, n.to, { argument: arg });
+      }
+      case 'ThrowStatement': return this.node('ThrowStatement', n.from, n.to, { argument: this.expr(k[1]) });
+      case 'BreakStatement': case 'ContinueStatement': {
+        const label = k[1]?.name === 'Label' ? this.ident(k[1]) : null;
+        return this.node(n.name, n.from, n.to, { label });
+      }
+      case 'DebuggerStatement': return this.node('DebuggerStatement', n.from, n.to, {});
+      case 'Block': return this.block(n);
+      case 'LabeledStatement': return this.node('LabeledStatement', n.from, n.to, { body: this.stmt(k[2]), label: this.ident(k[0]) });
+      case ';': return this.node('EmptyStatement', n.from, n.to, {});
+      case 'ImportDeclaration': throw this.unsupported('import', n);
+      case 'ExportDeclaration': throw this.unsupported('export', n);
+      case 'WithStatement': throw this.unsupported('with 文', n, 'with statement');
+      default: throw this.unsupported(n.name, n);
+    }
+  }
+
+  block(n) { return this.node('BlockStatement', n.from, n.to, { body: this.inner(n).map(s => this.stmt(s)) }); }
+  paren(n) { return this.expr(this.kids(n)[1]); }
+
+  varDecl(n, withSemi = true) {
+    const k = this.kids(n);
+    const kind = this.text(k[0]);
+    if (!['let', 'const', 'var'].includes(kind)) throw this.unsupported(kind, k[0]);
+    const rest = k.slice(1).filter(c => c.name !== ';');
+    const declarations = this.groups(rest).map(g => {
+      const id = this.pattern(g[0]);
+      const init = g[1]?.name === 'Equals' ? this.expr(g[2]) : null;
+      const last = g[g.length - 1];
+      return this.node('VariableDeclarator', g[0].from, last.to, { id, init });
+    });
+    const semi = k[k.length - 1];
+    const to = !withSemi && semi.name === ';' ? semi.from : n.to;
+    return this.node('VariableDeclaration', n.from, to, { declarations, kind });
+  }
+
+  forStmt(n, k) {
+    const isAwait = k[1].name === 'await';
+    const spec = k[isAwait ? 2 : 1];
+    const body = this.stmt(k[isAwait ? 3 : 2]);
+    const s = this.inner(spec);
+    if (spec.name === 'ForSpec') {
+      let i = 0, init = null, test = null, update = null;
+      if (s[i]?.name === 'VariableDeclaration') init = this.varDecl(s[i++], false);
+      else if (s[i]?.name === ';') i++;
+      else { init = this.expr(s[i++]); i++; }
+      if (s[i] && s[i].name !== ';') test = this.expr(s[i++]);
+      i++;
+      if (s[i]) update = this.expr(s[i]);
+      return this.node('ForStatement', n.from, n.to, { init, test, update, body });
+    }
+    // ForInSpec・ForOfSpec
+    let left;
+    if (['let', 'const', 'var'].includes(s[0].name)) {
+      const id = this.pattern(s[1]);
+      left = this.node('VariableDeclaration', s[0].from, s[1].to, {
+        declarations: [this.node('VariableDeclarator', s[1].from, s[1].to, { id, init: null })], kind: s[0].name,
+      });
+      s.splice(0, 1);
+    } else left = this.target(s[0]);
+    const right = this.expr(s[2]);
+    if (spec.name === 'ForOfSpec') return this.node('ForOfStatement', n.from, n.to, { await: isAwait, left, right, body });
+    return this.node('ForInStatement', n.from, n.to, { left, right, body });
+  }
+
+  switchStmt(n, k) {
+    const cases = [];
+    for (const c of this.inner(k[2])) {
+      if (c.name === 'CaseLabel' || c.name === 'DefaultLabel') {
+        const ck = this.kids(c);
+        cases.push(this.node('SwitchCase', c.from, c.to, { consequent: [], test: c.name === 'CaseLabel' ? this.expr(ck[1]) : null }));
+      } else {
+        const cur = cases[cases.length - 1];
+        const st = this.stmt(c);
+        cur.consequent.push(st);
+        cur.end = st.end; cur.range = [cur.range[0], st.range[1]];
+      }
+    }
+    return this.node('SwitchStatement', n.from, n.to, { discriminant: this.paren(k[1]), cases });
+  }
+
+  tryStmt(n, k) {
+    let handler = null, finalizer = null;
+    for (const c of k.slice(2)) {
+      const ck = this.kids(c);
+      if (c.name === 'CatchClause') {
+        const param = ck[1]?.name === '(' ? this.pattern(ck[2]) : null;
+        handler = this.node('CatchClause', c.from, c.to, { param, body: this.block(ck[ck.length - 1]) });
+      } else if (c.name === 'FinallyClause') finalizer = this.block(ck[1]);
+    }
+    return this.node('TryStatement', n.from, n.to, { block: this.block(k[1]), handler, finalizer });
+  }
+
+  // ── 関数・クラス ─────────────────────────────────────────────
+  func(n, type) {
+    const k = this.kids(n);
+    const async = k.some(c => c.name === 'async');
+    const generator = k.some(c => c.name === 'Star');
+    const idNode = k.find(c => c.name === 'VariableDefinition');
+    const params = k.find(c => c.name === 'ParamList');
+    const body = k.find(c => c.name === 'Block');
+    const outer = this.inGenerator;
+    this.inGenerator = generator;
+    try {
+      return this.node(type, n.from, n.to, {
+        id: idNode ? this.ident(idNode) : null, expression: false, generator, async,
+        params: this.params(params), body: this.funcBody(body),
+      });
+    } finally { this.inGenerator = outer; }
+  }
+
+  funcBody(b) { return this.node('BlockStatement', b.from, b.to, { body: this.body(this.inner(b)) }); }
+
+  params(pl) {
+    const k = this.kids(pl);
+    if (k[0]?.name !== '(') return k.map(c => this.ident(c));
+    return this.groups(k.slice(1, -1)).map(g => this.patternElem(g));
+  }
+
+  /** [...]? pattern (= 既定値)? の組 */
+  patternElem(g) {
+    if (g[0].name === 'Spread') {
+      return this.node('RestElement', g[0].from, g[1].to, { argument: this.pattern(g[1]) });
+    }
+    const p = this.pattern(g[0]);
+    if (g[1]?.name === 'Equals') return this.node('AssignmentPattern', g[0].from, g[2].to, { left: p, right: this.expr(g[2]) });
+    return p;
+  }
+
+  arrow(n) {
+    const k = this.kids(n);
+    const async = k[0].name === 'async';
+    const params = this.params(k.find(c => c.name === 'ParamList'));
+    const b = k[k.length - 1];
+    const isBlock = b.name === 'Block';
+    return this.node('ArrowFunctionExpression', n.from, n.to, {
+      id: null, expression: !isBlock, generator: false, async, params, body: isBlock ? this.funcBody(b) : this.expr(b),
+    });
+  }
+
+  cls(n, type) {
+    const k = this.kids(n);
+    const idNode = k.find(c => c.name === 'VariableDefinition');
+    const ext = k.findIndex(c => c.name === 'extends');
+    const bodyNode = k[k.length - 1];
+    const body = this.inner(bodyNode).filter(c => c.name !== ';').map(c => this.classItem(c));
+    return this.node(type, n.from, n.to, {
+      id: idNode ? this.ident(idNode) : null,
+      superClass: ext >= 0 ? this.expr(k[ext + 1]) : null,
+      body: this.node('ClassBody', bodyNode.from, bodyNode.to, { body }),
+    });
+  }
+
+  /** 修飾（static・async・get・set・*）と名前を読む */
+  member(k) {
+    const mods = new Set();
+    let i = 0;
+    while (['static', 'async', 'get', 'set', 'Star'].includes(k[i]?.name)) mods.add(k[i++].name);
+    let key, computed = false;
+    if (k[i].name === '[') { key = this.expr(k[i + 1]); computed = true; i += 3; }
+    else { key = this.propKey(k[i]); i++; }
+    return { mods, key, computed, rest: k.slice(i) };
+  }
+
+  propKey(c) {
+    switch (c.name) {
+      case 'PropertyDefinition': case 'PropertyName': case 'VariableDefinition': return this.ident(c);
+      case 'PrivatePropertyDefinition': case 'PrivatePropertyName':
+        return this.node('PrivateIdentifier', c.from, c.to, { name: this.text(c).slice(1) });
+      case 'Number': case 'String': return this.expr(c);
+      default: throw this.unsupported(c.name, c);
+    }
+  }
+
+  method(mods, rest) {
+    const params = rest.find(c => c.name === 'ParamList');
+    const body = rest.find(c => c.name === 'Block');
+    const outer = this.inGenerator;
+    this.inGenerator = mods.has('Star');
+    try {
+      return this.node('FunctionExpression', params.from, body.to, {
+        id: null, expression: false, generator: mods.has('Star'), async: mods.has('async'),
+        params: this.params(params), body: this.funcBody(body),
+      });
+    } finally { this.inGenerator = outer; }
+  }
+
+  classItem(c) {
+    const k = this.kids(c);
+    if (c.name === 'StaticBlock') {
+      return this.node('StaticBlock', c.from, c.to, { body: this.inner(k[1]).map(s => this.stmt(s)) });
+    }
+    const { mods, key, computed, rest } = this.member(k);
+    if (c.name === 'MethodDeclaration') {
+      const isCtor = !computed && !mods.has('static') && key.type === 'Identifier' && key.name === 'constructor';
+      const kind = isCtor ? 'constructor' : mods.has('get') ? 'get' : mods.has('set') ? 'set' : 'method';
+      return this.node('MethodDefinition', c.from, c.to, { static: mods.has('static'), computed, key, kind, value: this.method(mods, rest) });
+    }
+    // 残りは PropertyDeclaration（ClassBody の中身は、この 3 種類と ";" だけ）
+    const eq = rest.findIndex(r => r.name === 'Equals');
+    const semi = k[k.length - 1];
+    return this.node('PropertyDefinition', c.from, semi.name === ';' ? semi.from : c.to, {
+      static: mods.has('static'), computed, key, value: eq >= 0 ? this.expr(rest[eq + 1]) : null,
+    });
+  }
+
+  // ── パターン ───────────────────────────────────────────────
+  ident(n) { return this.node('Identifier', n.from, n.to, { name: this.text(n) }); }
+
+  pattern(n) {
+    if ((n.name === 'ArrayPattern' || n.name === 'ObjectPattern') && this.covers.has(n.from)) return this.coverPattern(n.from);
+    switch (n.name) {
+      case 'VariableDefinition': case 'VariableName': return this.ident(n);
+      case 'MemberExpression': return this.expr(n);
+      case 'ArrayPattern':
+        return this.node('ArrayPattern', n.from, n.to, {
+          elements: this.groups(this.inner(n)).map(g => (g.length ? this.patternElem(g) : null)),
+        });
+      case 'ObjectPattern':
+        return this.node('ObjectPattern', n.from, n.to, {
+          properties: this.groups(this.inner(n)).map(g => this.patternProp(g[0])),
+        });
+      default: throw this.syntax('ここには、変数の名前か分割代入の形を書きます', n.from, 'Invalid destructuring assignment target');
+    }
+  }
+
+  patternProp(p) {
+    const k = this.kids(p);
+    if (k[0].name === 'Spread') return this.node('RestElement', p.from, p.to, { argument: this.pattern(k[1]) });
+    if (k[0].name === 'VariableDefinition') {
+      const key = this.ident(k[0]);
+      const value = k[1]?.name === 'Equals'
+        ? this.node('AssignmentPattern', p.from, p.to, { left: this.ident(k[0]), right: this.expr(k[2]) })
+        : this.ident(k[0]);
+      return this.node('Property', p.from, p.to, { method: false, shorthand: true, computed: false, key, kind: 'init', value });
+    }
+    let i = 0, key, computed = false;
+    if (k[0].name === '[') { key = this.expr(k[1]); computed = true; i = 3; } else { key = this.propKey(k[0]); i = 1; }
+    const pat = this.pattern(k[i + 1]);
+    const value = k[i + 2]?.name === 'Equals'
+      ? this.node('AssignmentPattern', k[i + 1].from, k[i + 3].to, { left: pat, right: this.expr(k[i + 3]) })
+      : pat;
+    return this.node('Property', p.from, p.to, { method: false, shorthand: false, computed, key, kind: 'init', value });
+  }
+
+  /** 回避 1：空白にした左辺を、元のソースから式として読み、パターンに直す */
+  coverPattern(from) {
+    const to = this.covers.get(from);
+    const masked = blank(this.src.slice(0, from)) + this.src.slice(from, to) + blank(this.src.slice(to));
+    const tree = exprParser.parse(masked);
+    const err = firstError(tree);
+    if (err) throw this.syntax('分割代入の左辺が読めません', err.from, 'Invalid destructuring assignment target');
+    const sub = new Converter(this.src, tree, new Map());
+    return sub.toPattern(sub.expr(this.kids(tree.topNode)[0]));
+  }
+
+  /** 式（cover grammar）→ パターン */
+  toPattern(e) {
+    switch (e.type) {
+      case 'Identifier': case 'MemberExpression': return e;
+      case 'ArrayExpression':
+        return { ...e, type: 'ArrayPattern', elements: e.elements.map(x => (x === null ? null : this.toPattern(x))) };
+      case 'ObjectExpression':
+        return { ...e, type: 'ObjectPattern', properties: e.properties.map(p => (p.type === 'SpreadElement' ? this.toPattern(p) : { ...p, value: this.toPattern(p.value) })) };
+      case 'SpreadElement': return { ...e, type: 'RestElement', argument: this.toPattern(e.argument) };
+      case 'AssignmentExpression':
+        if (e.operator === '=') return { type: 'AssignmentPattern', left: this.toPattern(e.left), right: e.right, loc: e.loc, end: e.end, range: e.range };
+      // fallthrough
+      default:
+        throw new JSSyntaxError('ここには、変数か、配列・オブジェクトの要素を書きます', e.loc, 'Invalid destructuring assignment target');
+    }
+  }
+
+  /** 代入・for…in／of の左辺 */
+  target(n) {
+    if (n.name === 'VariableName') return this.ident(n);
+    if (n.name === 'MemberExpression') return this.expr(n);
+    return this.pattern(n);
+  }
+
+  // ── 式 ─────────────────────────────────────────────────────
+  expr(n) {
+    const k = this.kids(n);
+    switch (n.name) {
+      case 'Number': {
+        const t = this.text(n);
+        if (t.endsWith('n')) return this.node('Literal', n.from, n.to, { value: BigInt(t.slice(0, -1).replace(/_/g, '')), raw: t, bigint: t.slice(0, -1).replace(/_/g, '') });
+        return this.node('Literal', n.from, n.to, { value: Number(t.replace(/_/g, '')), raw: t });
+      }
+      case 'String': {
+        const t = this.text(n);
+        if (t.length < 2 || t[t.length - 1] !== t[0]) throw this.syntax('文字列が閉じていません（同じ行のうちに、引用符で閉じます）', n.from, 'Invalid or unexpected token');
+        return this.node('Literal', n.from, n.to, { value: cook(t.slice(1, -1)), raw: t });
+      }
+      case 'BooleanLiteral': return this.node('Literal', n.from, n.to, { value: this.text(n) === 'true', raw: this.text(n) });
+      case 'null': return this.node('Literal', n.from, n.to, { value: null, raw: 'null' });
+      case 'RegExp': {
+        const t = this.text(n);
+        const i = t.lastIndexOf('/');
+        const pattern = t.slice(1, i), flags = t.slice(i + 1);
+        let value = null;
+        try { value = new RegExp(pattern, flags); } catch { throw this.syntax('正規表現が正しくありません', n.from, `Invalid regular expression: /${pattern}/${flags}`); }
+        return this.node('Literal', n.from, n.to, { value, raw: t, regex: { pattern, flags } });
+      }
+      case 'TemplateString': return this.template(n);
+      case 'PrivatePropertyName': return this.propKey(n); // #x in obj
+      case 'VariableName':
+        // 引数のない yield を、Lezer は名前と読む
+        if (this.inGenerator && this.text(n) === 'yield') return this.node('YieldExpression', n.from, n.to, { delegate: false, argument: null });
+        return this.ident(n);
+      case 'this': return this.node('ThisExpression', n.from, n.to, {});
+      case 'super': return this.node('Super', n.from, n.to, {});
+      case 'ParenthesizedExpression': { const e = this.expr(k[1]); this.parens.add(e); return e; }
+      case 'SequenceExpression':
+        return this.node('SequenceExpression', n.from, n.to, { expressions: k.filter(c => c.name !== ',').map(c => this.expr(c)) });
+      case 'ArrayExpression':
+        return this.node('ArrayExpression', n.from, n.to, { elements: this.groups(this.inner(n)).map(g => (g.length ? this.spreadable(g) : null)) });
+      case 'ObjectExpression': return this.node('ObjectExpression', n.from, n.to, { properties: this.inner(n).filter(c => c.name !== ',').map(p => this.prop(p)) });
+      case 'MemberExpression': case 'CallExpression': {
+        const { node, optional } = this.chain(n);
+        return optional ? this.node('ChainExpression', n.from, n.to, { expression: node }) : node;
+      }
+      case 'NewExpression':
+        if (!k[2]) return this.opExpr(n);
+        return this.node('NewExpression', n.from, n.to, { callee: this.expr(k[1]), arguments: this.args(k[2]) });
+      case 'NewTarget':
+        return this.node('MetaProperty', n.from, n.to, { meta: this.ident(k[0]), property: this.ident(k[2]) });
+      case 'UnaryExpression': return this.opExpr(n);
+      case 'PostfixExpression': return PREFIX.has(k[0].name) ? this.opExpr(n) : this.postfix(n, k);
+      case 'AwaitExpression': return this.opExpr(n);
+      case 'YieldExpression': {
+        if (k.length > 1 && k.at(-1).name !== 'Star') return this.opExpr(n);
+        return this.node('YieldExpression', n.from, n.to, { delegate: k[1]?.name === 'Star', argument: null });
+      }
+      case 'BinaryExpression': case 'ConditionalExpression': return this.opExpr(n);
+      case 'AssignmentExpression':
+        return this.node('AssignmentExpression', n.from, n.to, { operator: this.text(k[1]), left: this.target(k[0]), right: this.expr(k[2]) });
+      case 'ArrowFunction': return this.arrow(n);
+      case 'FunctionExpression': return this.func(n, 'FunctionExpression');
+      case 'ClassExpression': return this.cls(n, 'ClassExpression');
+      case 'TaggedTemplateExpression':
+        return this.node('TaggedTemplateExpression', n.from, n.to, { tag: this.expr(k[0]), quasi: this.template(k[1]) });
+      case 'DynamicImport': case 'ImportMeta': throw this.unsupported('import', n);
+      default: throw this.unsupported(n.name, n);
+    }
+  }
+
+  spreadable(g) {
+    if (g[0].name === 'Spread') return this.node('SpreadElement', g[0].from, g[1].to, { argument: this.expr(g[1]) });
+    return this.expr(g[0]);
+  }
+  args(argList) { return this.groups(this.inner(argList)).map(g => this.spreadable(g)); }
+
+  prop(p) {
+    const k = this.kids(p);
+    if (k[0].name === 'Spread') return this.node('SpreadElement', p.from, p.to, { argument: this.expr(k[1]) });
+    const { mods, key, computed, rest } = this.member(k);
+    if (rest.some(r => r.name === 'ParamList')) {
+      const kind = mods.has('get') ? 'get' : mods.has('set') ? 'set' : 'init';
+      return this.node('Property', p.from, p.to, { method: kind === 'init', shorthand: false, computed, key, kind, value: this.method(mods, rest) });
+    }
+    if (rest.length === 0) {
+      return this.node('Property', p.from, p.to, { method: false, shorthand: true, computed: false, key, kind: 'init', value: this.ident(k[0]) });
+    }
+    return this.node('Property', p.from, p.to, { method: false, shorthand: false, computed, key, kind: 'init', value: this.expr(rest[1]) });
+  }
+
+  /** 呼び出し・メンバーの並び。?. があれば ChainExpression で包む（ESTree） */
+  chain(n) {
+    const k = this.kids(n);
+    const head = k[0];
+    const inner = head.name === 'MemberExpression' || head.name === 'CallExpression' ? this.chain(head) : { node: this.expr(head), optional: false };
+    const opt = k[1].name === '?.';
+    if (n.name === 'CallExpression') {
+      const node = this.node('CallExpression', n.from, n.to, { callee: inner.node, arguments: this.args(k[k.length - 1]), optional: opt });
+      return { node, optional: inner.optional || opt };
+    }
+    const br = k.findIndex(c => c.name === '[');
+    const node = br >= 0
+      ? this.node('MemberExpression', n.from, n.to, { object: inner.node, property: this.expr(k[br + 1]), computed: true, optional: opt })
+      : this.node('MemberExpression', n.from, n.to, { object: inner.node, property: this.propKey(k[2]), computed: false, optional: opt });
+    return { node, optional: inner.optional || opt };
+  }
+
+  unary(n, k, argument, to) {
+    if (n.name === 'YieldExpression') return this.node('YieldExpression', n.from, to, { delegate: k[1]?.name === 'Star', argument });
+    const op = this.text(k[0]);
+    if (op === '++' || op === '--') { this.updateTarget(argument, 'prefix'); return this.node('UpdateExpression', n.from, to, { operator: op, prefix: true, argument }); }
+    if (n.name === 'AwaitExpression') return this.node('AwaitExpression', n.from, to, { argument });
+    return this.node('UnaryExpression', n.from, to, { operator: op, prefix: true, argument });
+  }
+
+  /** 後置の ++／--（argument は、前置の演算子を外した被演算子を組み直したもの） */
+  postfix(n, k, argument = this.expr(k[0])) {
+    const op = this.text(k[1]);
+    if (op === '!') throw this.unsupported('TypeScript の !', k[1]);
+    this.updateTarget(argument, 'postfix');
+    return this.node('UpdateExpression', argument.range[0], n.to, { operator: op, prefix: false, argument });
+  }
+
+  /** ++・-- の対象。呼び出し（++f()）は、本物（V8）が構文エラーにせず、実行したときに ReferenceError にする（acorn は構文エラー） */
+  updateTarget(e, where) {
+    if (e.type !== 'Identifier' && e.type !== 'MemberExpression' && e.type !== 'CallExpression') {
+      throw new JSSyntaxError('++・-- は、変数かプロパティに付けます', e.loc, `Invalid left-hand side expression in ${where} operation`);
+    }
+  }
+
+  template(n) {
+    const quasis = [], expressions = [];
+    let start = n.from + 1;
+    const pieces = this.kids(n).filter(c => c.name === 'Interpolation');
+    const quasi = (from, to, tail) => {
+      const raw = this.src.slice(from, to).replace(/\r\n?/g, '\n');
+      return this.node('TemplateElement', from, to, { value: { raw, cooked: cook(raw) }, tail });
+    };
+    for (const p of pieces) {
+      quasis.push(quasi(start, p.from, false));
+      const pk = this.kids(p);
+      if (pk.length !== 3) throw this.syntax('${ } の中に式を書きます', p.from, 'Unexpected token \'}\'');
+      expressions.push(this.expr(pk[1]));
+      start = p.to;
+    }
+    if (this.src[n.to - 1] !== '`' || n.to - 1 < start) throw this.syntax('テンプレート文字列が閉じていません', n.from, 'Unterminated template literal');
+    quasis.push(quasi(start, n.to - 1, true));
+    return this.node('TemplateLiteral', n.from, n.to, { expressions, quasis });
+  }
+}
+
+/** 構文エラーの文面（V8 に近づける。Phase 0 は大まかに） */
+function errorAt(source, err, pm) {
+  let p = err.from;
+  while (p < source.length && /\s/.test(source[p])) p++;
+  if (p >= source.length) return new JSSyntaxError('プログラムが途中で終わっています（かっこの閉じ忘れなど）', pm.loc(Math.max(0, source.length - 1)), 'Unexpected end of input');
+  const m = /^(?:[A-Za-z_$][\w$]*|\d[\w.]*|"[^"\n]*"?|'[^'\n]*'?|\S)/.exec(source.slice(p));
+  const tok = m[0];
+  let en;
+  if (/^\d/.test(tok)) en = 'Unexpected number';
+  else if (/^["']/.test(tok)) en = 'Unexpected string';
+  else if (/^[A-Za-z_$]/.test(tok)) en = /^(?:let|const|var|if|else|for|while|do|return|function|class|new|this|null|true|false|typeof|switch|case|default|break|continue|try|catch|finally|throw|in|of|instanceof|delete|void)$/.test(tok) ? `Unexpected token '${tok}'` : `Unexpected identifier '${tok}'`;
+  else en = `Unexpected token '${tok}'`;
+  return new JSSyntaxError(`ここで「${tok}」は書けません`, pm.loc(p), en);
+}
+
+/** ソース → ESTree の Program */
+export function parse(source) {
+  const { tree, covers, err } = parseWithCovers(source);
+  if (err) {
+    // 閉じていない文字列は、Lezer が行の終わりで閉じて次の行で誤りにするので、先に見る（本物は文字列の行で止める）
+    let open = null;
+    tree.iterate({ to: err.from, enter(n) { if (open) return false; if (n.name === 'String') { const t = source.slice(n.from, n.to); if (t.length < 2 || t.at(-1) !== t[0]) open = n.from; } } });
+    const pm = positions(source);
+    if (open !== null) throw new JSSyntaxError('文字列が閉じていません（同じ行のうちに、引用符で閉じます）', pm.loc(open), 'Invalid or unexpected token');
+    throw errorAt(source, err, pm);
+  }
+  return new Converter(source, tree, covers).program();
+}

@@ -2,24 +2,23 @@
 
 この文書は、今の作業の状態だけを書く（過去の分は `docs/handoff-history.md` に移す。80 行まで）。
 
-## 0. 最新（2026-12-06。段階 S は済み。次は Phase 0）
+## 0. 最新（2026-12-06。Phase 0 はほぼ済み。ADR-102 の判断待ち）
 
 ### 今の状態
 
-- 台帳 XR-029（田中さん「XR-029 を進めてください」、GoVisualizer のセッションから）。決まっていることは [start-plan.md](start-plan.md) の 1 節
-- **段階 S（立ち上げ）は済み**：`feature/interp-core` の 939d706（共通コアのタグ multilang-core-2026.12.05 と同じ）から `feature/js-lezer` を切り、worktree `../JSInterpreter-lezer` を作った。
-  CppVisualizer のハーネス（hooks 6 つ・印・わざと壊す確認（mutation）・文書のテスト・CI）を写した（対応は [development-plan.md](development-plan.md) の 5 節）
-- 段階 S で決めた 6 つ（worktree の名前・ADR は 101 番から・新しいエンジンは `src/engine/`・テストは `node:test`＋jest・CI は `ci-js-lezer.yml`・ループは Phase 1 の後）は、
-  田中さんが「OK」（12-06。[start-plan.md](start-plan.md) の 2 節）
-- push 済み（12-06、田中さんの許可）：d20fdf6。最初の CI が失敗した（CI の取り出し先 `…/JSInterpreter/JSInterpreter` で、master を守る hook が自分を止めた）。
-  [HAR-001](harness/HAR-001-ci-checkout-is-protected-name.md) で直した（取り出し先を `JSInterpreter-lezer` に・hook が自分のリポジトリを守らない）。わざと壊す確認（mutation）は 28 通り
+- 台帳 XR-029。段階 S（立ち上げ）は済み（前の分は [handoff-history.md](handoff-history.md)）
+- **Phase 0（スパイク）**：報告書は [phase0-report.md](phase0-report.md)。コミット済み・push はまだ（田中さんの許可を取ってから）
+  - パーサー（[ADR-101](adr/ADR-101-parser-lezer-estree.md)、採用）：`src/engine/parse.js`。`@lezer/javascript` の読み違い 7 つを回避し、194 本・乱数の式 15,000 個で acorn と同じ AST。
+    構文エラーは 30 件中 23 件で誤りの有無、16 件で文面が本物と同じ（残りは early errors と V8 の文面。Phase 2）
+  - 本物との比べ方（[ADR-103](adr/ADR-103-comparison-with-real-node.md)、採用）：`vm.Script` でスクリプトとして動かす（`node main.js` は CommonJS なので使わない）・`node:inspector` で変数を読む
+  - 評価器の形と値（[ADR-102](adr/ADR-102-evaluator-and-values.md)、**提案**）：試作 `scripts/spike/mini-eval.mjs` で、扱える 168 本のうち 164 本が本物と同じ
+- 足した依存：`@lezer/javascript`・`@lezer/common`・`acorn`（開発用）。わざと壊す確認（mutation）は 37 通り（ADR-101 の 9 通りを足した）
 
 ### 次にやること
 
-1. （済み）HAR-001 の修正 c53a8e3 を push し、CI（`ci-js-lezer.yml`）が通った（12-06）
-2. Phase 0（スパイク。人とのセッション）：`@lezer/javascript` を入れて評価する（今のパーサーのテスト・194 本を読めるか、エラーの位置）。
-   ESTree の名前への組み直し、小さな評価器（共通コアの `drive`）、本物の Node との比べ方（出力・例外の文面・`node:inspector` で変数の状態）を決めて ADR-101〜に書く
-3. 台帳 XR-029 の進み具合と地図の worktree の行は書いた（agentic-coding-notes 70a74a4、push 済み）
+1. **田中さんに ADR-102 の判断をもらう**：値をホストの JS の値にするか・例外の文面と `console.log` の書き方を自前で作るか。了承されたら「採用」にして Phase 0 を済みにする
+2. Phase 1（比べる道具と違いの一覧）：`scripts/spike/node-oracle.mjs`・`corpus.mjs` を `tests/tools/` に移し、新しい JS 版・今の JS 版・本物の 3 つで比べる。変数の状態の比べ方（止まり方の合わせ方）を ADR-103 に追記する
+3. 授業の演習 2 本が `process.stdout.write` を使う（Node の API）。扱いを Phase 1 の違いの一覧で決める
 
 ### 利用者とのやり取りで決まっていること
 

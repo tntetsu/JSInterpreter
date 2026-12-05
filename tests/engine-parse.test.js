@@ -1,0 +1,131 @@
+/**
+ * engine-parse.test.js — 新しいエンジンの構文の変換（src/engine/parse.js。ADR-101）
+ *
+ * 正解は 2 つ：AST の形は acorn（ESTree の基準の実装。位置の欄を除いて同じか）、構文エラーは本物の Node（node --check の行と文面）。
+ */
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { parse } from '../src/engine/parse.js';
+import { JSSyntaxError, JSUnsupportedError } from '../src/engine/errors.js';
+import { compare } from './tools/ast-diff.js';
+import { exprGenerator } from './tools/random-expr.js';
+import { nodeCheck } from './tools/node-check.js';
+
+const same = (src) => {
+  const r = compare(src);
+  assert.ok(r.ok, `${JSON.stringify(src)}\n${JSON.stringify(r.diff).slice(0, 400)}`);
+};
+
+test('文・宣言・式の形が acorn と同じ', () => {
+  for (const src of [
+    'class A extends B { static #x = 1; static async *m(a = 1, ...r) {} get y() {} set y(v) {} [k]() {} static { f(); } constructor() { super(); this.#x; } #p() { return #x in this; } x; "s" = 1; 2() {} }',
+    'o = { a, b: 1, [c]: 2, get d() {}, async *e() {}, ...f, "g": 1, 3: 4, set h(v) {}, i() {} };',
+    'a?.b?.[c]?.(d); (a?.b).c; a?.b.c(); a.b?.();',
+    '`a${b}c\\n${d}` ; tag`x${1}y`; ``; `${a}`; `\\u{41}\\x41\r\n`;',
+    'new A.b(); new A().b; new A()(); new new A()(); new A; new (f())(); new a.b.c;',
+    'x = /ab+c/gi.test(s); y = a / b / c;',
+    'label: for (;;) { break label; continue label; }',
+    'switch (x) { case 1: f(); g(); case 2: default: h(); }',
+    'async (a, b) => a; async x => x; () => ({}); (a, {b, c: [d]}, ...e) => 0; x => y => x + y; async () => { await 1; };',
+    'function* g() { yield 1; yield* h(); const x = yield; yield a + b; yield a, b; } const o = { *m() { yield; } };',
+    'async function f() { await x; await a + b; for await (const x of y) {} } const h = async function () {};',
+    'for (let i = 0, j = 9; i < j; i++, j--) {} for (;;) break; for (x in o) {} for (const [k, v] of Object.entries(o)) {} for (a.b of c) {} for (var i = 0; ;) {} for (i = 0; i < 1;) {}',
+    'try { f() } catch { g() } finally { h() } try {} catch ({ message }) {} try {} catch (e) {}',
+    'do x++; while (x < 3)', 'if (a) b; else if (c) d; else { e }', ';', 'debugger;', 'throw new Error("x");',
+    'let a = 1, b, [c, , d] = e, {f, g: h = 2, ...i} = j, [k = 1, ...l] = m, {["n"]: o, 1: p, "q": r} = s;',
+    'var s = "a\\tb\\u0041\\x41\\u{1F600}\'\\n\\r\\b\\f\\v\\0\\\\\\\n"; var t = \'it\\\'s\';',
+    'x = 0x1F + 0b101 + 0o17 + 1_000 + .5 + 1e3 + 10n;',
+    'a = b ? c : d ? e : f; a += 1; a **= 2; a ??= b; a ||= c; a &&= d; a >>>= 1;',
+    'x = a, b; (a, b);', 'delete o.x; typeof x === "undefined"; void 0; !a; ~a; +a; -a; ++a; --a; a++; a--;',
+    '"use strict"; function f() { "use strict"; return 1 } function g() { return; }',
+    'let x = function fact(n) { return n <= 1 ? 1 : n * fact(n - 1) };',
+    'const C = class extends Base {}; const D = class Named {}; function F() { new.target; }',
+    'a\n++b', 'let x = 1\n[1, 2].forEach(f)', 'a = b\n(c)', 'x\n/foo/g',
+    'a in b; a instanceof B; a !== b; a >> 2; a >>> 2; a << 1; a & b | c ^ d; a % b; a != b; a == b; a <= b; a >= b;',
+    'x = { if: 1, class: 2, new: 3 }.if;', 'f(...a, b, ...c); [...a, , b]; [,]; [1,]; [];',
+    'let get = 1, set = 2, of = 3, async = 4; get + set;',
+    '#!/usr/bin/env node\nlet a = 1; // c\n/* d */ a;',
+  ]) same(src);
+});
+
+test('回避 1：分割代入の左辺に、要素・プロパティを書ける（cover grammar）', () => {
+  for (const src of ['[a[i], a[j]] = [a[j], a[i]];', '({a: this.x, b} = o);', '[a[i], [b.c, ...d.e]] = [1, [2, 3]];',
+    '({ a: [x.y], ...z.w } = o);', '[a = 1, b.c = 2] = [];', 'x = [a[0], a[1]] = [1, 2];', '[a, b] = [b, a];',
+    'function f() {\n  [p[0], p[1]] = [p[1], p[0]];\n  [q.x] = [1];\n}']) same(src);
+});
+
+test('回避 2・4・5・7：演算子の式の組み直し（-x++・yield a + b・new A + 1・a ** b ** c）', () => {
+  for (const src of ['-x++; !x++; typeof x++; !-x--; void ++x;', 'a ** b ** c ** d; 2 ** -x; ++x ** 2; (-x) ** 2;',
+    'new A + 1; 1 / new A * 2; new A ? 1 : 2; -new A * 2; new A.b * 2; new A || b;',
+    'function* g() { yield a * b + c; (yield a) + b; yield a ? b : c; yield x++; yield a = b; yield yield a + 1; x = yield a || b; f(yield a, b); yield* a + b; a ? b : yield c; yield -x.y++; yield x => x; }',
+    'async function f() { await a ** 2; }', '(a ?? b) || c; a ?? (b || c); a ?? b ?? c; a || b && c;']) {
+    if (src.includes('await a ** 2')) { assert.throws(() => parse(src), JSSyntaxError); continue; }
+    same(src);
+  }
+});
+
+test('乱数で作った式 2,000 個の読み方（構文エラーになるかも含めて）が acorn と同じ', () => {
+  const gen = exprGenerator(20261206);
+  const bad = [];
+  for (let i = 0; i < 2000; i++) {
+    const e = gen(3);
+    const r = compare(`async function* g() { return ${e}; }`);
+    if (!r.ok) bad.push(`${e}\n   ${JSON.stringify(r.diff).slice(0, 200)}`);
+  }
+  assert.deepEqual(bad.slice(0, 5), []);
+});
+
+test('回避 3・6：本物が構文エラーにする式を、同じ行・同じ文面で止める（node --check と比べる）', () => {
+  for (const src of [
+    'let x = -2 ** 2;', 'let x = a ?? b || c;', 'let x = a && b ?? c;',  'x = 1;\n(x + 1)++;', '[f()] = [1];',
+    'let y = 1;\nlet x = a + b = 1;', 'a + x => x;', 'let s = "abc\nlet t = 1;', 'let z = !a = 1;', 'new a = 1;',
+    'let x = 1;\nif (x > 0 {\n  x = 2;\n}', 'function f() {\n  return 1;\n\nf();', 'let x = 1;\n}\n', 'let x = = 1;', 'let x = 1 +;\n',
+    'if (a) {\n} ;else {\n}', 'function f(a b) {\n  return a;\n}', 'let a = [1 2, 3];', 'let o = { a 1 };', 'let class = 1;',
+  ]) {
+    const real = nodeCheck(src);
+    assert.ok(real, `本物は誤りにしない：${src}`);
+    let mine = null;
+    try { parse(src); } catch (e) { mine = { line: e.loc.line, message: e.messageEn }; assert.ok(e instanceof JSSyntaxError); assert.ok(e.message.length > 0); }
+    assert.deepEqual(mine, real, JSON.stringify(src));
+  }
+});
+
+test('++f() は、本物（V8）と同じく構文エラーにしない（実行したときの ReferenceError。acorn は構文エラーにする）', () => {
+  assert.equal(nodeCheck('++f();\nf()--;'), null);
+  assert.equal(parse('++f();\nf()--;').body[1].expression.argument.type, 'CallExpression');
+  assert.equal(nodeCheck('++(f());'), null);
+  assert.equal(parse('++(f());').body[0].expression.argument.type, 'CallExpression');
+});
+
+test('構文エラーの日本語の説明と位置（行・桁）', () => {
+  const at = (src) => { try { parse(src); } catch (e) { return { line: e.loc.line, column: e.loc.column, ja: e.message, name: e.name }; } return null; };
+  assert.deepEqual(at('let x = 1;\nlet y = (2;'), { line: 2, column: 11, ja: 'ここで「;」は書けません', name: 'SyntaxError' });
+  assert.equal(at('f(1').ja, 'プログラムが途中で終わっています（かっこの閉じ忘れなど）');
+  assert.equal(at('let x = `a${}`;').ja, '${ } の中に式を書きます');
+  assert.equal(at('let x = /(/;').name, 'SyntaxError');
+  assert.equal(at('let x = 1 # 2;').ja, 'ここで「#」は書けません');
+  assert.equal(at('let x = 1 @ 2;').line, 1);
+  assert.match(at('[a + 1] = [2];').ja, /配列・オブジェクトの要素/);
+  assert.match(at('({ a: 1 + 2 } = o);').ja, /配列・オブジェクトの要素/);
+  assert.match(at('let [a.b] = c;').ja, /ここで|変数の名前/);
+});
+
+test('まだ扱わない構文は「まだ対応していません」と説明する', () => {
+  for (const [src, what] of [['import x from "y";', 'import'], ['export const a = 1;', 'export'], ['with (o) {}', 'with 文'],
+    ['let x = import("m");', 'import'], ['using x = f();', 'using'], ['class A { @dec m() {} }', 'Decorator'], ['class A { accessor x = 1; }', 'accessor']]) {
+    let err = null;
+    try { parse(src); } catch (e) { err = e; }
+    assert.ok(err instanceof JSUnsupportedError, src);
+    assert.equal(err.message, `${what} はまだ対応していません`);
+    assert.match(err.messageEn, /is not supported yet$/);
+  }
+});
+
+test('位置：loc は 1 始まりの行・桁、end は最後の文字、range はソースの添字', () => {
+  const p = parse('let x = a +\n  1;');
+  const init = p.body[0].declarations[0].init;
+  assert.deepEqual([init.loc, init.end, init.range], [{ line: 1, column: 9 }, { line: 2, column: 3 }, [8, 15]]);
+  assert.deepEqual(p.loc, { line: 1, column: 1 });
+  const swap = parse('x;\n[a[0], b] = [1, 2];').body[1].expression.left;
+  assert.deepEqual([swap.type, swap.loc, swap.elements[0].loc], ['ArrayPattern', { line: 2, column: 1 }, { line: 2, column: 2 }]);
+});

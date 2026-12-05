@@ -68,7 +68,7 @@ test('CLAUDE.md・docs/ の文書が指す、このリポジトリのファイ�
     ...ownAdrs().map(f => `docs/adr/${f}`),
     ...readdirSync(join(ROOT, 'docs')).filter(f => /^phase\d+-report\.md$/.test(f)).map(f => `docs/${f}`)];
   // 段階 C で作るまでの予定のもの（作ったら、ここから外す）
-  const planned = new Set(['src/engine']);   // 新しいエンジンの置き場所（Phase 0 で作る。作ったら、ここから外す）
+  const planned = new Set([]);   // 予定のもの（作ったら、ここから外す。src/engine は Phase 0 で作った）
   const missing = [];
   for (const f of files.filter(f => existsSync(join(ROOT, f)))) {
     // 引継ぎの文書の古い節は、JavaVisualizer のファイルの対応表を、リポジトリ名なしで並べている（リンクだけ調べる）
