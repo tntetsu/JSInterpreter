@@ -1540,20 +1540,7 @@ const SPACE = /[\s\p{Zs}﻿]/u;
  * `@` はデコレーター（まだ対応していない構文として別に説明する）だけ、`\` は名前の中の `\u` だけ
  */
 function invalidChar(source) {
-  const skip = [];
-  const deco = new Set();
-  parser.parse(source).iterate({
-    enter(n) {
-      if (TEXT.has(n.name) || (n.name === 'Hashbang' && n.from === 0)) { skip.push([n.from, n.to]); return false; }
-      if (n.name === 'Decorator' && ID_START.test(source[n.from + 1] ?? '')) deco.add(n.from);
-      if (n.name === 'TemplateString') {
-        let p = n.from;
-        for (let c = n.node.firstChild; c; c = c.nextSibling) if (c.name === 'Interpolation') { skip.push([p, c.from]); p = c.to; }
-        skip.push([p, n.to]);
-      }
-    },
-  });
-  skip.sort((a, b) => a[0] - b[0]);
+  const { skip, deco } = codeSkips(source);
   let k = 0;
   for (let i = 0; i < source.length;) {
     while (k < skip.length && skip[k][1] <= i) k++;
@@ -1562,10 +1549,128 @@ function invalidChar(source) {
     const prev = i > 0 ? source[i - 1] : '';
     const ok = ch < '\x80'
       ? (ch >= ' ' && ch < '\x7f' && !'#@\\'.includes(ch)) || '\t\n\v\f\r'.includes(ch)
-        || (ch === '#' && ID_START.test(source[i + 1] ?? '')) || (ch === '@' && deco.has(i)) || (ch === '\\' && source[i + 1] === 'u')
+        || (ch === '#' && (ID_START.test(source[i + 1] ?? '') || source.startsWith('\\u', i + 1))) || (ch === '@' && deco.has(i)) || (ch === '\\' && source[i + 1] === 'u')
       : SPACE.test(ch) || ID_START.test(ch) || (ID_PART.test(ch) && ID_PART.test(prev));
     if (!ok) return i;
     i += ch.length;
+  }
+  return null;
+}
+
+/** コードでない所（文字列・コメント・正規表現・テンプレートの文字の所・先頭の #!）の [from, to] の並びと、デコレーターの `@` の位置 */
+function codeSkips(source) {
+  const skip = [];
+  const deco = new Set();
+  parser.parse(source).iterate({
+    enter(n) {
+      if (TEXT.has(n.name) || (n.name === 'Hashbang' && n.from === 0)) { skip.push([n.from, n.to]); return false; }
+      if (n.name === 'Decorator' && ID_START.test(source[n.from + 1] ?? '')) deco.add(n.from);
+      if (n.name === 'TemplateString') {
+        let p = n.from;
+        for (let c = n.node.firstChild; c; c = c.nextSibling) {
+          if (c.name !== 'Interpolation') continue;
+          skip.push([p, c.from]);
+          p = c.to;
+          // Lezer は、${ } の中の名前の \u（`${b}`・`${ab}`）で ${ } を閉じ、その後をテンプレートの文字と読むので、その名前まではコードとする
+          if (c.lastChild?.name !== 'InterpolationEnd') p += /^(?:\\u(?:\{[^}]*\}?|[0-9a-fA-F]{0,4})|[\p{ID_Continue}$])*/u.exec(source.slice(p))[0].length;
+        }
+        skip.push([p, n.to]);
+      }
+    },
+  });
+  skip.sort((a, b) => a[0] - b[0]);
+  return { skip, deco };
+}
+
+/** 名前の中のエスケープの誤りの日本語 */
+const NAME_ESCAPE_JA = '名前の中の「\\u」の後には、16 進の数字を 4 つか、{ } で囲んだ 16 進の数字を書きます（例：\\u0041・\\u{41}）';
+
+/**
+ * P2-013：名前の中の `\u` エスケープ（`a\u0062` は名前 ab。本物は通す）。Lezer は `\` を読めないので、
+ * エスケープを含む名前を、読み解いた名前と、残りを空白で埋めたもの（同じ長さ。行・列は変わらない）に置き換える。
+ * 返すもの：{ text（置き換えたソース）, runs（[{ from, to, name }]）, bad（最初の誤ったエスケープ { cut（名前の始まり）, at（「\」）, en, ja } か null） }。
+ * 誤り：`\u` の後に 16 進が 4 つも `{16 進}` もない（Invalid Unicode escape sequence）・`\u{ }` が 10FFFF より大きい（Undefined Unicode code-point）・
+ * 表す文字が名前に使えない（`\u0031x`・`a\u0020b`。Invalid or unexpected token）
+ */
+function identEscapes(source) {
+  // Lezer は `${\u0062}` の `\u` をテンプレートの文字と読むので、置き換えた後のソースで、もう一度探す
+  const runs = [];
+  let text = source;
+  for (;;) {
+    const found = escapeRuns(text);
+    runs.push(...found.runs);
+    let out = '';
+    let q = 0;
+    for (const r of found.runs) { out += text.slice(q, r.from) + r.name + ' '.repeat(r.to - r.from - r.name.length); q = r.to; }
+    text = out + text.slice(q);
+    if (found.bad || found.runs.length === 0) return { text, runs: runs.sort((a, b) => a.from - b.from), bad: found.bad };
+  }
+}
+
+/** identEscapes の 1 回分：コードの所の、エスケープを含む名前の並びと、最初の誤り */
+function escapeRuns(source) {
+  const runs = [];
+  let bad = null;
+  if (!source.includes('\\u')) return { runs, bad };
+  const { skip } = codeSkips(source);
+  let k = 0;
+  const isPart = (i) => { const c = source.codePointAt(i); return c !== undefined && (ID_PART.test(String.fromCodePoint(c)) || source[i] === '$'); };
+  for (let i = 0; i < source.length && !bad; i++) {
+    while (k < skip.length && skip[k][1] <= i) k++;
+    if (k < skip.length && skip[k][0] <= i) { i = skip[k][1] - 1; continue; }
+    if (source[i] !== '\\' || source[i + 1] !== 'u') continue;
+    let from = i;
+    while (from > 0 && isPart(from - 1)) from--;
+    if (from > 0 && /[\uDC00-\uDFFF]/.test(source[from]) && isPart(from - 2)) from -= 2;
+    let name = source.slice(from, i);
+    let p = i;
+    for (;;) {
+      if (source[p] === '\\' && source[p + 1] === 'u') {
+        const m = /^\{([0-9a-fA-F]+)\}|^[0-9a-fA-F]{4}/.exec(source.slice(p + 2));
+        if (!m) { bad = { cut: from, at: p, en: 'Invalid Unicode escape sequence', ja: NAME_ESCAPE_JA }; break; }
+        const code = parseInt(m[1] ?? m[0], 16);
+        if (code > 0x10ffff) { bad = { cut: from, at: p, en: 'Undefined Unicode code-point', ja: '名前の中の「\\u{ }」の数が大きすぎます（10FFFF までです）' }; break; }
+        const ch = String.fromCodePoint(code);
+        if (!(name === '' ? ID_START.test(ch) || ch === '$' : ID_PART.test(ch) || ch === '$')) {
+          bad = { cut: from, at: p, en: 'Invalid or unexpected token', ja: `「${source.slice(p, p + 2 + m[0].length)}」が表す文字は、名前には使えません` };
+          break;
+        }
+        name += ch;
+        p += 2 + m[0].length;
+      } else if (isPart(p)) {
+        const c = String.fromCodePoint(source.codePointAt(p));
+        name += c;
+        p += c.length;
+      } else break;
+    }
+    if (bad) break;
+    runs.push({ from, to: p, name });
+    i = p - 1;
+  }
+  return { runs, bad };
+}
+
+/** いつも予約されている語（エスケープで書くと、名前の所でも本物は誤りにする） */
+const RESERVED = new Set(('break case catch class const continue debugger default delete do else enum export extends false finally for function if import in instanceof '
+  + 'new null return super switch this throw true try typeof var void while with').split(' '));
+/** 場所によってキーワードになる語（キーワードとして使った所だけ誤り） */
+const CONTEXTUAL = new Set(['async', 'await', 'yield', 'get', 'set', 'static', 'of', 'target']);
+
+/**
+ * P2-013：エスケープで書いたキーワード（`\u0069f (1)`・`x = \u0074rue`・`\u0061sync function f() {}`）。本物は `Keyword must not contain escaped characters`。
+ * プロパティの名前（`o.\u0069f`・`{ \u0069f: 1 }`・`class A { \u0069f() {} }`）は通す。最初のものの { cut, at, en, ja } か null
+ */
+function escapedKeyword(text, runs) {
+  const words = runs.filter(r => RESERVED.has(r.name) || CONTEXTUAL.has(r.name));
+  if (words.length === 0) return null;
+  const tree = parser.parse(text);
+  for (const r of words) {
+    const n = tree.resolveInner(r.from, 1);
+    const ja = `キーワード「${r.name}」は、「\\u」のエスケープを使って書けません（そのまま「${r.name}」と書きます）`;
+    if (n.parent?.name === 'NewTarget') return { cut: r.from, at: r.from, en: "'new.target' must not contain escaped characters", ja };
+    const prop = n.name === 'PropertyName' || (n.name === 'PropertyDefinition' && n.nextSibling !== null);
+    const ok = RESERVED.has(r.name) ? prop : prop || ['VariableName', 'VariableDefinition', 'PropertyDefinition', 'Label'].includes(n.name);
+    if (!ok) return { cut: r.from, at: r.from, en: 'Keyword must not contain escaped characters', ja };
   }
   return null;
 }
@@ -1667,10 +1772,16 @@ const CUT = new Set(['Unexpected end of input']);
  */
 export function parse(source) {
   const at = invalidChar(source);
-  if (at === null) return parseSource(source);
-  const bad = invalidCharError(source, at, positions(source));
+  // 名前の中の \u は、読み解いた名前に置き換えて読む（P2-013）。誤ったエスケープ・エスケープで書いたキーワードは、書けない文字と同じく前から読んで先に出会う誤りを出す
+  const esc = identEscapes(source);
+  const kw = !esc.bad ? escapedKeyword(esc.text, esc.runs) : null;
+  const escBad = esc.bad ?? kw;
+  if (at === null && !escBad) return parseSource(esc.text);
+  const useEsc = escBad && (at === null || escBad.cut < at);
+  const cut = useEsc ? escBad.cut : at;
+  const bad = useEsc ? new JSSyntaxError(escBad.ja, positions(source).loc(escBad.at), escBad.en) : invalidCharError(source, at, positions(source));
   try {
-    parseSource(source.slice(0, at));
+    parseSource(esc.text.slice(0, cut));
   } catch (e) {
     if (!(e instanceof JSSyntaxError) || CUT.has(e.messageEn)) throw bad;
     // 本物は、閉じていない文字列のすぐ次が書けない文字なら、その字の位置を出す（どちらも同じ文面。V8 は 1 つ先まで読んでいる）

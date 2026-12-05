@@ -618,3 +618,45 @@ test('P2-012：テンプレートの誤ったエスケープと、${ } の中の
   assert.deepEqual(ja('`\\x` +;'), ['「\\x」の後には、16 進の数字を 2 つ書きます（例：\\x41）（「\\」そのものは「\\\\」と書きます）', 1, 2]);
   assert.deepEqual(ja('x = `${\n  a b}`'), ['${ } の中には式を 1 つだけ書き、「}」で閉じます', 2, 3]);
 });
+
+test('P2-013：名前の中の \\u エスケープは、本物と同じく通し、名前は acorn と同じ。誤ったエスケープ・エスケープで書いたキーワードは、本物と同じ行・文面', () => {
+  const sameAsNode = (src) => {
+    const real = nodeCheck(src);
+    let mine = null;
+    try { parse(src); } catch (e) { mine = { line: e.loc.line, message: e.messageEn }; assert.ok(e instanceof JSSyntaxError, `${src}\n${e}`); }
+    assert.deepEqual(mine, real, JSON.stringify(src));
+  };
+  // 本物が通す：名前は読み解いたもの（acorn と同じ）
+  for (const src of [
+    'a\\u0062 = 1;', 'var \\u0061 = 1;', '\\u{61}b = 1;', '\\u0061\\u0062 = 1', 'x = a\\u{62}c', 'x\\u0031 = 1', 'f(\\u0061, b\\u0062)', '\\u0061\n\\u0062',
+    'o.\\u0061', 'o = {\\u0061: 1}', 'class A { \\u0061() {} }', 'class \\u0041 {}', '\\u0061 => 1', 'var y\\u0069eld = 1', 'é\\u0062 = 1', '\\u{1d400} = 1', 'a\\u{1d400}b = 1',
+    // キーワードの名前でも、プロパティの名前の所は通す。場所でキーワードになる語は、名前の所なら通す
+    'o.\\u0069f', 'o?.\\u0069f', 'o = {\\u0069f: 1}', 'class A { \\u0069f() {} }', 'o.\\u0069f = 1', 'x = { \\u0067et: 1 }', 'x = \\u0061sync', '\\u0061wait: 1', 'l\\u0065t = 1',
+    // 文字列・コメント・テンプレートの文字の所はそのまま。${ } の中は名前
+    '"\\u0061" + \\u0061', '// \\u00\nx', '`\\u0061${\\u0062}`', 'x = `${a\\u0062}`', '`${\\u0062}${c\\u0064}`', '`${`${\\u0062}`}`',
+    'class A { #\\u0061 = 1; m() { this.#a } }',
+  ]) {
+    assert.equal(nodeCheck(src), null, `本物は通す：${src}`);
+    same(src);
+  }
+  for (const src of [
+    // 誤ったエスケープ（名前の始まりより前に誤りがあれば、そちらが先）
+    'a\\u00', 'a\\u{}', 'a\\u{zz}', 'a\\u12;', 'x = 1;\na\\u00', 'f(a\\u00)', 'a\\u00 +;', 'a\\u{110000}', '`${\\u00}`', '＃ a\\u00', 'a\\u00 ＃', 'x = 1 +;\na\\u00',
+    // 名前に使えない文字
+    '\\u0031x', '\\u0020', 'a\\u0020b', '\\u{0}', 'let \\u{1F600}', 'a\\u{1F600}',
+    // エスケープで書いたキーワード
+    'var \\u0076ar = 1', 'let \\u0069f = 1', 'x = \\u0074his', 'x = \\u0074rue', '\\u0069f (1);', 'x = t\\u0079peof 1', 'x = 1\n\\u0076ar', '\\u0069f\nx = 1 +;', 'x = 1 +;\n\\u0069f',
+    '({\\u0069f} = o)', 'x = {\\u0069f}', '\\u0061sync function f(){}', 'x = { \\u0067et a(){} }', 'new.t\\u0061rget', '`${\\u0069f}`',
+    'async function f(){ \\u0061wait x }', 'function* g(){ \\u0079ield 1 }',
+    // 読み解いた名前で、ほかの誤りも本物と同じ
+    'a \\u0062', 'let \\u0061; let a;', 'let l\\u0065t', '"use strict"; var y\\u0069eld', '`${\\u0062 c}`',
+  ]) {
+    assert.ok(nodeCheck(src), `本物は誤りにする：${src}`);
+    sameAsNode(src);
+  }
+  const ja = (src) => { try { parse(src); } catch (e) { return [e.message, e.loc.line, e.loc.column]; } return null; };
+  assert.deepEqual(ja('x = a\\u00'), ['名前の中の「\\u」の後には、16 進の数字を 4 つか、{ } で囲んだ 16 進の数字を書きます（例：\\u0041・\\u{41}）', 1, 6]);
+  assert.deepEqual(ja('a\\u{110000}'), ['名前の中の「\\u{ }」の数が大きすぎます（10FFFF までです）', 1, 2]);
+  assert.deepEqual(ja('ab\\u0020'), ['「\\u0020」が表す文字は、名前には使えません', 1, 3]);
+  assert.deepEqual(ja('x = 1;\n  \\u0069f (1);'), ['キーワード「if」は、「\\u」のエスケープを使って書けません（そのまま「if」と書きます）', 2, 3]);
+});
