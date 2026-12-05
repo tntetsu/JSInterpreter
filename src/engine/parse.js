@@ -705,6 +705,7 @@ function cook(s) {
       case '0': out += '\0'; break;
       case 'x': out += String.fromCharCode(parseInt(s.slice(i + 1, i + 3), 16)); i += 2; break;
       case 'u':
+        // 誤ったエスケープは、ここに来ない（文字列は Lezer が、テンプレートは badEscape が先に誤りにする。タグ付きは cooked を null にする）
         if (s[i + 1] === '{') { const j = s.indexOf('}', i); out += String.fromCodePoint(parseInt(s.slice(i + 2, j), 16)); i = j; }
         else { out += String.fromCharCode(parseInt(s.slice(i + 1, i + 5), 16)); i += 4; }
         break;
@@ -714,6 +715,73 @@ function cook(s) {
     }
   }
   return out;
+}
+
+/**
+ * P2-012：テンプレート文字列の中の誤ったエスケープ。最初のものの { at（s の中の「\」の位置）, en, ja } か null。
+ * 本物（V8）は、タグの付かないテンプレートでこれらを構文エラーにする（タグ付きは通し、cooked を undefined にする）：
+ * `\x` の後に 16 進が 2 つない・`\u` の後に 16 進が 4 つも `{16 進}` もない・`\u{ }` が 10FFFF より大きい・`\0` の後の数字と `\1`〜`\7`（8 進）・`\8`・`\9`
+ */
+const BACKSLASH_JA = '（「\\」そのものは「\\\\」と書きます）';
+function badEscape(s) {
+  for (let i = 0; i < s.length; i++) {
+    if (s[i] !== '\\') continue;
+    const d = s[i + 1] ?? '', rest = s.slice(i + 2);
+    if (d === 'x' && !/^[0-9a-fA-F]{2}/.test(rest)) {
+      return { at: i, en: 'Invalid hexadecimal escape sequence', ja: `「\\x」の後には、16 進の数字を 2 つ書きます（例：\\x41）${BACKSLASH_JA}` };
+    }
+    if (d === 'u') {
+      const m = /^\{([0-9a-fA-F]+)\}/.exec(rest);
+      if (!m && !/^[0-9a-fA-F]{4}/.test(rest)) {
+        return { at: i, en: 'Invalid Unicode escape sequence', ja: `「\\u」の後には、16 進の数字を 4 つか、{ } で囲んだ 16 進の数字を書きます（例：\\u0041・\\u{1F600}）${BACKSLASH_JA}` };
+      }
+      if (m && parseInt(m[1], 16) > 0x10ffff) return { at: i, en: 'Undefined Unicode code-point', ja: '「\\u{ }」の中の数が大きすぎます（10FFFF までです）' };
+    }
+    if ((d === '0' && /^\d/.test(rest)) || (d >= '1' && d <= '7')) {
+      return { at: i, en: 'Octal escape sequences are not allowed in template strings.', ja: `テンプレート文字列には、「\\」の後に数字（8 進のエスケープ）は書けません（\\0 だけは書けます）${BACKSLASH_JA}` };
+    }
+    if (d === '8' || d === '9') return { at: i, en: '\\8 and \\9 are not allowed in template strings.', ja: `テンプレート文字列には、「\\8」「\\9」は書けません${BACKSLASH_JA}` };
+    i++;
+  }
+  return null;
+}
+
+/** テンプレートの文字の所（${ } の外）の [from, to] の並び。閉じていなくてもよい */
+function templateTexts(n) {
+  const out = [];
+  let p = n.from + 1;
+  for (let c = n.firstChild; c; c = c.nextSibling) if (c.name === 'Interpolation') { out.push([p, c.from]); p = c.to; }
+  out.push([p, n.to]);
+  return out;
+}
+
+/** 誤りより前の、タグの付かないテンプレートの誤ったエスケープ（Lezer は誤りにしない）。{ at, en, ja } か null */
+function templateEscape(tree, src, upTo = Infinity) {
+  let found = null;
+  tree.iterate({
+    to: upTo,
+    enter(n) {
+      if (found !== null) return false;
+      if (n.name !== 'TemplateString' || (n.node.parent?.name === 'TaggedTemplateExpression' && n.node.prevSibling)) return;
+      for (const [from, to] of templateTexts(n.node)) {
+        const e = badEscape(src.slice(from, to));
+        if (e) { if (from + e.at < upTo) found = { ...e, at: from + e.at }; return false; }
+      }
+    },
+  });
+  return found;
+}
+
+/**
+ * P2-012：${ } の中の式の後に「}」が来ない（`` `${ a b }` ``・`` x = `a${b ``）。Lezer は、式の次の誤りを Interpolation のすぐ中に置く。
+ * 本物（V8）は `Missing } in template expression` を、式の始まりの行で出す。式の始まりを返す。違う誤りなら null
+ * （式が途中の `` `${a +` ``・式のない `` `${` `` は、本物も Unexpected end of input など）
+ */
+function missingBrace(err) {
+  if (err.parent?.name !== 'Interpolation') return null;
+  let prev = err.prevSibling;
+  while (prev && SKIP.has(prev.name)) prev = prev.prevSibling;
+  return prev && prev.name !== 'InterpolationStart' ? prev.from : null;
 }
 
 const PREFIX = new Set(['UnaryExpression', 'AwaitExpression', 'YieldExpression']);
@@ -1303,7 +1371,7 @@ class Converter {
       case 'FunctionExpression': return this.func(n, 'FunctionExpression');
       case 'ClassExpression': return this.cls(n, 'ClassExpression');
       case 'TaggedTemplateExpression':
-        return this.node('TaggedTemplateExpression', n.from, n.to, { tag: this.expr(k[0]), quasi: this.template(k[1]) });
+        return this.node('TaggedTemplateExpression', n.from, n.to, { tag: this.expr(k[0]), quasi: this.template(k[1], true) });
       case 'DynamicImport': case 'ImportMeta': throw this.unsupported('import', n);
       default: throw this.unsupported(n.name, n);
     }
@@ -1369,13 +1437,16 @@ class Converter {
     }
   }
 
-  template(n) {
+  /** テンプレート。誤ったエスケープは、タグがなければ構文エラー、タグ付きなら cooked を null にする（ESTree・acorn と同じ） */
+  template(n, tagged = false) {
     const quasis = [], expressions = [];
     let start = n.from + 1;
     const pieces = this.kids(n).filter(c => c.name === 'Interpolation');
     const quasi = (from, to, tail) => {
+      const bad = badEscape(this.src.slice(from, to));
+      if (bad && !tagged) throw this.syntax(bad.ja, from + bad.at, bad.en);
       const raw = this.src.slice(from, to).replace(/\r\n?/g, '\n');
-      return this.node('TemplateElement', from, to, { value: { raw, cooked: cook(raw) }, tail });
+      return this.node('TemplateElement', from, to, { value: { raw, cooked: bad ? null : cook(raw) }, tail });
     };
     for (const p of pieces) {
       quasis.push(quasi(start, p.from, false));
@@ -1530,7 +1601,9 @@ function parseSource(source) {
     const word = contextWords(tree, source, jump?.at ?? redecl?.at ?? limit);
     // 誤りより前の、使えない所の super（`super(1;` は、本物が super で止める）
     const sup = superWord(tree, source, word?.at ?? jump?.at ?? redecl?.at ?? limit);
-    const stop = sup?.at ?? word?.at ?? jump?.at ?? redecl?.at ?? limit;
+    // 誤りより前の、テンプレートの誤ったエスケープ（`` `\x` +; `` は、本物がテンプレートで止める）
+    const esc = templateEscape(tree, source, sup?.at ?? word?.at ?? jump?.at ?? redecl?.at ?? limit);
+    const stop = esc?.at ?? sup?.at ?? word?.at ?? jump?.at ?? redecl?.at ?? limit;
     for (const [from] of [...targets].sort((a, b) => a[0] - b[0])) {
       if (from >= stop) break;
       const op = ASSIGN_OP.exec(source.slice(nextToken(source, targets.get(from))))[0];
@@ -1541,6 +1614,7 @@ function parseSource(source) {
     tree.iterate({ to: stop, enter(n) { if (open !== null) return false; if (n.name === 'String') { const t = source.slice(n.from, n.to); if (t.length < 2 || t.at(-1) !== t[0]) open = n.from; } } });
     const pm = positions(source);
     if (open !== null) throw Object.assign(new JSSyntaxError('文字列が閉じていません（同じ行のうちに、引用符で閉じます）', pm.loc(open), 'Invalid or unexpected token'), { openString: open });
+    if (esc !== null) throw new JSSyntaxError(esc.ja, pm.loc(esc.at), esc.en);
     if (sup !== null) throw new JSSyntaxError(sup.ja, pm.loc(sup.at), sup.en);
     if (word !== null) throw new JSSyntaxError(word.ja, pm.loc(word.at), word.en);
     if (jump !== null) throw new JSSyntaxError(jump.ja, pm.loc(jump.at), jump.en);
@@ -1550,6 +1624,8 @@ function parseSource(source) {
     if (err.hole) throw new JSSyntaxError('引数の並びに、空の所があります（「,」と「,」の間に引数を書くか、「,」を 1 つ消します）', pm.loc(err.from), "Unexpected token ','");
     const arrow = malformedArrow(err);
     if (arrow !== null) throw new JSSyntaxError('「=>」の前に書けるのは、引数の名前か、かっこで囲んだ引数の並び（`(a, b) =>`）だけです', pm.loc(arrow), 'Malformed arrow function parameter list');
+    const brace = missingBrace(err);
+    if (brace !== null) throw new JSSyntaxError('${ } の中には式を 1 つだけ書き、「}」で閉じます', pm.loc(brace), 'Missing } in template expression');
     const argEnd = unclosedArgumentEnd(source, err);
     if (argEnd !== null) throw new JSSyntaxError('関数を呼ぶときの引数の並びが閉じていません（「)」の閉じ忘れか、引数の間の「,」の書き忘れ）', pm.end(argEnd), 'missing ) after argument list');
     throw errorAt(source, err, pm, openTemplate(tree, source));

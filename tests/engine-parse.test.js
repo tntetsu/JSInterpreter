@@ -579,3 +579,42 @@ test('P2-011：引数の並びの空の所・「=>」の前の誤り・使えな
   assert.deepEqual(ja('x = 1;\n  super(1);'), ['super(…) は、extends の付いたクラスの constructor の中でだけ呼べます', 2, 3]);
   assert.deepEqual(ja('function f() { super.x; }'), ['super は、メソッド（クラス・オブジェクトの中で「名前() { }」と書いた関数）の中で、「super.名前」の形でだけ使えます', 1, 16]);
 });
+
+test('P2-012：テンプレートの誤ったエスケープと、${ } の中の式の後に「}」が来ないものは、本物と同じ文面（行）。変換が落ちない。タグ付きは通す', () => {
+  const sameAsNode = (src) => {
+    const real = nodeCheck(src);
+    let mine = null;
+    try { parse(src); } catch (e) { mine = { line: e.loc.line, message: e.messageEn }; assert.ok(e instanceof JSSyntaxError, `${src}\n${e}`); }
+    assert.deepEqual(mine, real, JSON.stringify(src));
+  };
+  for (const src of [
+    // 誤ったエスケープ（16 進・Unicode・大きすぎる数・8 進・\8 \9）。${ } の後・改行の後・閉じていないテンプレートの中も
+    '`\\x`', '`\\x1`', '`\\xg1`', 'x = `a\\x4`', '`\\u{`', '`\\u{}`', '`\\u12`', '`\\u{41`', '`\\u{zz}`', '`\\u`', 'x = `a\\u00`', '`\\u{110000}`',
+    '`\\01`', '`\\1`', '`\\08`', '`\\09`', '`\\8`', '"use strict"; `\\01`', 'x = `a${b}\\x`', 'x = `${a}\n\\x1`', 'x = `a\n\n\\xg`', '`a\r\n\\x`',
+    '`\\x`\n\n', '`\\x', '`a\n\\x', '`${`\\x`}`', '`\\x\\u{`', '`\\u{110000}\\x`',
+    // 前の誤りが先・テンプレートの誤りが先
+    'x = 1 +; `\\x`', '`\\x` +;', '`\\x` ＃', '＃ `\\x`', '`\\x${a b}`', '`${a b}\\x`', 'x = `\\x`\nf(', 'x = 1\nlet x; `\\x`', '`\\x`; let x; let x;',
+    // ${ } の中の式の後に「}」が来ない（式の始まりの行）
+    'x = `a${b', '`${ a b }`', 'x = `a${b\n\n', '`${a}${b c}`', '`${a; b}`', 'x = `${a}`; y = `${b', '`${ a b`', 'x = `${a\nb}`', '`${a)}`', '`${a]}`',
+    '`${\n a b}`', '`${a\n+ b c}`', '`${a /* c */ b}`', 'f(`${a b}`)', '`${a => b c}`', '`${function(){} x}`', '`${`${a b}`}`', '`${a ＃}`', '`${a ＃`', '`${1 2}`',
+    // 式が途中・式がない・式の中の誤りは、別の文面
+    'x = `${a +`', '`${`', '`${f(}`', '`${a,}`', 'tag`\\x${a b}`',
+  ]) {
+    assert.ok(nodeCheck(src), `本物は誤りにする：${src}`);
+    sameAsNode(src);
+  }
+  for (const src of ['`a\\u{1F600}b`', '`\\0`', '`\\u{0041}`', '`\\u{00000000041}`', '`a\\\\x`', '`\\\\u{`', 'tag`\\x`', 'tag`\\u{`', 'tag`\\01`', 'tag`\\u{41`']) {
+    assert.equal(nodeCheck(src), null, `本物は通す：${src}`);
+    assert.doesNotThrow(() => parse(src), src);
+  }
+  // タグ付きの誤ったエスケープは cooked が null（acorn と同じ）
+  for (const src of ['tag`\\x`', 'tag`\\u{`', 'tag`a${1}\\01${2}\\u{110000}`', 'tag`\\u{41`', 'x = `\\u{1F600}\\x41\\u0041`']) same(src);
+  const ja = (src) => { try { parse(src); } catch (e) { return [e.message, e.loc.line, e.loc.column]; } return null; };
+  assert.deepEqual(ja('x = `a\\x4`'), ['「\\x」の後には、16 進の数字を 2 つ書きます（例：\\x41）（「\\」そのものは「\\\\」と書きます）', 1, 7]);
+  assert.deepEqual(ja('`\\u{`'), ['「\\u」の後には、16 進の数字を 4 つか、{ } で囲んだ 16 進の数字を書きます（例：\\u0041・\\u{1F600}）（「\\」そのものは「\\\\」と書きます）', 1, 2]);
+  assert.deepEqual(ja('`\\u{110000}`'), ['「\\u{ }」の中の数が大きすぎます（10FFFF までです）', 1, 2]);
+  assert.deepEqual(ja('`a\n\\01`'), ['テンプレート文字列には、「\\」の後に数字（8 進のエスケープ）は書けません（\\0 だけは書けます）（「\\」そのものは「\\\\」と書きます）', 2, 1]);
+  assert.deepEqual(ja('`\\9`'), ['テンプレート文字列には、「\\8」「\\9」は書けません（「\\」そのものは「\\\\」と書きます）', 1, 2]);
+  assert.deepEqual(ja('`\\x` +;'), ['「\\x」の後には、16 進の数字を 2 つ書きます（例：\\x41）（「\\」そのものは「\\\\」と書きます）', 1, 2]);
+  assert.deepEqual(ja('x = `${\n  a b}`'), ['${ } の中には式を 1 つだけ書き、「}」で閉じます', 2, 3]);
+});

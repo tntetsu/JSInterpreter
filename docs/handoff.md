@@ -2,7 +2,7 @@
 
 この文書は、今の作業の状態だけを書く（過去の分は `docs/handoff-history.md` に移す。80 行まで）。
 
-## 0. 最新（2026-12-06。ループの 3 回目の起動で P2-005（値のない const）・P2-006（同じ名前の宣言）・P2-007（使えない所の break など）・P2-008（await・yield）・P2-009（1 つの文の所の宣言）、4 回目の起動で P2-011（引数の並びの残り）を済ませた）
+## 0. 最新（2026-12-06。ループの 3 回目の起動で P2-005（値のない const）・P2-006（同じ名前の宣言）・P2-007（使えない所の break など）・P2-008（await・yield）・P2-009（1 つの文の所の宣言）、4 回目の起動で P2-011（引数の並びの残り）・P2-012（テンプレートの中の誤り）を済ませた）
 
 ### 今の状態
 
@@ -57,6 +57,9 @@
 - **ループ（4 回目の起動）で P2-011 を済ませた**：引数の並びの空の所（`f(1,,2)`・`f(...,1)`。変換が落ちていた）を `Unexpected token ','`、「=>」の前の誤り（`f(1 =>`・`f(a +\n1 =>`・`x = 1 =>`・`f(-1 =>`）を左の式の始まりの行の
   `Malformed arrow function parameter list`、使えない所の super（関数の外・function の中・constructor でない所の `super(…)`・`super` だけ）を `'super' keyword unexpected here` にした（`src/engine/parse.js` の `argumentHole`・`malformedArrow`・`superWord`）。文字列の名前の `"constructor"` を constructor に組み直す（kind）のも直した
   - 範囲外で見つけたもの（直していない）：`f((1) =>` は本物が `Invalid destructuring assignment target`。`f(!a =>`・`x = a +\nb =>` は Lezer が名前のアロー関数と読み、本物の Malformed とずれる。かっこの中の `x = (1 =>` も同じ（本物は Malformed）
+- **ループ（4 回目の起動）で P2-012 を済ませた**：タグの付かないテンプレートの誤ったエスケープ（`\x`・`\u`・`\u{` が 10FFFF 超え・8 進・`\8 \9`。`\u{` で変換が落ちていた）を本物と同じ文面（「\」の行）、
+  ${ } の中の式の後に「}」が来ない（`` `${ a b }` ``・`` x = `a${b ``）を式の始まりの行の `Missing } in template expression` にした（`src/engine/parse.js` の `badEscape`・`templateEscape`・`missingBrace`）。タグ付きは通し cooked を null にする（acorn と同じ）
+  - 範囲外で見つけたもの（直していない）：文字列の誤ったエスケープ（`"a\x"`）は本物が `Invalid hexadecimal escape sequence`、今は `Unexpected token '\'`。`` `${\x}` `` は本物が `Invalid or unexpected token`。`` `${{` `` は本物が `Unexpected template string`
 - 新しい JS 版の列は、評価器ができたら（Phase 2）`scripts/compare-three.mjs` の `ENGINES` と `tests/compare.test.js` に足す
 
 ### 次にやること
