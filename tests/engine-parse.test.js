@@ -487,3 +487,53 @@ test('P2-008：async の外の await・ジェネレーターの外の yield・st
   assert.deepEqual(ja('"use strict";\nyield;'), ['strict モードでは、yield を名前に使えません', 2, 1]);
   assert.deepEqual(ja('yield 1;'), ['ここで「1」は書けません', 1, 7]);
 });
+
+test('P2-009：1 つの文の所（if・else・ループ・with・ラベルの後）の宣言と、中身が式のアロー関数の let は、本物と同じ文面（行）。名前の let は通す', () => {
+  const sameAsNode = (src) => {
+    const real = nodeCheck(src);
+    let mine = null;
+    try { parse(src); } catch (e) { mine = { line: e.loc.line, message: e.messageEn }; assert.ok(e instanceof JSSyntaxError); }
+    assert.deepEqual(mine, real, JSON.stringify(src));
+  };
+  for (const src of [
+    // アロー関数の { 忘れ（let は名前なので、次の名前で止まる。const・var はそこで止まる）
+    'const f = (x) =>\n  let y = x;\n  return y;\n', 'f = x =>\n  let y;', 'f = async x => let y;', 'x = let y;', 'const f = (x) =>\n  const y = x;\n', 'f = x => var y = 1;',
+    '"use strict"; f = x => let y;', '"use strict";\nf = x =>\n  let y;',
+    // strict のコードの、分割代入の左辺の中の let（左辺は別に読むので、変換器の strict で止める。クラスの中も strict）
+    'class A { m() { [let] = a; } }', 'class A { m() { ({x: let} = a); } }',
+    // 1 つの文の所の let（let の行）
+    'if (a) let x = 1;', 'while (a) let x = 1;', 'x = 1;\nif (a)\n  let y = 1;', 'label: let x = 1;', 'if (a) let [x] = 1;', 'if (a) let\n[x] = 1;', 'if (a) let {x} = 1;',
+    'do let x = 1; while (0)', 'if (a) {} else let x = 1;', 'with (a) let x = 1;', 'for (x of y) let z = 1;', 'for (let i = 0; i < 3; i++) let x = i;', 'if (a) let /*c*/ x;',
+    'if (a) let target;', '"use strict"; if (a) let x = 1;', '"use strict"; label: let x', 'function g() { if (a) let x = 1; }', 'if (a) let x = await 1;',
+    // const・class
+    'if (a) const x = 1;', 'while (a) const x = 1;', 'label: const x = 1;', 'for (x in y) const z = 1;', 'if (a) const x;', 'if (a) class A {}', 'if (a) {} else class A {}',
+    'do class A {} while (0)', 'for (;;) class A {}', 'if (a) const x = 1; else let y = 2;',
+    // 関数
+    'for (;;) function f() {}', 'while (a) function f() {}', 'if (a) label: function f() {}', 'while (a) label: function f() {}', 'if (a) async function f() {}',
+    'if (a) function* g() {}', 'label: async function f() {}', 'label: function* f() {}', 'while (a) async function f() {}', 'if (a) async function* f() {}',
+    '"use strict"; if (a) function f() {}', '"use strict"; label: function f() {}', '"use strict"; while (a) function f() {}', '"use strict"; if (a) function* f() {}',
+    'class A { m() { if (a) function f() {} } }', 'function g() { "use strict"; if (a) function f() {} }',
+    // 先に出会う誤り
+    'if (a) let x = 1; else 1', 'if (a) let x\n1/', 'while (a) function f() {}\n)', 'if (a)\n  let x = 1\n)', 'if (a) let\nx = 1\n)', 'if (a) class A {}\n)', 'if (a) const x = 1\n)',
+    'if (a) let x;\nlet x;', 'let x;\nif (a) let x;', 'if (a) let x = 1;\nreturn;', 'return;\nif (a) let x = 1;', 'if (a) let yield = 1;', 'if (a) let of = 1;',
+  ]) {
+    assert.ok(nodeCheck(src), `本物は誤りにする：${src}`);
+    sameAsNode(src);
+  }
+  const pass = [
+    'if (a) var x = 1;', 'if (a) function f() {}', 'label: function f() {}', 'if (a) {} else function f() {}', 'label: label2: function f() {}', 'a: if (b) function f() {}',
+    'if (a) let\nx = 1;', 'label: let\nx = 1;', 'if (a) let;', 'if (a) let in b;', 'if (a) let // c\n x;', 'if (a) let\n{x}', 'if (a) letter = 1;', 'x = let;',
+    'f = x => let[0] = 1;', 'f = () =>\n  let\n  y;', 'foo()\nlet x = 1;', 'if (a) { let x = 1; }', 'switch (a) { case 1: let x = 1; }', 'class B extends A { m() { let x = 1; } }',
+  ];
+  for (const src of pass) {
+    assert.equal(nodeCheck(src), null, `本物は通す：${src}`);
+    assert.doesNotThrow(() => parse(src), src);
+  }
+  // 名前の let は、acorn と同じ形
+  for (const src of ['if (a) let\nx = 1;', 'label: let\nx = 1;', 'if (a) let in b;', 'f = x => let[0] = 1;', 'foo()\nlet x = 1;', 'do let; while (0)']) same(src);
+  // 日本語の説明と位置
+  const ja = (src) => { try { parse(src); } catch (e) { return [e.message, e.loc.line, e.loc.column]; } return null; };
+  assert.deepEqual(ja('if (a)\n  let x = 1;'), ['if・else・ループ（while・for・do）・with・ラベルの後の、1 つの文の所には、let の宣言を書けません（{ } のブロックで囲み、その中に書きます）', 2, 3]);
+  assert.deepEqual(ja('while (a) function f() {}'), ['関数の宣言は、いちばん外・{ } のブロックの中・if の後にだけ書けます（{ } のブロックで囲みます）', 1, 11]);
+  assert.deepEqual(ja('"use strict";\nf = x => let;'), ['strict モードでは、let を名前に使えません', 2, 10]);
+});

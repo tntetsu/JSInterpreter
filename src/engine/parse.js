@@ -100,8 +100,11 @@ function letAsName(source) {
         break;
       }
       if (!code) continue;
-      const before = /([\w$]+|\S)\s*$/.exec(src.slice(0, m.index).replace(/\/\/[^\n]*$/gm, ''))?.[1];
-      if (n.name === 'let' && DECL.has(n.parent?.name) && !/^(\)|extends|else|do)$/.test(before ?? '')) {
+      const head = src.slice(0, m.index).replace(/\/\/[^\n]*$/gm, '');
+      const before = /([\w$]+|\S)\s*$/.exec(head)?.[1];
+      // P2-009：1 つの文の所（if・ループ・with・ラベルの後）と、中身が式のアロー関数（`=>` の後）の let は名前（本物（V8）と同じ）。
+      // 宣言を書いた形（`if (a) let x`）は、singleStatement が本物と同じ文面で止める
+      if (n.name === 'let' && DECL.has(n.parent?.name) && before !== 'extends' && !/=>\s*$/.test(head) && !inSlot(n.parent)) {
         const p = nextToken(src, m.index + 3);
         const word = /^[A-Za-z_$\u0080-\uffff][\w$\u0080-\uffff]*/.exec(src.slice(p))?.[0];
         if ((word && word !== 'in' && word !== 'instanceof') || src[p] === '[' || src[p] === '{') continue;
@@ -114,6 +117,21 @@ function letAsName(source) {
   /* c8 ignore next */
   return src;
 }
+
+/** 1 つの文だけを書く所（中身）を持つ文 */
+const SLOT_PARENT = new Set(['IfStatement', 'WhileStatement', 'DoStatement', 'ForStatement', 'WithStatement', 'LabeledStatement']);
+
+/** 文 s が、if・ループ・with・ラベルの中身（1 つの文の所）か */
+const inSlot = s => SLOT_PARENT.has(s.parent?.name) && s.type.is('Statement');
+
+/**
+ * P2-009：本物（V8）が、1 つの文の所の `let` の後に来ると宣言と見なす字。`[` は行が変わっても、`{` と名前は同じ行のときだけ。
+ * 名前は、V8 が別の字句にする語（予約語・async・await・yield・let・of・get・set・static・using・strict の予約語など）を除く
+ * （それらは let を名前と読み、次の字で止める。今はふつうの Unexpected token などにする）
+ */
+const NOT_IDENT = new Set(['async', 'await', 'yield', 'let', 'of', 'get', 'set', 'static', 'using', 'enum', 'implements', 'interface', 'package', 'private', 'protected', 'public',
+  'break', 'case', 'catch', 'class', 'const', 'continue', 'debugger', 'default', 'delete', 'do', 'else', 'export', 'extends', 'false', 'finally', 'for', 'function', 'if', 'import',
+  'in', 'instanceof', 'new', 'null', 'return', 'super', 'switch', 'this', 'throw', 'true', 'try', 'typeof', 'var', 'void', 'while', 'with']);
 
 /** 代入の演算子（`==`・`=>` は除く） */
 const ASSIGN_OP = /^(?:=(?![=>])|\+=|-=|\*\*=|\*=|\/=|%=|<<=|>>>=|>>=|&&=|\|\|=|\?\?=|&=|\|=|\^=)/;
@@ -413,6 +431,7 @@ const AWAIT_EN = 'await is only valid in async functions and the top level bodie
 const AWAIT_JA = 'await は、async の付いた関数の中でだけ使えます（関数に async を付けます）';
 const STRICT_WORD_EN = 'Unexpected strict mode reserved word';
 const YIELD_STRICT_JA = 'strict モードでは、yield を名前に使えません';
+const LET_STRICT_JA = 'strict モードでは、let を名前に使えません';
 const NEWLINE = /[\n\r\u2028\u2029]/;
 
 /**
@@ -491,6 +510,8 @@ function contextWords(tree, src, upTo = Infinity) {
         }
         return children(ctx);
       case 'VariableName':
+        // strict のコードの名前の let（Lezer は、名前の後の誤りの前の空白を、名前のノードに入れることがある。`"use strict"; f = x => let y` は、本物が y より先に let で止める。誤りのない木では Converter も同じ所で止める）
+        if (ctx.strict && /^let(?![\w$\u0080-\uffff])/.test(src.slice(n.from, n.to))) return report(n.from, LET_STRICT_JA, STRICT_WORD_EN);
         if (ctx.generator) return;
       // fall through
       case 'VariableDefinition': case 'Label':
@@ -500,6 +521,69 @@ function contextWords(tree, src, upTo = Infinity) {
     }
   }
   walk(tree.topNode, { async: false, generator: false, strict: treeUseStrict(tree.topNode.firstChild, src), awaitName: false });
+  return found;
+}
+
+/** P2-009：1 つの文の所に書けない宣言の文面（[日本語, 英語]） */
+const SLOT_WHERE = 'if・else・ループ（while・for・do）・with・ラベルの後の、1 つの文の所';
+const SINGLE = {
+  lexical: [`${SLOT_WHERE}には、let の宣言を書けません（{ } のブロックで囲み、その中に書きます）`, 'Lexical declaration cannot appear in a single-statement context'],
+  const: [`${SLOT_WHERE}には、const の宣言を書けません（{ } のブロックで囲み、その中に書きます）`, "Unexpected token 'const'"],
+  class: [`${SLOT_WHERE}には、クラスの宣言を書けません（{ } のブロックで囲み、その中に書きます）`, "Unexpected token 'class'"],
+  async: [`${SLOT_WHERE}には、async の関数の宣言を書けません（{ } のブロックで囲み、その中に書きます）`, 'Async functions can only be declared at the top level or inside a block.'],
+  generator: [`${SLOT_WHERE}には、ジェネレーターの宣言を書けません（{ } のブロックで囲み、その中に書きます）`, 'Generators can only be declared at the top level or inside a block.'],
+  strict: ['strict モードでは、関数の宣言は、いちばん外か { } のブロックの中にだけ書けます（{ } のブロックで囲みます）', 'In strict mode code, functions can only be declared at top level or inside a block.'],
+  sloppy: ['関数の宣言は、いちばん外・{ } のブロックの中・if の後にだけ書けます（{ } のブロックで囲みます）', 'In non-strict mode code, functions can only be declared at top level, inside a block, or as the body of an if statement.'],
+};
+
+/**
+ * P2-009：Lezer が誤りにした所（upTo）より前の、1 つの文の所（if・else・ループ・with・ラベルの中身）に書いた宣言（最初の 1 つ。{ at, ja, en }。なければ null）。
+ * Lezer は宣言として読むが、本物（V8）は誤りにする：
+ *   - `let` の後に宣言の形（NOT_IDENT の説明）が続く → Lexical declaration cannot appear in a single-statement context（let の位置）。続かなければ let は名前（`if (a) let\nx = 1` は通す）
+ *   - const・class → Unexpected token 'const'・'class'
+ *   - 関数：async → Async functions …、strict のコード → In strict mode code …、ジェネレーター → Generators …、
+ *     if の中身・文の並びに置いたラベルの中身でなければ → In non-strict mode code …（`label: function f() {}` と `if (a) function f() {}` は通す）
+ */
+function singleStatement(tree, src, upTo = Infinity) {
+  let found = null;
+  const report = (at, [ja, en]) => { if (found === null && at < upTo) found = { at, ja, en }; };
+
+  /** 1 つの文の所の文 s を確かめる。kind：if（if の中身）・label（文の並びのラベルの中身）・other */
+  function slot(s, kind, strict) {
+    if (s.name === 'LabeledStatement') {
+      const body = s.lastChild;
+      if (body.type.is('Statement')) slot(body, kind === 'label' ? 'label' : 'other', strict);
+      return;
+    }
+    if (/^let(?![\w$\u0080-￿])/.test(src.slice(s.from))) {
+      const p = nextToken(src, s.from + 3);
+      const word = /^[\p{ID_Start}$_][\p{ID_Continue}$‌‍]*/u.exec(src.slice(p))?.[0];
+      const sameLine = !NEWLINE.test(src.slice(s.from + 3, p));
+      if (src[p] === '[' || (sameLine && (src[p] === '{' || (word && !NOT_IDENT.has(word))))) report(s.from, SINGLE.lexical);
+    } else if (s.name === 'VariableDeclaration' && s.firstChild.name === 'const') report(s.from, SINGLE.const);
+    else if (s.name === 'ClassDeclaration') report(s.from, SINGLE.class);
+    else if (s.name === 'FunctionDeclaration') {
+      if (s.getChild('async')) report(s.from, SINGLE.async);
+      else if (strict) report(s.from, SINGLE.strict);
+      else if (s.getChild('Star')) report(s.from, SINGLE.generator);
+      else if (kind === 'other') report(s.from, SINGLE.sloppy);
+    }
+  }
+
+  function walk(n, strict) {
+    if (found !== null || n.from >= upTo) return;
+    if (n.name === 'ClassDeclaration' || n.name === 'ClassExpression') strict = true;
+    else if (/^(Function|Method)/.test(n.name) || n.name === 'ArrowFunction' || n.name === 'Property') {
+      const body = n.getChild('Block');
+      if (body && n.getChild('ParamList')) strict ||= treeUseStrict(body.firstChild, src);
+    }
+    if (SLOT_PARENT.has(n.name) && !(n.name === 'LabeledStatement' && SLOT_PARENT.has(n.parent?.name))) {
+      const kind = n.name === 'IfStatement' ? 'if' : n.name === 'LabeledStatement' ? 'label' : 'other';
+      for (let c = n.firstChild; c; c = c.nextSibling) if (c.type.is('Statement')) slot(c, kind, strict);
+    }
+    for (let c = n.firstChild; c; c = c.nextSibling) walk(c, strict);
+  }
+  walk(tree.topNode, treeUseStrict(tree.topNode.firstChild, src));
   return found;
 }
 
@@ -1329,14 +1413,17 @@ function parseSource(source) {
     // 誤りより前の、書けない代入の左辺（本物は、左辺の次の代入の演算子で止める）
     const conv = new Converter(source, tree, covers, targets);
     // 誤りより前の、値のない const（本物は、そこで止める）
-    const noInit = constWithoutInit(tree, source, err.from);
+    // 誤りより前の、1 つの文の所の宣言（`if (a) let x = 1` は、Lezer が x で誤りにするが、本物は let で止める）
+    const single = singleStatement(tree, source, err.from);
+    const noInit = constWithoutInit(tree, source, single?.at ?? err.from);
+    const limit = noInit ?? single?.at ?? err.from;
     // 誤りより前の、同じ名前の宣言（for の「;」を「,」と書き間違えた `for (let i = 0, i < 3, i++)` は、本物がここで止める）
-    const redecl = redeclared(tree, source, noInit ?? err.from);
+    const redecl = redeclared(tree, source, limit);
     // 誤りより前の、使えない所の break・continue・return（`return\n1 +;` は、本物が return で止める）
-    const jump = illegalJump(tree, source, redecl?.at ?? noInit ?? err.from);
+    const jump = illegalJump(tree, source, redecl?.at ?? limit);
     // 誤りより前の、async の外の await・ジェネレーターの外の yield（`await f();\n)` は、本物が await で止める）
-    const word = contextWords(tree, source, jump?.at ?? redecl?.at ?? noInit ?? err.from);
-    const stop = word?.at ?? jump?.at ?? redecl?.at ?? noInit ?? err.from;
+    const word = contextWords(tree, source, jump?.at ?? redecl?.at ?? limit);
+    const stop = word?.at ?? jump?.at ?? redecl?.at ?? limit;
     for (const [from] of [...targets].sort((a, b) => a[0] - b[0])) {
       if (from >= stop) break;
       const op = ASSIGN_OP.exec(source.slice(nextToken(source, targets.get(from))))[0];
@@ -1351,18 +1438,21 @@ function parseSource(source) {
     if (jump !== null) throw new JSSyntaxError(jump.ja, pm.loc(jump.at), jump.en);
     if (redecl !== null) throw new JSSyntaxError(redeclaredJa(redecl.name), pm.loc(redecl.at), redeclaredEn(redecl.name));
     if (noInit !== null) throw new JSSyntaxError(CONST_INIT_JA, pm.loc(noInit), CONST_INIT_EN);
+    if (single !== null) throw new JSSyntaxError(single.ja, pm.loc(single.at), single.en);
     const argEnd = unclosedArgumentEnd(source, err);
     if (argEnd !== null) throw new JSSyntaxError('関数を呼ぶときの引数の並びが閉じていません（「)」の閉じ忘れか、引数の間の「,」の書き忘れ）', pm.end(argEnd), 'missing ) after argument list');
     throw errorAt(source, err, pm, openTemplate(tree, source));
   }
   // 同じ名前の宣言・使えない所の break・async の外の await などは、組み直すときに出る構文エラー（値のない const など）のうち、それより前のものの後で出す（本物は前から読んで先に出会う誤りで止まる）
-  const redecl = redeclared(tree, source);
-  const jump = illegalJump(tree, source, redecl?.at);
-  const word = contextWords(tree, source, jump?.at ?? redecl?.at);
+  const single = singleStatement(tree, source);
+  const redecl = redeclared(tree, source, single?.at);
+  const jump = illegalJump(tree, source, redecl?.at ?? single?.at);
+  const word = contextWords(tree, source, jump?.at ?? redecl?.at ?? single?.at);
   const pm = positions(source);
   const earlyErr = word ? new JSSyntaxError(word.ja, pm.loc(word.at), word.en)
     : jump ? new JSSyntaxError(jump.ja, pm.loc(jump.at), jump.en)
-    : redecl && new JSSyntaxError(redeclaredJa(redecl.name), pm.loc(redecl.at), redeclaredEn(redecl.name));
+    : redecl ? new JSSyntaxError(redeclaredJa(redecl.name), pm.loc(redecl.at), redeclaredEn(redecl.name))
+    : single && new JSSyntaxError(single.ja, pm.loc(single.at), single.en);
   let program;
   try {
     program = new Converter(source, tree, covers, targets).program();
