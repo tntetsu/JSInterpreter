@@ -7,7 +7,7 @@
 ### 今の状態
 
 - 台帳 XR-029。段階 S・Phase 0 は済み（[phase0-report.md](phase0-report.md)。ADR-101〜103 を採用。push 済み）
-- **Phase 1（比べる道具と違いの一覧）は済み**：報告書は [phase1-report.md](phase1-report.md)。コミット済み・push はまだ（田中さんの許可を取ってから）
+- **Phase 1（比べる道具と違いの一覧）は済み**：報告書は [phase1-report.md](phase1-report.md)。コミット済み（191ab9a）・push はまだ（田中さんの許可を取ってから）。台帳 XR-029 も更新した（agentic-coding-notes。push はまだ）
   - 道具：`tests/tools/`（本物 `node-oracle.js`・今の JS 版 `current-js.js`・変数の状態 `state-changes.js`・違いの見分け方 `known-differences.js`）。
     止まる所の合わせ方は [ADR-103](adr/ADR-103-comparison-with-real-node.md) に追記した
   - 194 本＋`tests/cases` 13 本のうち 205 本を比べ、175 本が本物と同じ。違う 30 本は、違いの一覧 [differences.md](differences.md) の 10 件に当たる（一覧にない違いは 0）
