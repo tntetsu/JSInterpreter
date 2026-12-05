@@ -173,11 +173,11 @@ function maskLhs(s) {
  */
 function parseWithCovers(source, p = parser) {
   let src = letAsName(source);
-  const covers = new Map(), targets = new Map();
+  const covers = new Map(), targets = new Map(), forLefts = new Set();
   for (;;) {
     const tree = p.parse(src);
     const err = firstError(tree);
-    if (!err) return { tree, src, covers, targets };
+    if (!err) return { tree, src, covers, targets, forLefts };
     const eq = err.firstChild;
     let lhs = null;
     if (eq?.name === 'Equals') {
@@ -191,11 +191,45 @@ function parseWithCovers(source, p = parser) {
       src = src.slice(0, lhs.from + 1) + blank(src.slice(lhs.from + 1, lhs.to - 1)) + src.slice(lhs.to - 1);
       continue;
     }
-    const t = assignLhs(tree, src, err);
-    if (!t || targets.has(t.from)) return { tree, src, covers, targets, err };
+    const t = assignLhs(tree, src, err) ?? forLhs(tree, src, err);
+    if (!t || targets.has(t.from)) return { tree, src, covers, targets, forLefts, err };
     targets.set(t.from, t.to);
+    if (t.forLeft) forLefts.add(t.from);
     src = src.slice(0, t.from) + maskLhs(src.slice(t.from, t.to)) + src.slice(t.to);
   }
+}
+
+/**
+ * P2-014：Lezer が for の見出しで誤りにした、for-in・for-of の左辺（`for (1 of a)`・`for (f() in a)`・`for ((a) of b)`）の範囲 { from, to, forLeft }。
+ * 本物（V8）は、見出しの「(」の後の、かっこの外の最初の in・of までを左辺にする。宣言（let・const・var）と分割の形（`[`・`{`）は、ここでは扱わない
+ */
+function forLhs(tree, src, err) {
+  let spec = err.parent;
+  while (spec && spec.name !== 'ForSpec') spec = spec.parent;
+  if (!spec) return null;
+  const open = spec.firstChild;
+  if (open?.name !== '(' || ['VariableDeclaration', 'ArrayExpression', 'ObjectExpression'].includes(open.nextSibling?.name)) return null;
+  const leaves = [];
+  tree.iterate({
+    from: open.to,
+    enter(n) {
+      if (n.from < open.to) return;
+      if (n.name === 'TemplateString' || (!n.node.firstChild && n.to > n.from)) { leaves.push(n.node); return false; }
+    },
+  });
+  let depth = 0;
+  for (let i = 0; i < leaves.length; i++) {
+    // Lezer は、誤りの近くの葉に後ろの空白を含めることがある
+    const t = src.slice(leaves[i].from, leaves[i].to).trimEnd();
+    if (t.length === 1 && '([{'.includes(t)) depth++;
+    else if (t.length === 1 && ')]}'.includes(t) && --depth < 0) return null;
+    else if (depth === 0 && i > 0 && (t === 'in' || t === 'of')) {
+      let to = leaves[i].from;
+      while (/\s/.test(src[to - 1])) to--;
+      return { from: leaves[0].from, to, forLeft: true };
+    }
+  }
+  return null;
 }
 
 /** P2-005：値のない const（`for (const x of a)` の名前は、宣言の直下でないので当たらない） */
@@ -794,11 +828,12 @@ const PREC = {
 };
 
 class Converter {
-  constructor(source, tree, covers, targets = new Map()) {
+  constructor(source, tree, covers, targets = new Map(), forLefts = new Set()) {
     this.src = source;
     this.tree = tree;
     this.covers = covers;
     this.targets = targets;
+    this.forLefts = forLefts;   // P2-014：targets のうち、for-in・for-of の左辺のもの
     this.pm = positions(source);
     this.parens = new WeakSet(); // かっこで囲んだ式（組み直さない・?? の混ぜ方を調べない）
     this.opAt = new WeakMap();   // 二項演算子の式 → 演算子の位置（構文エラーの位置）
@@ -1030,7 +1065,8 @@ class Converter {
   forStmt(n, k) {
     const isAwait = k[1].name === 'await';
     const spec = k[isAwait ? 2 : 1];
-    const body = this.stmt(k[isAwait ? 3 : 2]);
+    // 本体は見出しの後で組み直す（本物は前から読み、見出しの誤り（`for (1 of a) { 2 = 3 }`）で先に止まる）
+    const body = () => this.stmt(k[isAwait ? 3 : 2]);
     const s = this.inner(spec);
     if (spec.name === 'ForSpec') {
       let i = 0, init = null, test = null, update = null;
@@ -1040,7 +1076,7 @@ class Converter {
       if (s[i] && s[i].name !== ';') test = this.expr(s[i++]);
       i++;
       if (s[i]) update = this.expr(s[i]);
-      return this.node('ForStatement', n.from, n.to, { init, test, update, body });
+      return this.node('ForStatement', n.from, n.to, { init, test, update, body: body() });
     }
     // ForInSpec・ForOfSpec
     let left;
@@ -1050,10 +1086,10 @@ class Converter {
         declarations: [this.node('VariableDeclarator', s[1].from, s[1].to, { id, init: null })], kind: s[0].name,
       });
       s.splice(0, 1);
-    } else left = this.target(s[0]);
+    } else left = this.forLeft(s[0]);
     const right = this.expr(s[2]);
-    if (spec.name === 'ForOfSpec') return this.node('ForOfStatement', n.from, n.to, { await: isAwait, left, right, body });
-    return this.node('ForInStatement', n.from, n.to, { left, right, body });
+    if (spec.name === 'ForOfSpec') return this.node('ForOfStatement', n.from, n.to, { await: isAwait, left, right, body: body() });
+    return this.node('ForInStatement', n.from, n.to, { left, right, body: body() });
   }
 
   switchStmt(n, k) {
@@ -1289,13 +1325,23 @@ class Converter {
     throw this.syntax('代入の左辺には、変数かプロパティを書きます', n.from, 'Invalid left-hand side in assignment');
   }
 
+  /**
+   * P2-014：for-in・for-of の左辺。本物（V8）は、かっこを外して名前・プロパティ（?. を含まない）・呼び出しなら通し
+   * （呼び出しは、実行したときの ReferenceError）、それ以外は `Invalid left-hand side in for-loop`
+   */
+  forLeft(n) {
+    const e = this.forLefts.has(n.from) ? this.coverTarget(n.from) : this.target(n);
+    if (['Identifier', 'MemberExpression', 'CallExpression', 'ArrayPattern', 'ObjectPattern'].includes(e.type)) return e;
+    throw this.syntax('for の in・of の左には、変数かプロパティを書きます（値を 1 つずつ入れる所です）', n.from, 'Invalid left-hand side in for-loop');
+  }
+
   /** 回避 9：名前に置き換えた左辺を、元のソースから式として読む */
   coverTarget(from) {
     const to = this.targets.get(from);
     const masked = blank(this.src.slice(0, from)) + this.src.slice(from, to) + blank(this.src.slice(to));
-    const { tree, covers, targets, err } = parseWithCovers(masked, exprParser);
+    const { tree, covers, targets, forLefts, err } = parseWithCovers(masked, exprParser);
     if (err) throw errorAt(this.src, err, this.pm);
-    const sub = new Converter(this.src, tree, covers, targets);
+    const sub = new Converter(this.src, tree, covers, targets, forLefts);
     sub.strict = this.strict;
     return sub.expr(this.kids(tree.topNode)[0]);
   }
@@ -1686,13 +1732,13 @@ function invalidCharError(source, at, pm) {
 
 /** ソース（書けない文字のないもの）→ ESTree の Program */
 function parseSource(source) {
-  const { tree, covers, targets, err: lezerErr } = parseWithCovers(source);
+  const { tree, covers, targets, forLefts, err: lezerErr } = parseWithCovers(source);
   // 引数の並びの空の所（`f(1,,2)`）は、Lezer が誤りにしないので、ここで誤りの所にする
   const hole = argumentHole(tree, lezerErr?.from);
   const err = hole !== null ? { from: hole, hole: true } : lezerErr;
   if (err) {
     // 誤りより前の、書けない代入の左辺（本物は、左辺の次の代入の演算子で止める）
-    const conv = new Converter(source, tree, covers, targets);
+    const conv = new Converter(source, tree, covers, targets, forLefts);
     // 誤りより前の、値のない const（本物は、そこで止める）
     // 誤りより前の、1 つの文の所の宣言（`if (a) let x = 1` は、Lezer が x で誤りにするが、本物は let で止める）
     const single = singleStatement(tree, source, err.from);
@@ -1711,6 +1757,7 @@ function parseSource(source) {
     const stop = esc?.at ?? sup?.at ?? word?.at ?? jump?.at ?? redecl?.at ?? limit;
     for (const [from] of [...targets].sort((a, b) => a[0] - b[0])) {
       if (from >= stop) break;
+      if (forLefts.has(from)) { conv.forLeft({ name: 'VariableName', from }); continue; }
       const op = ASSIGN_OP.exec(source.slice(nextToken(source, targets.get(from))))[0];
       conv.assignTarget({ name: 'VariableName', from }, op);
     }
@@ -1749,7 +1796,7 @@ function parseSource(source) {
     : single && new JSSyntaxError(single.ja, pm.loc(single.at), single.en);
   let program;
   try {
-    program = new Converter(source, tree, covers, targets).program();
+    program = new Converter(source, tree, covers, targets, forLefts).program();
   } catch (e) {
     const before = (a, b) => a.line < b.line || (a.line === b.line && a.column < b.column);
     if (earlyErr && e instanceof JSSyntaxError && !before(e.loc, earlyErr.loc)) throw earlyErr;

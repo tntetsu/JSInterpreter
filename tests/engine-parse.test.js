@@ -660,3 +660,29 @@ test('P2-013：名前の中の \\u エスケープは、本物と同じく通し
   assert.deepEqual(ja('ab\\u0020'), ['「\\u0020」が表す文字は、名前には使えません', 1, 3]);
   assert.deepEqual(ja('x = 1;\n  \\u0069f (1);'), ['キーワード「if」は、「\\u」のエスケープを使って書けません（そのまま「if」と書きます）', 2, 3]);
 });
+
+test('P2-014：for-in・for-of の左辺は、本物と同じ。書けない左辺は Invalid left-hand side in for-loop（左辺の行）。かっこ・呼び出しの左辺は通す', () => {
+  const sameAsNode = (src) => {
+    const real = nodeCheck(src);
+    let mine = null;
+    try { parse(src); } catch (e) { mine = { line: e.loc.line, message: e.messageEn }; assert.ok(e instanceof JSSyntaxError, `${src}\n${e}`); }
+    assert.deepEqual(mine, real, JSON.stringify(src));
+  };
+  for (const src of [
+    // 本物が誤りにする
+    'for (1 of a) ;', 'for (1 in a) ;', 'for (a?.b of c) ;', 'for (a?.b in c) ;', 'for (a + b in c) ;', 'for (x++ of a) ;', 'for (\n1 of a) ;', 'for (this of a);', 'for (new A() of a);',
+    'for (a = 1 of b);', 'for ((a = 1) of b);', 'for ("s" in a) ;', 'for (a, b in c);', 'for (`a` of b);', 'for (`${a}` of b);', 'for (a ? b : c in d);',
+    'async function g() { for await (1 of a); }', 'for ((() => { for (1 in a); }) of b);',
+    // 前から読んで先に出会う誤り
+    'for (1 of a) +;', '1 = 2; for (1 of a);', 'for (1 of a); 1 = 2;', 'for (1 of a) { 2 = 3 }', 'x = 1;\nfor (1 of a) {\n  x +;\n}', 'for (x of a b);', 'for (a in b c);', 'for ((\na\n) of b) x;\n1 +;', 'for (a +', 'for (a b) ;',
+    // 本物が通す
+    'for (f() in a) ;', 'for (f() of a) ;', 'for ((a) of b) ;', 'for ((a) in b) ;', 'for ((f()) of a) ;', 'for ((a.b) in c);', 'for ((async) of a);', 'for (f(a, (b)) in c);', 'for (f()\nin a);',
+    'async function g() { for await ((x) of a); }', 'for ((a)\nof b) {}\nx = 1', 'for (of of a);', 'for (a.b of c) ;', 'for ([a] of b) ;', 'for ({a} in b) ;',
+  ]) sameAsNode(src);
+  // 通る左辺の AST は acorn と同じ。呼び出しは CallExpression のまま（実行したときの ReferenceError）
+  for (const src of ['for ((a) of b) {}', 'for ((a.b) in c);', 'async function g() { for await ((x) of a); }', 'for ((a)\nof b) {}\nx = 1', 'for (of of a);']) same(src);
+  assert.equal(parse('for (f() in a) ;').body[0].left.type, 'CallExpression');
+  assert.equal(parse('for ((f()) of a) ;').body[0].left.type, 'CallExpression');
+  const ja = (src) => { try { parse(src); } catch (e) { return [e.message, e.loc.line, e.loc.column]; } return null; };
+  assert.deepEqual(ja('x = 1;\nfor (1 of a) {}'), ['for の in・of の左には、変数かプロパティを書きます（値を 1 つずつ入れる所です）', 2, 6]);
+});

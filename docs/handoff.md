@@ -2,7 +2,7 @@
 
 この文書は、今の作業の状態だけを書く（過去の分は `docs/handoff-history.md` に移す。80 行まで）。
 
-## 0. 最新（2026-12-06。ループの 3 回目の起動で P2-005（値のない const）・P2-006（同じ名前の宣言）・P2-007（使えない所の break など）・P2-008（await・yield）・P2-009（1 つの文の所の宣言）、4 回目の起動で P2-011（引数の並びの残り）・P2-012（テンプレートの中の誤り）、その後 P2-013（名前の中の \u）を済ませた）
+## 0. 最新（2026-12-06。ループの 3 回目の起動で P2-005（値のない const）・P2-006（同じ名前の宣言）・P2-007（使えない所の break など）・P2-008（await・yield）・P2-009（1 つの文の所の宣言）、4 回目の起動で P2-011（引数の並びの残り）・P2-012（テンプレートの中の誤り）、その後 P2-013（名前の中の \u）・P2-014（for の左辺）を済ませた）
 
 ### 今の状態
 
@@ -17,8 +17,7 @@
   - 確認：`npm test`（node:test 90・jest 316）・`coverage:check`（行 100%）・わざと壊す確認（mutation）68 通りすべて通った
 - **ループの 1 回目（P2-001）は人に返った**（記録 0001。227 秒・1.5 ドル。[loops/inbox.md](loops/inbox.md) の 2026-12-06 の項目）
   - 原因は人のセッションの誤り：直下に置くもののテスト（Cpp-HAR-006）が `.loop/` を許さず、ループの間は `npm test` が必ず落ちた → `.loop` を足した（[HAR-002](harness/HAR-002-loop-dir-not-allowed-at-root.md)）
-  - ループの差分（`.loop/P2-001.patch`。`missing ) after argument list`）を当てて確認を流し、人のセッションでコミットした。P2-001 は済み。inbox の項目は「済み」
-  - ループが見つけた範囲外の 3 つ（`f(1,,2)` で変換が落ちる など）は進捗の P2-011 にした
+  - ループの差分（`.loop/P2-001.patch`。`missing ) after argument list`）を当てて確認を流し、人のセッションでコミットした。P2-001 は済み。inbox の項目は「済み」。範囲外の 3 つは P2-011 にした（済み）
 - **ループで P2-002 を済ませた**：書けない文字（`#`・全角のかっこ・全角の記号・絵文字など）を本物と同じ `Invalid or unexpected token` にした（`src/engine/parse.js` の `invalidChar`）
   - 書けない文字の前で切って読み直し、その前に誤りがあればそれを出す（本物は前から読んで先に出会う誤りで止まる）。`f(1 #` は本物も missing )。閉じていない文字列のすぐ次が書けない文字なら、その字の行（V8 が 1 つ先まで読むため）
   - 範囲外で見つけたもの：名前の中の `\u`（P2-013 で済み）。`a #b`・デコレーター（`@dec`）は P2-016
@@ -61,6 +60,8 @@
   - 範囲外で見つけたもの（直していない）：文字列の誤ったエスケープ（`"a\x"`）は本物が `Invalid hexadecimal escape sequence`、今は `Unexpected token '\'`。`` `${\x}` `` は本物が `Invalid or unexpected token`。`` `${{` `` は本物が `Unexpected template string`
 - **ループで P2-013 を済ませた**：名前の中の `\u`（`a\u0062`・`${\u0062}` の中も）を読み解いた名前と空白に置き換えて読み（行・列は同じ。`identEscapes`）、誤ったエスケープ・名前に使えない字・エスケープで書いたキーワード（`\u0069f`。プロパティの名前は通す。`escapedKeyword`）を本物と同じ文面にした
   - 範囲外（直していない）：`l\u0065t x = 1`（本物は誤り）・`o.#a`（クラスの外の private）・async の中の `var \u0061wait` は、今は通す
+- **ループで P2-014 を済ませた**：for-in・for-of の書けない左辺（`for (1 of a)`・`for (a?.b in c)`・`for (a, b in c)`）を本物と同じ左辺の行の `Invalid left-hand side in for-loop` にし、`for (f() in a)`・`for ((a) of b)` は通す（回避 9 を広げた。`forLhs`・`forLeft`。ADR-101 の決定 10 に追記）。本体は見出しの後で組み直す
+  - 範囲外（直していない）：`for ([1] of b)`（本物は `Invalid destructuring assignment target`）・`for (async of a)`・`for (let.x of a)`・`for ([...a, b] of c)` は本物が誤り、今は通すか別の文面。`x\n++\n;` は本物が `'++'`、今は `'+'`
 - 新しい JS 版の列は、評価器ができたら（Phase 2）`scripts/compare-three.mjs` の `ENGINES` と `tests/compare.test.js` に足す
 
 ### 次にやること
