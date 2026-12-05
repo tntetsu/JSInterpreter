@@ -331,3 +331,53 @@ test('P2-005：値のない const は、本物と同じ Missing initializer in c
   assert.deepEqual(ja('let a;\nconst b = 1, x;'), [msg, 2, 14]);
   assert.deepEqual(ja('const x 1'), [msg, 1, 7]);
 });
+
+test('P2-006：同じ名前の宣言は、本物と同じ Identifier \'x\' has already been declared（2 回目の名前の行）。var を 2 回・別のブロックは通す', () => {
+  const sameAsNode = (src) => {
+    const real = nodeCheck(src);
+    let mine = null;
+    try { parse(src); } catch (e) { mine = { line: e.loc.line, message: e.messageEn }; assert.ok(e instanceof JSSyntaxError); }
+    assert.deepEqual(mine, real, JSON.stringify(src));
+  };
+  for (const src of [
+    // 項目の題の例
+    'let x; let x;', 'let x;\nvar x;', 'var x;\nlet x;', 'const x = 1;\nfunction x() {}', 'function x() {}\nconst x = 1;', 'function f(a) { let a; }',
+    'for (let i = 0, i < 3, i++) {}', 'let x;\nlet y;\nlet x;', 'let x; let\nx;', 'let x;\nlet\n  x = 2;',
+    // 同じブロック・宣言の中
+    'let x = 1, y = 2, x = 3;', 'const a = 1, a = 2;', 'let [a, a] = [];', 'let {a, b: a} = {};', 'let a, {a: b, c: a} = o;', 'class A {} class A {}', 'class A {} let A;',
+    'let x; function x() {}', 'label: { let x; let x; }', 'switch (1) { case 1: let x; case 2: let x; }', 'switch (x) { case 1: var a; default: let a; }',
+    'if (1) { let x; let x; }', 'while (1) { const x = 1; let x; }', 'class A { static { let a; let a; } }',
+    // var は関数の中身まで上がる
+    'var x; { let x; var x; }', '{ var x; } let x;', 'let x; { var x; }', 'function f() { var x; let x; }', 'for (let i = 0;;) { var i; }', 'for (let x;;) { var x; }',
+    'for (const x of a) { var x; }', 'for (let [a, b] of c) { var b; }', 'for (let i = 0, j = 1, i;;) {}',
+    // ブロックの中の function は let と同じ（strict でなければ、ふつうの function どうしは通す）
+    '{ let x; function x() {} }', '{ function f(){} var f; }', '{ async function f(){} function f(){} }', '"use strict"; { function f() {} function f() {} }',
+    'function f() { "use strict"; { function g(){} function g(){} } }', 'class A { m() { { function f(){} function f(){} } } }',
+    'function f() { function g() {} let g; }', 'function f() { let g; function g() {} }',
+    // 引数・catch の引数
+    'function f({a}) { let a; }', 'function f(...a) { let a; }', 'const f = (a) => { let a; };', 'x => { let x; }', 'async (x) => { let x; }', 'function* g(a) { let a; }',
+    'class A { m(a) { let a; } }', 'const o = { m(a) { let a; } };', 'function f(a = function(b) { let b; }) {}', 'function f(a) { function a() {} let a; }',
+    'try {} catch (e) { let e; }', 'try {} catch ([e]) { var e; }', 'try {} catch ({a, b: [c]}) { var c; }', 'try {} catch (e) { var e; let f; var f; }',
+    // 先に出会う誤り
+    'let x; let x;\nlet y = ;', 'let x; let x; 1 = 2;', '1 = 2; let x; let x;', 'const y;\nlet x; let x;', 'let x; let x;\nconst y;', 'let x = (1 = 2); let x;', 'let x; let x; #',
+  ]) {
+    assert.ok(nodeCheck(src), `本物は誤りにする：${src}`);
+    sameAsNode(src);
+  }
+  for (const src of [
+    'var x; var x;', '{ let x; } { let x; }', 'let x; { let x; }', 'function f() {} function f() {}', '{ function f() {} function f() {} }', 'var f; function f() {}',
+    'function f(a) { var a; }', 'function f(a) { { let a; } }', 'function f(x) { function x() {} }', 'function f(a, a) {}', 'function f() { var g; function g() {} }',
+    'try {} catch (e) { var e; }', 'try {} catch (e) { { let e; } }', 'for (let i of a) { let i; }', 'for (let i = 0;;) { let i; }', 'for (let x in a) { let x; }',
+    'for (var x;;) { let x; }', 'for (var i = 0, i = 1;;) {}', '{ function f(){} } var f;', 'let f = function g() { let g; };', 'class A { static { var a; } } var a;',
+    'let {a = function a(){}} = o;', 'var let; var let;', 'let x; (function () { let x; })();', 'let a; class B extends (a) {}',
+  ]) {
+    assert.equal(nodeCheck(src), null, `本物は通す：${src}`);
+    assert.doesNotThrow(() => parse(src), src);
+  }
+  // 日本語の説明と位置（2 回目の名前の始まり）
+  const ja = (src) => { try { parse(src); } catch (e) { return [e.message, e.loc.line, e.loc.column]; } return null; };
+  const msg = name => `「${name}」は、同じ範囲ですでに宣言されています（let・const・class では、同じ名前を 2 回宣言できません。別の名前にするか、2 回目は「=」で代入します）`;
+  assert.deepEqual(ja('let x = 1;\nlet x = 2;'), [msg('x'), 2, 5]);
+  assert.deepEqual(ja('for (let i = 0, i < 3, i++) {}'), [msg('i'), 1, 17]);
+  assert.deepEqual(ja('let total;\n  function total() {}'), [msg('total'), 2, 12]);
+});

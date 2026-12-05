@@ -203,6 +203,143 @@ function constWithoutInit(tree, src, upTo) {
   return at;
 }
 
+/** P2-006：同じ名前の宣言 */
+const redeclaredJa = name => `「${name}」は、同じ範囲ですでに宣言されています（let・const・class では、同じ名前を 2 回宣言できません。別の名前にするか、2 回目は「=」で代入します）`;
+const redeclaredEn = name => `Identifier '${name}' has already been declared`;
+
+/** 宣言の名前を集めるときに下りる、分割の形（既定値の式の中の関数の名前などは集めない） */
+const BINDING = new Set(['ArrayPattern', 'ObjectPattern', 'PatternProperty']);
+/** 宣言のキーワード */
+const DECL_KW = new Set(['let', 'const', 'var']);
+
+/** n（名前か分割の形）が宣言する名前のノード */
+function bindingNames(n, out = []) {
+  if (n.name === 'VariableDefinition') out.push(n);
+  else if (BINDING.has(n.name)) for (let c = n.firstChild; c; c = c.nextSibling) bindingNames(c, out);
+  return out;
+}
+
+/** 文の並びの先頭に "use strict" があるか（Lezer の木。Converter.useStrict と同じ規則） */
+function treeUseStrict(first, src) {
+  for (let s = first; s; s = s.nextSibling) {
+    if (SKIP.has(s.name) || s.name === 'Hashbang' || s.name === '{') continue;
+    const str = s.firstChild;
+    if (s.name !== 'ExpressionStatement' || str?.name !== 'String' || !(!str.nextSibling || str.nextSibling.name === ';')) return false;
+    if (src.slice(str.from + 1, str.to - 1) === 'use strict') return true;
+  }
+  return false;
+}
+
+/**
+ * P2-006：Lezer が誤りにした所（upTo）より前の、同じ範囲で 2 回宣言した名前（2 回目の名前の位置と名前。なければ null）。
+ * 本物（V8・strict でないスクリプト）の規則：
+ *   - 1 つのブロック（関数の中身・スクリプト全体・switch の中身・for の見出し）の中で、let・const・class の名前は、ほかのどの宣言とも重ねられない
+ *   - var は、関数の中身まで上がる途中のブロックの let・const・class・ブロックの中の function と重ねられない（var どうしは通す）
+ *   - 関数の中身・スクリプトのいちばん外の function は var と同じ（function どうし・var・引数と重ねてよい）。ブロックの中の function は let と同じ
+ *     （ただし strict でなければ、ふつうの function どうしは重ねてよい）
+ *   - 関数の中身の let・const・class は引数と重ねられない。catch の中身の let などは catch の引数と重ねられない（var は、引数が分割の形のときだけ）
+ *   - for (let i …) の見出しの名前は、本体の var と重ねられない（本体のブロックの let は別の範囲）
+ * 引数どうしの重なり（`(a, a) => 1`）は本物の文面が別（Duplicate parameter name not allowed in this context）なので、ここでは見ない
+ */
+function redeclared(tree, src, upTo = Infinity) {
+  const name = n => src.slice(n.from, n.to);
+  const scope = (parent, fn, strict) => ({ parent, fn, strict, names: new Map(), vars: new Set() });
+  let found = null;
+  const report = n => { if (found === null && n.from < upTo) found = { at: n.from, name: name(n) }; };
+
+  /** kind：lex（let・const・class）・fn（関数の中身の function）・blockFn（ブロックの中の function。plain はふつうの function か）・param・catch・catchPattern */
+  function declare(s, n, kind, plain = false) {
+    const id = name(n);
+    if (kind === 'var') {
+      for (let t = s; ; t = t.parent) {
+        const had = t.names.get(id);
+        if (had && (had.kind === 'lex' || had.kind === 'blockFn' || had.kind === 'catchPattern')) return report(n);
+        t.vars.add(id);
+        if (t.fn) return;
+      }
+    }
+    const had = s.names.get(id);
+    if (had) {
+      const ok = (kind === 'fn' && (had.kind === 'fn' || had.kind === 'param'))
+        || (kind === 'blockFn' && had.kind === 'blockFn' && plain && had.plain && !s.strict)
+        || kind === 'param';
+      if (!ok) return report(n);
+    } else if (s.vars.has(id) && kind !== 'fn') return report(n);
+    if (!had || had.kind !== 'param') s.names.set(id, { kind, plain });
+  }
+
+  function declareAll(s, n, kind) { for (const d of bindingNames(n)) declare(s, d, kind); }
+
+  /** 関数（引数の並びと中身）。中身の Block の文は、引数と同じ範囲に置く */
+  function func(n, s) {
+    let body = null, params = null;
+    for (let c = n.firstChild; c; c = c.nextSibling) { if (c.name === 'ParamList') params = c; else if (c.name === 'Block') body = c; }
+    const f = scope(s, true, s.strict || (body !== null && treeUseStrict(body.firstChild, src)));
+    for (let c = params?.firstChild; c; c = c.nextSibling) {
+      if (c.name === 'VariableDefinition' || BINDING.has(c.name)) declareAll(f, c, 'param');
+      walk(c, f);   // 既定値の式
+    }
+    if (body) children(body, f);
+    else for (let c = params?.nextSibling; c; c = c.nextSibling) walk(c, f);   // 式の中身のアロー関数
+  }
+
+  function children(n, s) { for (let c = n.firstChild; c; c = c.nextSibling) walk(c, s); }
+
+  function walk(n, s) {
+    if (found !== null || n.from >= upTo) return;
+    switch (n.name) {
+      case 'VariableDeclaration': {
+        const kw = n.firstChild;
+        if (!DECL_KW.has(kw?.name)) return children(n, s);
+        for (let c = kw.nextSibling; c; c = c.nextSibling) {
+          if (c.name === 'VariableDefinition' || BINDING.has(c.name)) declareAll(s, c, kw.name === 'var' ? 'var' : 'lex');
+          else walk(c, s);
+        }
+        return;
+      }
+      case 'ForInSpec': case 'ForOfSpec': {
+        let kind = null;
+        for (let c = n.firstChild; c; c = c.nextSibling) {
+          if (DECL_KW.has(c.name)) kind = c.name === 'var' ? 'var' : 'lex';
+          else if (kind && (c.name === 'VariableDefinition' || BINDING.has(c.name))) { declareAll(s, c, kind); kind = null; }
+          else walk(c, s);
+        }
+        return;
+      }
+      case 'FunctionDeclaration': {
+        const id = n.getChild('VariableDefinition');
+        const plain = !n.getChild('async') && !n.getChild('Star');
+        if (id) declare(s, id, s.fn ? 'fn' : 'blockFn', plain);
+        return func(n, s);
+      }
+      case 'FunctionExpression': case 'ArrowFunction': case 'MethodDeclaration': return func(n, s);
+      case 'Property': return n.getChild('ParamList') ? func(n, s) : children(n, s);
+      case 'ClassDeclaration': case 'ClassExpression': {
+        const id = n.getChild('VariableDefinition');
+        if (id && n.name === 'ClassDeclaration') declare(s, id, 'lex');
+        return children(n, scope(s, false, true));
+      }
+      case 'StaticBlock': return children(n.getChild('Block') ?? n, scope(s, true, s.strict));
+      case 'Block': return children(n, scope(s, false, s.strict));
+      case 'ForStatement': case 'SwitchBody': return children(n, scope(s, false, s.strict));
+      case 'CatchClause': {
+        const c = scope(s, false, s.strict);
+        for (let k = n.firstChild; k; k = k.nextSibling) {
+          if (k.name === 'VariableDefinition') declare(c, k, 'catch');
+          else if (BINDING.has(k.name)) declareAll(c, k, 'catchPattern');
+          else if (k.name === 'Block') children(k, c);
+        }
+        return;
+      }
+      default: return children(n, s);
+    }
+  }
+
+  const top = tree.topNode;
+  children(top, scope(null, true, treeUseStrict(top.firstChild, src)));
+  return found;
+}
+
 /** 文字列・テンプレートのエスケープを解く */
 function cook(s) {
   let out = '';
@@ -1025,7 +1162,9 @@ function parseSource(source) {
     const conv = new Converter(source, tree, covers, targets);
     // 誤りより前の、値のない const（本物は、そこで止める）
     const noInit = constWithoutInit(tree, source, err.from);
-    const stop = noInit ?? err.from;
+    // 誤りより前の、同じ名前の宣言（for の「;」を「,」と書き間違えた `for (let i = 0, i < 3, i++)` は、本物がここで止める）
+    const redecl = redeclared(tree, source, noInit ?? err.from);
+    const stop = redecl?.at ?? noInit ?? err.from;
     for (const [from] of [...targets].sort((a, b) => a[0] - b[0])) {
       if (from >= stop) break;
       const op = ASSIGN_OP.exec(source.slice(nextToken(source, targets.get(from))))[0];
@@ -1036,12 +1175,26 @@ function parseSource(source) {
     tree.iterate({ to: stop, enter(n) { if (open !== null) return false; if (n.name === 'String') { const t = source.slice(n.from, n.to); if (t.length < 2 || t.at(-1) !== t[0]) open = n.from; } } });
     const pm = positions(source);
     if (open !== null) throw Object.assign(new JSSyntaxError('文字列が閉じていません（同じ行のうちに、引用符で閉じます）', pm.loc(open), 'Invalid or unexpected token'), { openString: open });
+    if (redecl !== null) throw new JSSyntaxError(redeclaredJa(redecl.name), pm.loc(redecl.at), redeclaredEn(redecl.name));
     if (noInit !== null) throw new JSSyntaxError(CONST_INIT_JA, pm.loc(noInit), CONST_INIT_EN);
     const argEnd = unclosedArgumentEnd(source, err);
     if (argEnd !== null) throw new JSSyntaxError('関数を呼ぶときの引数の並びが閉じていません（「)」の閉じ忘れか、引数の間の「,」の書き忘れ）', pm.end(argEnd), 'missing ) after argument list');
     throw errorAt(source, err, pm, openTemplate(tree, source));
   }
-  return new Converter(source, tree, covers, targets).program();
+  // 同じ名前の宣言は、組み直すときに出る構文エラー（値のない const など）のうち、それより前のものの後で出す（本物は前から読んで先に出会う誤りで止まる）
+  const redecl = redeclared(tree, source);
+  const pm = positions(source);
+  const redeclErr = redecl && new JSSyntaxError(redeclaredJa(redecl.name), pm.loc(redecl.at), redeclaredEn(redecl.name));
+  let program;
+  try {
+    program = new Converter(source, tree, covers, targets).program();
+  } catch (e) {
+    const before = (a, b) => a.line < b.line || (a.line === b.line && a.column < b.column);
+    if (redeclErr && e instanceof JSSyntaxError && !before(e.loc, redeclErr.loc)) throw redeclErr;
+    throw e;
+  }
+  if (redeclErr) throw redeclErr;
+  return program;
 }
 
 /** p の行の終わり */
