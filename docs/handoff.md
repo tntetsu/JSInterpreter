@@ -2,7 +2,7 @@
 
 この文書は、今の作業の状態だけを書く（過去の分は `docs/handoff-history.md` に移す。80 行まで）。
 
-## 0. 最新（2026-12-06。ループの 3 回目の起動で P2-005（値のない const）・P2-006（同じ名前の宣言）・P2-007（使えない所の break など）を済ませた）
+## 0. 最新（2026-12-06。ループの 3 回目の起動で P2-005（値のない const）・P2-006（同じ名前の宣言）・P2-007（使えない所の break など）・P2-008（await・yield）を済ませた）
 
 ### 今の状態
 
@@ -44,6 +44,12 @@
   - 範囲外で見つけたもの（直していない）：同じラベルを入れ子に付ける（`a: a: ;`・`a: { a: ; }`）は本物が `Label 'a' has already been declared`。今は通す。
     `continue /*\n*/ a;` は本物が行の変わり目でラベルのない文にするが、Lezer はラベルと読み、AST も label を持つ（誤りの判定だけ直した）。
     `with` の中の誤った `continue` は、本物は構文エラーだが、今は「with 文はまだ対応していません」が先に出る
+- **ループ（3 回目の起動）で P2-008 を済ませた**：async の外の `await x`（`await is only valid in async functions …`）・ジェネレーターの外の `yield x`（名前と読み、次の字で止まる。`yield 1` は `Unexpected number`）・
+  strict のコードの名前の `yield`（`Unexpected strict mode reserved word`）を本物と同じにした（`src/engine/parse.js` の `contextWords`。V8 の癖：async の関数のすぐ中の、中身が式のアロー関数・クラスのフィールドでは await も名前。誤りの前のものも先に出す）。
+  変換器のアロー関数は、ジェネレーターの中でも `yield` を名前にした
+  - 範囲外で見つけたもの（直していない）：名前と読む `await`・`yield` の後に `(`・`[`・`` ` ``・`-` などが続く（`await (1)`・`yield -1`）と、AST が AwaitExpression・YieldExpression のまま（本物は呼び出し・二項演算）。
+    改行の後の名前（`x = await\nf`）も同じ。`f(await\n1)` は本物が missing )。`` `${await f()}` `` は本物が `Missing } in template expression`（今は await の文面）。
+    async・ジェネレーターの中の宣言の名前（`var await`・`var yield`）、static ブロックの `await`（`Unexpected reserved word`）、引数の中の await、`async function g(){ await }` は、本物が誤りにするが今は通す
 - 新しい JS 版の列は、評価器ができたら（Phase 2）`scripts/compare-three.mjs` の `ENGINES` と `tests/compare.test.js` に足す
 
 ### 次にやること

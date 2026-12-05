@@ -435,3 +435,55 @@ test('P2-007：使えない所の break・continue・return、ないラベルは
   assert.deepEqual(ja('while (1) { break outer; }'), ['ラベル「outer」が見つかりません（break・continue に書けるのは、その文を囲む文に付けたラベルだけです）', 1, 13]);
   assert.deepEqual(ja('a: { continue a; }'), ['ラベル「a」はループに付いていません（continue に書けるのは、for・while・do に付けたラベルだけです）', 1, 6]);
 });
+
+test('P2-008：async の外の await・ジェネレーターの外の yield・strict の yield は、本物と同じ文面（行）。async・ジェネレーターの中と、名前の await・yield は通す', () => {
+  const sameAsNode = (src) => {
+    const real = nodeCheck(src);
+    let mine = null;
+    try { parse(src); } catch (e) { mine = { line: e.loc.line, message: e.messageEn }; assert.ok(e instanceof JSSyntaxError); }
+    assert.deepEqual(mine, real, JSON.stringify(src));
+  };
+  for (const src of [
+    // async の外の await（await の行）
+    'await f();', 'await 1;', 'await x', 'x = await f();', 'function g() { await f(); }', 'await !x', 'await new A', 'await typeof x', 'await async',
+    'x = 1 +\n  await f()', '"use strict"; await 1', 'async function g() { function h() { await 1; } }', 'async function g() { () => { await 1; } }',
+    'async () => { function h() { await 1 } }', 'async () => () => () => await 1', 'async function f() { class A { m() { await 1 } } }',
+    'async function f() { ({ m() { await 1 } }) }', 'function* g() { await 1 }',
+    // 本物が await を名前と読み、次の字で止まる（++ の次・async の関数のすぐ中の、中身が式のアロー関数・クラスのフィールド）
+    'await ++x', 'await --x', 'async function g() { () => await 1 }', 'async () => { () => await 1 }', 'async function f() { class A { x = await 1 } }',
+    // ジェネレーターの外の yield（strict でなければ名前。次の字で止まる）
+    'yield 1;', 'x = yield 1', 'function g() { yield 1; }', 'yield f', 'yield "s"', 'yield !x', 'yield true', 'yield null', 'yield this', 'yield {}',
+    'yield function(){}', 'yield class {}', 'yield 1n', 'yield ++x', 'yield /**/ 1', 'function* g() { function h() { yield 1; } }', 'function* g() { () => yield 1 }',
+    'function f() { "use strict"; } yield 1', 'x = 1;\nyield  2',
+    // strict のコードの yield
+    '"use strict"; yield;', '"use strict"; yield 1;', '"use strict"; let yield = 1;', 'function f() { "use strict"; yield; }', '"use strict";\nx = 1;\nyield;',
+    'class A { m() { yield; } }', 'class A { m() { yield 1; } }', '"use strict"; x = {yield}', '"use strict"; yield.x', '"use strict"; function yield() {}',
+    'function yield() { "use strict"; }', '(function yield() { "use strict"; })', '(function() { "use strict"; return yield; })', 'class A { static { yield } }',
+    'function* g() { "use strict"; var yield }', 'function* g() { class A { x = yield 1 } }', '"use strict"; yield: ;', '"use strict"; var yield',
+    '"use strict"; let {yield} = o', '"use strict"; ({yield} = o)', '"use strict"; f(...yield)',
+    // 先に出会う誤り
+    'await f();\n)', 'yield 1;\n)', 'let x = ;\nawait f();', 'await f();\nlet x; let x;', 'let x; let x;\nawait f();', 'await f();\nbreak;', 'break;\nawait f();',
+    'await f();\n1 = 2;', '1 = 2;\nawait f();', 'await f();\nconst x;',
+  ]) {
+    assert.ok(nodeCheck(src), `本物は誤りにする：${src}`);
+    sameAsNode(src);
+  }
+  for (const src of [
+    'let await = 1; await;', 'async function g() { await f(); }', 'async () => await 1', 'async () => async () => await 1', 'x = { async m() { await 1 } }',
+    'class A { async m() { await 1 } }', 'await (1)', 'await[1]', 'await `x`', 'await -1', 'x = await\nf', 'await /* \n */ f', 'await ++\nx', '"use strict"; var await',
+    'yield;', 'let yield = 1; yield;', 'yield\n1', 'yield * 2', 'var yield = 2; yield * 2', 'yield (1)', 'yield `a`', 'yield -1', 'yield.x', 'yield\n++x',
+    'x = yield /*\n*/ 1', 'x = {yield}', 'function yield() {}', 'function f(yield) {}', 'let {yield} = o',
+    'function* g() { yield 1; }', 'function* g() { yield\n1 }', 'function* g() { () => { yield; } }', 'function* g() { function* h() { } yield 1 }',
+    'x = { *g() { yield 1 } }', 'class A { *g() { yield 1 } }', '"use strict";\nfunction* g() { yield; }', '"use strict"; ({ yield: 1, m() {} })', '"use strict"; o.yield',
+  ]) {
+    assert.equal(nodeCheck(src), null, `本物は通す：${src}`);
+    assert.doesNotThrow(() => parse(src), src);
+  }
+  // 名前の yield・await は、acorn と同じ形（アロー関数の中の yield は、ジェネレーターの中でも名前）
+  for (const src of ['yield;', 'let yield = 1; yield;', 'let await = 1; await;', 'function* g() { () => { yield; } }', 'function* g() { yield; () => yield; }']) same(src);
+  // 日本語の説明と位置
+  const ja = (src) => { try { parse(src); } catch (e) { return [e.message, e.loc.line, e.loc.column]; } return null; };
+  assert.deepEqual(ja('x = 1;\n  await f();'), ['await は、async の付いた関数の中でだけ使えます（関数に async を付けます）', 2, 3]);
+  assert.deepEqual(ja('"use strict";\nyield;'), ['strict モードでは、yield を名前に使えません', 2, 1]);
+  assert.deepEqual(ja('yield 1;'), ['ここで「1」は書けません', 1, 7]);
+});

@@ -9,7 +9,7 @@
  *   1. 分割代入の左辺の配列・オブジェクトの中に、名前しか書けない（`[a[i], a[j]] = …`・`({x: this.x} = o)`）。
  *      → 左辺の中身を空白にして読み（`[      ] = …` は読める）、左辺は式として別に読んでパターンに直す（cover grammar）
  *   2. 前置の演算子を後置の ++／-- より強く結ぶ（`-x++` を `(-x)++` と読む）。→ 木を組み替える
- *   3. 本物が構文エラーにする所を誤りにしない（`-x ** 2`・`a ?? b || c`・閉じていない文字列）。→ ここで見つける
+ *   3. 本物が構文エラーにする所を誤りにしない（`-x ** 2`・`a ?? b || c`・閉じていない文字列・async の外の `await x`・ジェネレーターの外の `yield x`）。→ ここで見つける
  *   4. `yield` を前置の演算子と同じ強さで結ぶ（`yield a + b` を `(yield a) + b` と読む）。→ 木を組み替える
  *   5. 引数のかっこのない `new` を弱く結ぶ（`new A + 1` を `new (A + 1)` と読む）。→ 木を組み替える
  *   6. 演算子の被演算子に、かっこのない代入・アロー関数を認める（`a + b = 1` を `a + (b = 1)` と読む）。→ 構文エラーにする
@@ -409,6 +409,100 @@ function illegalJump(tree, src, upTo = Infinity) {
   return found;
 }
 
+const AWAIT_EN = 'await is only valid in async functions and the top level bodies of modules';
+const AWAIT_JA = 'await は、async の付いた関数の中でだけ使えます（関数に async を付けます）';
+const STRICT_WORD_EN = 'Unexpected strict mode reserved word';
+const YIELD_STRICT_JA = 'strict モードでは、yield を名前に使えません';
+const NEWLINE = /[\n\r\u2028\u2029]/;
+
+/**
+ * 名前と読んだ await・yield の次の字の位置 at（そこが本物の誤りの位置）。誤りにならないなら null。
+ * 行が変わると、名前で文が終わる（`x = await\nf` は通す）。呼び出し・メンバー・テンプレート・二項演算子（+・-・*・/）が続くなら名前の式
+ * （`await (1)`・`yield -1`。`/` は、本物（V8）が正規表現と読む癖があるが、ここでは扱わない）。
+ * `++`・`--` は、本物が名前の後置の ++ と読み、その次の字で止まる（incr。`await ++x` も `Unexpected identifier 'x'`）
+ */
+function wordAfter(src, kwEnd) {
+  const p = nextToken(src, kwEnd);
+  if (NEWLINE.test(src.slice(kwEnd, p))) return null;
+  if (src.startsWith('++', p) || src.startsWith('--', p)) {
+    const q = nextToken(src, p + 2);
+    return NEWLINE.test(src.slice(p + 2, q)) ? null : { at: q, incr: true };
+  }
+  return '([`+-*/'.includes(src[p]) ? null : { at: p, incr: false };
+}
+
+/**
+ * async の外の await・ジェネレーターの外の yield・strict のコードの名前の yield を見つける（本物（V8）の文面・位置。最初の 1 つ）。
+ * Lezer は await・yield をどこでも演算子と読むので、ここで本物の規則に直す（回避 3）。
+ *   - async の外の `await x` は `await is only valid in async functions …`（await の位置）。
+ *     ただし、async の関数のすぐ中の、中身が式のアロー関数（`async () => { () => await 1 }`）・クラスのフィールドの値では、
+ *     本物は await を名前と読み、次の字で止める（`Unexpected number` など）
+ *   - ジェネレーターの外の `yield x` は、strict でなければ yield を名前と読み、次の字で止める（`yield 1` は `Unexpected number`）。
+ *     strict のコード（"use strict"・クラスの中）では、yield の名前（式・宣言・ラベル・省略したプロパティ）は `Unexpected strict mode reserved word`
+ *   - 関数の名前は、関数の中の strict に従う（`function yield() { "use strict"; }` は誤り）
+ *   - static ブロックの中の await・アロー関数の引数の中の await・yield は、本物が別の文面にするので、ここでは扱わない
+ * 返すのは { at, ja, en }（at は誤りの位置）
+ */
+function contextWords(tree, src, upTo = Infinity) {
+  let found = null;
+  const report = (at, ja, en) => { if (found === null && at < upTo) found = { at, ja, en }; };
+  const asName = at => {
+    const e = errorAt(src, { from: at }, positions(src));
+    report(at, e.message, e.messageEn);
+  };
+  const strictBody = (ctx, body) => ctx.strict || (body?.name === 'Block' && treeUseStrict(body.firstChild, src));
+
+  /** ctx：async・generator（その中か）・strict・awaitName（await を名前と読む所） */
+  function walk(n, ctx) {
+    if (found !== null || n.from >= upTo) return;
+    const children = (c, pick = () => c) => { for (let k = n.firstChild; k; k = k.nextSibling) walk(k, pick(k)); };
+    const fn = body => ({ async: !!n.getChild('async'), generator: !!n.getChild('Star'), strict: strictBody(ctx, body), awaitName: false });
+    switch (n.name) {
+      case 'FunctionDeclaration': case 'FunctionExpression': return children(fn(n.getChild('Block')));
+      case 'MethodDeclaration': case 'Property': {
+        if (!n.getChild('ParamList')) {
+          // 省略したプロパティ（`{yield}`）
+          const k = n.firstChild;
+          if (k?.name === 'PropertyDefinition' && !k.nextSibling && src.slice(k.from, k.to) === 'yield' && ctx.strict && !ctx.generator) report(k.from, YIELD_STRICT_JA, STRICT_WORD_EN);
+          return children(ctx);
+        }
+        const inner = fn(n.getChild('Block'));
+        return children(ctx, k => (k.name === 'ParamList' || k.name === 'Block' ? inner : ctx));
+      }
+      case 'ArrowFunction': {
+        const body = n.lastChild;
+        const async = n.firstChild.name === 'async';
+        const inner = { async, generator: false, strict: strictBody(ctx, body), awaitName: !async && body.name !== 'Block' && ctx.async };
+        return children(ctx, k => (k.name === 'ParamList' ? ctx : inner));
+      }
+      case 'ClassDeclaration': case 'ClassExpression': return children({ ...ctx, strict: true });
+      case 'PropertyDeclaration': return children({ async: false, generator: false, strict: true, awaitName: ctx.async });
+      case 'StaticBlock': return children({ async: true, generator: false, strict: true, awaitName: false });
+      case 'AwaitExpression':
+        if (!ctx.async) {
+          const w = wordAfter(src, n.firstChild.to);
+          if (w !== null) { if (ctx.awaitName || w.incr) asName(w.at); else report(n.from, AWAIT_JA, AWAIT_EN); }
+        }
+        return children(ctx);
+      case 'YieldExpression':
+        if (!ctx.generator) {
+          if (ctx.strict) report(n.from, YIELD_STRICT_JA, STRICT_WORD_EN);
+          else { const w = wordAfter(src, n.firstChild.to); if (w !== null) asName(w.at); }
+        }
+        return children(ctx);
+      case 'VariableName':
+        if (ctx.generator) return;
+      // fall through
+      case 'VariableDefinition': case 'Label':
+        if (ctx.strict && src.slice(n.from, n.to) === 'yield') report(n.from, YIELD_STRICT_JA, STRICT_WORD_EN);
+        return;
+      default: return children(ctx);
+    }
+  }
+  walk(tree.topNode, { async: false, generator: false, strict: treeUseStrict(tree.topNode.firstChild, src), awaitName: false });
+  return found;
+}
+
 /** 文字列・テンプレートのエスケープを解く */
 function cook(s) {
   let out = '';
@@ -430,7 +524,7 @@ function cook(s) {
         else { out += String.fromCharCode(parseInt(s.slice(i + 1, i + 5), 16)); i += 4; }
         break;
       case '\r': if (s[i + 1] === '\n') i++; break;
-      case '\n': case ' ': case ' ': break;
+      case '\n': case '\u2028': case '\u2029': break;
       default: out += d;
     }
   }
@@ -780,9 +874,14 @@ class Converter {
     const isBlock = b.name === 'Block';
     return this.withStrict(isBlock && this.useStrict(this.inner(b)), () => {
       const params = this.params(k.find(c => c.name === 'ParamList'));
-      return this.node('ArrowFunctionExpression', n.from, n.to, {
-        id: null, expression: !isBlock, generator: false, async, params, body: isBlock ? this.funcBody(b) : this.expr(b),
-      });
+      // アロー関数の中身は、ジェネレーターの中ではない（`function* g() { () => { yield; } }` の yield は名前）
+      const outer = this.inGenerator;
+      this.inGenerator = false;
+      try {
+        return this.node('ArrowFunctionExpression', n.from, n.to, {
+          id: null, expression: !isBlock, generator: false, async, params, body: isBlock ? this.funcBody(b) : this.expr(b),
+        });
+      } finally { this.inGenerator = outer; }
     });
   }
 
@@ -1235,7 +1334,9 @@ function parseSource(source) {
     const redecl = redeclared(tree, source, noInit ?? err.from);
     // 誤りより前の、使えない所の break・continue・return（`return\n1 +;` は、本物が return で止める）
     const jump = illegalJump(tree, source, redecl?.at ?? noInit ?? err.from);
-    const stop = jump?.at ?? redecl?.at ?? noInit ?? err.from;
+    // 誤りより前の、async の外の await・ジェネレーターの外の yield（`await f();\n)` は、本物が await で止める）
+    const word = contextWords(tree, source, jump?.at ?? redecl?.at ?? noInit ?? err.from);
+    const stop = word?.at ?? jump?.at ?? redecl?.at ?? noInit ?? err.from;
     for (const [from] of [...targets].sort((a, b) => a[0] - b[0])) {
       if (from >= stop) break;
       const op = ASSIGN_OP.exec(source.slice(nextToken(source, targets.get(from))))[0];
@@ -1246,6 +1347,7 @@ function parseSource(source) {
     tree.iterate({ to: stop, enter(n) { if (open !== null) return false; if (n.name === 'String') { const t = source.slice(n.from, n.to); if (t.length < 2 || t.at(-1) !== t[0]) open = n.from; } } });
     const pm = positions(source);
     if (open !== null) throw Object.assign(new JSSyntaxError('文字列が閉じていません（同じ行のうちに、引用符で閉じます）', pm.loc(open), 'Invalid or unexpected token'), { openString: open });
+    if (word !== null) throw new JSSyntaxError(word.ja, pm.loc(word.at), word.en);
     if (jump !== null) throw new JSSyntaxError(jump.ja, pm.loc(jump.at), jump.en);
     if (redecl !== null) throw new JSSyntaxError(redeclaredJa(redecl.name), pm.loc(redecl.at), redeclaredEn(redecl.name));
     if (noInit !== null) throw new JSSyntaxError(CONST_INIT_JA, pm.loc(noInit), CONST_INIT_EN);
@@ -1253,11 +1355,13 @@ function parseSource(source) {
     if (argEnd !== null) throw new JSSyntaxError('関数を呼ぶときの引数の並びが閉じていません（「)」の閉じ忘れか、引数の間の「,」の書き忘れ）', pm.end(argEnd), 'missing ) after argument list');
     throw errorAt(source, err, pm, openTemplate(tree, source));
   }
-  // 同じ名前の宣言・使えない所の break などは、組み直すときに出る構文エラー（値のない const など）のうち、それより前のものの後で出す（本物は前から読んで先に出会う誤りで止まる）
+  // 同じ名前の宣言・使えない所の break・async の外の await などは、組み直すときに出る構文エラー（値のない const など）のうち、それより前のものの後で出す（本物は前から読んで先に出会う誤りで止まる）
   const redecl = redeclared(tree, source);
   const jump = illegalJump(tree, source, redecl?.at);
+  const word = contextWords(tree, source, jump?.at ?? redecl?.at);
   const pm = positions(source);
-  const earlyErr = jump ? new JSSyntaxError(jump.ja, pm.loc(jump.at), jump.en)
+  const earlyErr = word ? new JSSyntaxError(word.ja, pm.loc(word.at), word.en)
+    : jump ? new JSSyntaxError(jump.ja, pm.loc(jump.at), jump.en)
     : redecl && new JSSyntaxError(redeclaredJa(redecl.name), pm.loc(redecl.at), redeclaredEn(redecl.name));
   let program;
   try {
