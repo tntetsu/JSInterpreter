@@ -14,8 +14,15 @@
  * drive() を回して最後まで動かす（GoVisualizer の ADR-005 の決定 4）。
  */
 
-/** ジェネレーターの物か */
-export const isGenerator = (v) => v !== null && typeof v === 'object' && typeof v.next === 'function' && typeof v.throw === 'function';
+/** 本物のジェネレーター（ジェネレーター関数が作った物）がみな継ぐプロトタイプ（%GeneratorPrototype%） */
+const GENERATOR_PROTOTYPE = Object.getPrototypeOf(function* () {}).prototype;
+
+/**
+ * 評価器のジェネレーター（ジェネレーター関数が作った物）か。
+ * next と throw を持つかで見分けると、評価する言語の値（JS はホストの値そのもの）の { next() {}, throw() {} } や、
+ * 評価器が自前で作ったジェネレーターの物を、評価器の処理と取り違える（JSInterpreter の ADR-104。台帳 XR-033）
+ */
+export const isGenerator = (v) => v !== null && typeof v === 'object' && GENERATOR_PROTOTYPE.isPrototypeOf(v);
 
 /** onSignal の答え：何もせずに続ける */
 export const CONTINUE = 'continue';

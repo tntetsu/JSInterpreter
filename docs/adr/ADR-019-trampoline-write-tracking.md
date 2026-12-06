@@ -48,3 +48,9 @@ Rust 版（RsVisualizer）を始める前に、写しを 5 つ目に増やさな
 - GoVisualizer の `trampoline.js` は合図とスケジューラーだけになり、`write-tracking.js` は消して `flows.js`（`GoRecorder`。流れの記録）にした
 - 移す前と後のトレースが、194 本（サンプル 39・テストの例 155）で同一性の形まで同じ。全テスト 789 件が通る
 - 画面を直して、Go の深さの上限を 1,000 段から 3,000 段に戻した。止まらない再帰が 3,000 段で止まった後も、全タブがエラーなく開く
+
+## 追記（2026-12-06、JSInterpreter の feature/js-lezer。台帳 XR-033）
+
+- 駆動役の `isGenerator` は、`next` と `throw` を持つかでなく、**本物のジェネレーター（%GeneratorPrototype% を継ぐ物）か**で見分ける。
+  値をホストの値そのもので持つ JS のエンジン（ADR-102 は JSInterpreter の `feature/js-lezer` のもの）で、利用者の `{ next() {}, throw() {} }` や自前のジェネレーターの物（同じブランチの ADR-104）を値として返すと、子の処理と取り違えて止まったため。
+  評価器の処理はどの言語もジェネレーター関数で作るので、ほかの言語の振る舞いは変わらない。タグ `multilang-core-2026.12.06`
