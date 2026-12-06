@@ -117,3 +117,78 @@ test('toStringTag・ジェネレーター・showHidden のプロトタイプの�
   sameAsUtil(tagged(), { showHidden: true, depth: 0 });
   sameAsUtil(tagged(), { depth: 0 });
 });
+
+test('Promise（ADR-105 の決定 8。P4-003）：promiseInfo の答える状態と値で、本物の Promise の util.inspect と同じ', async () => {
+  // 評価器の Promise の代わりに、%Promise.prototype% を継ぐ物と、状態の表（promiseInfo）を使う
+  const states = new WeakMap();
+  const promiseInfo = (v) => states.get(v) ?? null;
+  const fake = (state, value, proto = Promise.prototype) => {
+    const p = Object.create(proto);
+    states.set(p, { state, value });
+    return p;
+  };
+  class P extends Promise {}
+  const rejected = (v) => { const p = Promise.reject(v); p.catch(() => {}); return p; };
+  const pairs = () => {
+    const circFake = fake('fulfilled', undefined);
+    states.set(circFake, { state: 'fulfilled', value: { c: circFake } });
+    const withPropReal = Object.assign(Promise.resolve(1), { x: 2 });
+    const withPropFake = Object.assign(fake('fulfilled', 1), { x: 2 });
+    return [
+      [Promise.resolve(1), fake('fulfilled', 1)], [new Promise(() => {}), fake('pending', undefined)], [rejected(2), fake('rejected', 2)],
+      [Promise.resolve(), fake('fulfilled', undefined)], [Promise.resolve({ a: 1, b: [1, 2] }), fake('fulfilled', { a: 1, b: [1, 2] })],
+      [{ p: Promise.resolve('s') }, { p: fake('fulfilled', 's') }], [[Promise.resolve(1), rejected('r')], [fake('fulfilled', 1), fake('rejected', 'r')]],
+      [P.resolve(1), fake('fulfilled', 1, P.prototype)], [new P(() => {}), fake('pending', undefined, P.prototype)],
+      [withPropReal, withPropFake], [Promise.resolve('x'.repeat(90)), fake('fulfilled', 'x'.repeat(90))],
+      [Promise.resolve({ a: { b: { c: { d: 1 } } } }), fake('fulfilled', { a: { b: { c: { d: 1 } } } })],
+      [null, circFake],
+    ].map(([real, mine]) => ({ real, mine }));
+  };
+  const list = pairs();
+  await new Promise(r => setTimeout(r, 0));   // 本物の Promise が決まるのを待つ
+  // 循環：本物は「自分を値に持つ Promise」を作れないので、値の中から自分を指す物で比べる
+  const circ = list.at(-1);
+  const box = { c: null };
+  const circReal = Promise.resolve(box);
+  box.c = circReal;
+  await null;
+  circ.real = circReal;
+  // テストの走らせ役（node:test）は async_hooks を使うので、本物の Promise に印（Symbol(async_id_symbol) など）が付く。外して比べる
+  const strip = (v) => {
+    if (v instanceof Promise) for (const k of Object.getOwnPropertySymbols(v)) delete v[k];
+    else if (v !== null && typeof v === 'object') Object.values(v).forEach(strip);
+  };
+  list.forEach(({ real }) => strip(real));
+  strip(box);
+  const diffs = [];
+  for (const opts of [{}, { depth: 0 }, { showHidden: true }, { showHidden: true, depth: 4 }, { breakLength: 40 }]) {
+    for (const { real, mine } of list) {
+      const r = util.inspect(real, opts);
+      const m = inspect(mine, { ...opts, promiseInfo });
+      if (r !== m) diffs.push(`${JSON.stringify(opts)}\n${r}\n≠\n${m}`);
+    }
+  }
+  assert.deepEqual(diffs, [], diffs.join('\n\n'));
+  // promiseInfo を渡さなければ、ふつうの物と同じ（Promise とは分からない）
+  assert.equal(inspect(fake('fulfilled', 1)), 'Promise {}');
+  const pending = new Promise(() => {});
+  strip(pending);
+  assert.equal(format(['%o', fake('pending')], { promiseInfo }), util.format('%o', pending));
+});
+
+test('async 関数（ADR-105 の決定 8。P4-003）：fnInfo の async で [AsyncFunction: f]、ホストの async 関数と同じ', () => {
+  const info = new Map();
+  const mineOf = (name, async = true) => {
+    const f = { [name]() {} }[name];   // prototype を持たない（本物の async 関数と同じ）
+    Object.setPrototypeOf(f, Object.getPrototypeOf(async function () {}));
+    info.set(f, { kind: 'function', name, generator: false, async });
+    return f;
+  };
+  const fnInfo = (f) => info.get(f) ?? null;
+  for (const opts of [{}, { showHidden: true }, { depth: 0 }]) {
+    assert.equal(inspect(mineOf('f'), { ...opts, fnInfo }), util.inspect(async function f() {}, opts));
+    assert.equal(inspect([mineOf('')], { ...opts, fnInfo }), util.inspect([async function () {}], opts));
+  }
+  // async でない（fnInfo が async: false と答える）なら、継ぎ先の名前を後ろに書く（ふつうの関数と同じ扱い）
+  assert.equal(inspect(mineOf('g', false), { fnInfo }), '[Function: g] AsyncFunction');
+});

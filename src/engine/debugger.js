@@ -10,6 +10,7 @@
 import { parse } from './parse.js';
 import { Interpreter } from './interpreter.js';
 import { errorInfo } from './errors.js';
+import { promiseInfo } from './async.js';
 import { FlowRecorder, TraceDebugger, ExecutionError, finalizePartialTrace, createCloner } from '../core/index.js';
 
 /** humanStep の停止点の計算に使う、JS のノード型の役割（今の JS 版と同じ） */
@@ -35,6 +36,7 @@ export const JS_NODE_CATEGORIES = Object.freeze({
  *   共通コアの写しの共有（SnapshotSharer。ADR-018）は自分のプロパティしか比べないので、Map などの写しを seen に残すと、
  *   中身が変わっても前のイベントの写しを使い回してしまう。そこで写し終えたら seen から外し（共有の対象にしない）、
  *   同じイベントの中で同じ物が同じ写しを指す約束は、seen ごとの別の表（hostCopies）で守る
+ * - 評価器の Promise は、状態と値を持つ印 { __type__: 'Promise', state, value }（then・ゲッターを呼ばない。値も写す。ADR-105 の決定 8）
  * - それ以外（WeakMap・RegExp など、ホストの中身を持つもの）は参照のまま
  */
 export const snapshotClone = createCloner((val, clone, seen) => {
@@ -42,6 +44,13 @@ export const snapshotClone = createCloner((val, clone, seen) => {
     const c = new Array(val.length);
     seen.set(val, c);
     for (let i = 0; i < val.length; i++) if (i in val) c[i] = copyProperty(val, i, clone);
+    return c;
+  }
+  const promise = promiseInfo(val);
+  if (promise !== null) {
+    const c = { __type__: 'Promise', state: promise.state, value: undefined };
+    seen.set(val, c);
+    c.value = clone(promise.value);
     return c;
   }
   const host = cloneHostCollection(val, clone, seen);

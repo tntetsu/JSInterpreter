@@ -28,7 +28,7 @@ import { format, formatTable, inspect } from './inspect.js';
 import { JSUnsupportedError, runtimeError, attachLoc, setThrowLoc } from './errors.js';
 import { binaryOp, unaryOp, toNumeric, jsonParse, hostErrorJa, hostApply, setSource, toPrimitive, noSideEffectsToString } from './host-errors.js';
 import { makeGeneratorPrototype, createGenerator, YieldSignal } from './generators.js';
-import { makePromise, startAsync, AwaitSignal } from './async.js';
+import { makePromise, startAsync, AwaitSignal, promiseInfo, makeAsyncFunctionPrototype } from './async.js';
 import { makeTimers } from './timers.js';
 
 /** ホストの組み込み・演算が投げた例外に、場所と日本語の説明を付ける（評価器・利用者が作った例外は変えない） */
@@ -62,7 +62,8 @@ export function functionInfo(f) {
   const info = FUNCS.get(f);
   if (!info) return null;
   if (info.kind === 'class') return { kind: 'class', name: f.name, extends: info.derived ? Object.getPrototypeOf(f)?.name || null : null };
-  return { kind: 'function', name: f.name, generator: info.node.generator === true };
+  // async ジェネレーター関数（P4-007 まで）は、async を付けずにジェネレーター関数と同じに書く
+  return { kind: 'function', name: f.name, generator: info.node.generator === true, async: info.node.async === true && !info.node.generator };
 }
 
 const isObject = (v) => v !== null && (typeof v === 'object' || typeof v === 'function');
@@ -337,6 +338,7 @@ export class Interpreter {
     this.templateObjects = new WeakMap();
     /** 自前の %GeneratorPrototype%（ADR-104 の決定 1） */
     this.generatorPrototype = makeGeneratorPrototype(this);
+    this.asyncFunctionPrototype = makeAsyncFunctionPrototype();
     /** マイクロタスクの列（Promise の反応・await の続き・queueMicrotask。ADR-105 の決定 2） */
     this.microtasks = [];
     /** 拒否されて反応のない Promise（マイクロタスクが空になった所で残っていれば、プログラムを止める。ADR-105 の決定 7） */
@@ -439,7 +441,7 @@ export class Interpreter {
    * group の字下げ（2 文字ずつ）は、console のすべての出力の各行に付く（process.stdout.write には付かない）
    */
   makeConsole() {
-    const opts = { fnInfo: functionInfo };
+    const opts = { fnInfo: functionInfo, promiseInfo };
     const out = (level) => (...args) => { this.emit(level, format(args, opts)); };
     const log = out('log');
     const counts = new Map();
@@ -732,7 +734,7 @@ export class Interpreter {
     if (node.generator) {
       Object.defineProperty(f, 'prototype', { value: Object.create(this.generatorPrototype), writable: true, enumerable: false, configurable: false });
       Object.setPrototypeOf(f, this.generatorPrototype.constructor);   // %GeneratorFunction.prototype%（ADR-104 の決定 7）
-    }
+    } else if (node.async) Object.setPrototypeOf(f, this.asyncFunctionPrototype);   // %AsyncFunction.prototype%（ADR-105 の決定 8）
     // 名前のある関数の式は、自分の名前で自分を指せる
     let scope = closure;
     if (node.type === 'FunctionExpression' && node.id) {

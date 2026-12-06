@@ -5,7 +5,8 @@
  * （depth 2・breakLength 80・compact 3・maxArrayLength 100・色なし）と同じ結果になるように書く。
  * 正解は本物の util.inspect で、tests/engine-inspect.test.js が同じ値を両方で書いて比べる。
  *
- * 利用者の関数（評価器が作るホストの関数）の種類と名前は、fnInfo(f) で評価器に聞く（クラス・ジェネレーターなど）。
+ * 利用者の関数（評価器が作るホストの関数）の種類と名前は、fnInfo(f) で評価器に聞く（クラス・ジェネレーター・async など）。
+ * 評価器の Promise の状態と値は、promiseInfo(v) で評価器に聞く（ADR-105 の決定 8。then は呼ばない）。
  * 設定（depth・showHidden・maxArrayLength・breakLength）は、console.dir・%o・console.table が変える（Node と同じ値）。
  */
 
@@ -118,7 +119,7 @@ function getPrefix(ctor, tag, fallback, size = '') {
 const GAP = String.raw`(?:\s|\/\*[\s\S]*?\*\/|\/\/[^\n]*\n)*`;
 const HOST_GENERATOR_SOURCE = new RegExp(`^(?:function${GAP})?\\*`);
 const isHostGeneratorFunction = (f) => HOST_GENERATOR_SOURCE.test(Function.prototype.toString.call(f));
-/** ホストの async 関数か（Phase 4 まで、評価器の async 関数はふつうの関数と同じに書く） */
+/** ホストの async 関数か（評価器の async 関数は fnInfo が答える） */
 const HOST_ASYNC_PROTOTYPES = [Object.getPrototypeOf(async function () {}), Object.getPrototypeOf(async function* () {})];
 const isHostAsyncFunction = (f) => HOST_ASYNC_PROTOTYPES.some(p => p.isPrototypeOf(f));
 
@@ -135,13 +136,15 @@ const isArguments = (v) => Object.prototype.toString.call(v) === '[object Argume
 /**
  * util.inspect と同じ書き方にする
  * @param {any} value
- * @param {{ fnInfo?: (f: Function) => ({ kind: 'function'|'class', name: string, extends?: string|null })|null,
+ * @param {{ fnInfo?: (f: Function) => ({ kind: 'function'|'class', name: string, extends?: string|null, generator?: boolean, async?: boolean })|null,
+ *   promiseInfo?: (v: object) => ({ state: 'pending'|'fulfilled'|'rejected', value: any })|null,
  *   depth?: number|null, showHidden?: boolean, maxArrayLength?: number, breakLength?: number }} [opts]
  *   depth は null か Infinity で限りなし。showHidden は数え上げない名前も [名前] で書く（%o）
  */
 export function inspect(value, opts = {}) {
   const ctx = {
     seen: [], circular: new Map(), indentationLvl: 0, currentDepth: 0, fnInfo: opts.fnInfo ?? (() => null),
+    promiseInfo: opts.promiseInfo ?? (() => null),
     depth: opts.depth === undefined ? DEPTH : opts.depth === null ? Infinity : opts.depth,
     showHidden: opts.showHidden === true,
     maxArrayLength: opts.maxArrayLength ?? MAX_ARRAY,
@@ -177,7 +180,8 @@ function functionBase(ctx, f, ctor, tag) {
   if (info?.kind === 'class') return `[class ${info.name || '(anonymous)'}${info.extends ? ` extends ${info.extends}` : ''}]`;
   const name = info ? info.name : f.name;
   const generator = info ? info.generator : isHostGeneratorFunction(f) || Object.getPrototypeOf(f) === HOST_ASYNC_PROTOTYPES[1];
-  const type = `${!info && isHostAsyncFunction(f) ? 'Async' : ''}${generator ? 'Generator' : ''}Function`;
+  const async = info ? info.async : isHostAsyncFunction(f);
+  const type = `${async ? 'Async' : ''}${generator ? 'Generator' : ''}Function`;
   let base = `[${type}${ctor === null ? ' (null prototype)' : ''}${name ? `: ${name}` : ' (anonymous)'}]`;
   if (ctor !== type && ctor !== null) base += ` ${ctor}`;
   if (tag !== '' && ctor !== tag) base += ` [${tag}]`;
@@ -234,6 +238,10 @@ function formatRaw(ctx, v, recurseTimes) {
     if (v instanceof String) keys = keys.filter(k => !isIndex(k, v.length));
     if (empty()) return base;
     braces = ['{', '}'];
+  } else if (ctx.promiseInfo(v) !== null) {
+    // Promise は中身がなくても { } の中に状態を書く（Node の formatPromise）
+    braces = [`${getPrefix(ctor, tag, 'Promise')}{`, '}'];
+    formatter = formatPromise;
   } else if (ctor === 'Object' && isArguments(v)) {
     braces = ['[Arguments] {', '}'];
     if (empty()) return `${braces[0]}}`;
@@ -274,6 +282,16 @@ const isIndex = (k, len) => typeof k === 'string' && /^(0|[1-9]\d*)$/.test(k) &&
 function formatError(e) {
   const s = typeof e.stack === 'string' && e.stack !== '' ? e.stack : Error.prototype.toString.call(e);
   return /\n\s+at /.test(s) ? s : `[${s}]`;
+}
+
+/** Promise の中身：<pending>・値・<rejected> 理由（Node の formatPromise） */
+function formatPromise(ctx, v, recurseTimes) {
+  const { state, value } = ctx.promiseInfo(v);
+  if (state === 'pending') return ['<pending>'];
+  ctx.indentationLvl += 2;
+  const str = formatValue(ctx, value, recurseTimes);
+  ctx.indentationLvl -= 2;
+  return [state === 'rejected' ? `<rejected> ${str}` : str];
 }
 
 function formatObjectEntries(ctx, v, recurseTimes, keys) {

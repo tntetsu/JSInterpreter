@@ -10,7 +10,7 @@
  *   v の決まった後のジョブで再開する（決定 4）。記録器が FlowRecorder なら、呼び出し 1 つを流れ「async: f()」にする（決定 5）
  */
 import { Trampoline, PAUSE } from '../core/index.js';
-import { runtimeError, attachLoc } from './errors.js';
+import { runtimeError, attachLoc, JSUnsupportedError } from './errors.js';
 import { setSource, noSideEffectsToString } from './host-errors.js';
 import { addFlow } from './generators.js';
 import { isFatal, defaultSite, jaValue } from './interpreter.js';
@@ -29,6 +29,34 @@ const isObject = (v) => v !== null && (typeof v === 'object' || typeof v === 'fu
 
 /** 自前の Promise か */
 export const isPromise = (v) => PROMISES.has(v);
+
+/**
+ * 自前の Promise の状態と値（Promise でなければ null）。表示（inspect.js）と変数の写し（debugger.js）が使う（ADR-105 の決定 8）。
+ * then・ゲッターを呼ばずに、中の欄を読むだけ（本物の util.inspect の getPromiseDetails と同じ）
+ * @returns {{ state: 'pending'|'fulfilled'|'rejected', value: any }|null}
+ */
+export function promiseInfo(v) {
+  const st = PROMISES.get(v);
+  return st ? { state: st.state, value: st.value } : null;
+}
+
+/**
+ * 自前の %AsyncFunction.prototype%。利用者の async 関数の [[Prototype]]（本物と同じく console.log で [AsyncFunction: f]、
+ * Object.prototype.toString で [object AsyncFunction]）。constructor の %AsyncFunction%（文字列から作る）はまだ対応しない
+ */
+export function makeAsyncFunctionPrototype() {
+  const fnProto = Object.create(Function.prototype);
+  const AsyncFunction = function AsyncFunction() {
+    throw new JSUnsupportedError('AsyncFunction（文字列から async 関数を作る）', null, 'AsyncFunction');
+  };
+  Object.setPrototypeOf(AsyncFunction, Function);
+  Object.defineProperty(AsyncFunction, 'length', { value: 1, configurable: true });
+  Object.defineProperty(AsyncFunction, 'prototype', { value: fnProto, writable: false, enumerable: false, configurable: false });
+  setSource(AsyncFunction, 'function AsyncFunction() { [native code] }');
+  Object.defineProperty(fnProto, 'constructor', { value: AsyncFunction, writable: false, enumerable: false, configurable: true });
+  Object.defineProperty(fnProto, Symbol.toStringTag, { value: 'AsyncFunction', writable: false, enumerable: false, configurable: true });
+  return fnProto;
+}
 
 /**
  * 自前の Promise（コンストラクターと %Promise.prototype%）と、評価器が使う手順を作る

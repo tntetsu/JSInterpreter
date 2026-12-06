@@ -1342,3 +1342,56 @@ test('async 関数：記録しないで動かす・記録器が FlowRecorder で
   assert.equal(interp.global.lookup('s').bindings.get('s'), 2);
   assert.throws(() => new Interpreter(parse(src), src, { recorder: new Recorder(0) }).run(), /評価器の誤り：async 関数を記録するには FlowRecorder が要る/);
 });
+
+compareTest('Promise と async 関数の表示（ADR-105 の決定 8。P4-003）：console.log・%o・console.dir・%AsyncFunction.prototype%', (same) => {
+  same('const r = Promise.reject(2);\nr.catch(() => {});\nconsole.log(Promise.resolve(1), new Promise(() => {}), r, Promise.resolve(), Promise.resolve({ a: 1, b: [1, 2] }));\n'
+    + 'console.log({ p: Promise.resolve("s") }, [Promise.resolve(1), new Promise(() => {})], Promise.resolve(Promise.resolve(3)));\nconsole.log(new Promise(res => res(Promise.resolve(4))));');
+  same('class P extends Promise {}\nconsole.log(P.resolve(1), new P(() => {}), [P.reject(0).catch(() => {})]);\nconst wp = Object.assign(Promise.resolve(1), { x: 2 });\nconsole.log(wp);\n'
+    + 'let res;\nconst c = new Promise(x => { res = x; });\nres({ c });\nconsole.log(c);\nconsole.log(Promise.resolve("x".repeat(90)));\nconsole.log(Promise.resolve({ a: { b: { c: { d: 1 } } } }));');
+  same('console.log("%o", Promise.resolve([1]));\nconsole.log("%O", new Promise(() => {}));\nconsole.dir(Promise.resolve({ a: 1 }), { depth: 0 });\nconsole.dir({ p: Promise.resolve(1) }, { depth: 0 });\n'
+    + 'console.dir(Promise.resolve(1), { showHidden: true });\nconsole.log(String(Promise.resolve(1)), `${Promise.resolve(1)}`);');
+  // 状態は、決まった後に見ると変わっている（then は呼ばない）
+  same('const p = Promise.resolve(5);\nconst q = p.then(v => v * 2);\nconst t = new Promise(r => setTimeout(r, 5, "late"));\nconsole.log(p, q, t);\nsetTimeout(() => console.log(p, q, t), 10);\n'
+    + 'const bad = { then() { console.log("then called"); } };\nconsole.log(Promise.resolve(bad));');
+  same('async function f() { return 1; }\nasync function g() { await null; return 2; }\nasync function h() { throw new RangeError("x"); }\nconst fr = f(), gr = g(), hr = h();\nhr.catch(e => console.log(e.message));\n'
+    + 'console.log(fr, gr, hr === hr);\nsetTimeout(() => console.log(fr, gr), 0);');
+  // async 関数：[AsyncFunction: f]・名前のないもの・メソッド・アロー・%o（toStringTag）・継ぎ先
+  same('async function f() {}\nconst o = { async m() {} };\nclass C { async n() {} static async s() {} }\nconsole.log(f, async () => {}, o.m, [async function () {}][0], new C().n, C.s, { f });\n'
+    + 'const af = async (a, b) => a;\nconsole.log(af, af.name, af.length);\nconsole.log("%o", f);\nconsole.dir(o.m, { showHidden: true });\nf.extra = 1;\nconsole.log(f);');
+  same('async function f() {}\nconst AP = Object.getPrototypeOf(f);\nconst FP = Object.getPrototypeOf(Object);\nconsole.log(AP === Object.getPrototypeOf(async () => {}), AP === FP, Object.getPrototypeOf(AP) === FP);\n'
+    + 'console.log(Object.prototype.toString.call(f), String(AP[Symbol.toStringTag]), AP, Object.getOwnPropertyNames(AP));\nconst AF = AP.constructor;\n'
+    + 'console.log(AF, AF.name, AF.length, String(AF), Object.getPrototypeOf(AF) === Object.getPrototypeOf(Object), AF.prototype === AP, f instanceof AF, f instanceof Object);\n'
+    + 'console.log(Object.getOwnPropertyDescriptor(AF, "prototype"), "prototype" in f, typeof f.call);');
+});
+
+test('AsyncFunction（文字列から async 関数を作る）は、Function と同じく、まだ対応しない（呼んだ行）', () => {
+  for (const src of ['async function f() {}\nconst AF = Object.getPrototypeOf(f).constructor;\ntry { AF("return 1"); } catch (e) { console.log("caught"); }',
+    'new (Object.getPrototypeOf(async () => {}).constructor)("return 1");']) {
+    const r = runNext(src);
+    assert.deepEqual(r.logs, []);
+    assert.deepEqual(r.error, { name: 'UnsupportedError', message: 'AsyncFunction is not supported yet', line: src.split('\n').length });
+  }
+});
+
+test('変数の写し（ADR-105 の決定 8。P4-003）：Promise は状態と値の印。then・ゲッターを呼ばず、決まったら後のイベントの印が変わる', () => {
+  const src = 'const box = { n: 1 };\nconst p = new Promise(r => setTimeout(r, 5, box));\nconst q = Promise.reject(new Error("e"));\nq.catch(() => {});\n'
+    + 'const t = Promise.resolve(7);\nt.then = () => { throw new Error("呼ばない"); };\nconst arr = [p, p];\nsetTimeout(() => { box.n = 2; }, 10);\n';
+  const d = new JSDebugger(src);
+  const at = (line) => d.trace.find(e => e.phase === 'enter' && e.callDepth === 0 && /Statement|Declaration/.test(e.nodeType) && e.loc.line === line).env.at(-1);
+  const early = at(8);
+  assert.deepEqual(early.p, { __type__: 'Promise', state: 'pending', value: undefined });
+  assert.equal(early.q.__type__, 'Promise');
+  assert.equal(early.q.state, 'rejected');
+  assert.equal(early.q.value.message, 'e');
+  assert.equal(early.t.state, 'fulfilled');
+  assert.equal(early.t.value, 7);
+  assert.equal(early.arr[0], early.p, '1 つのイベントの中では、同じ物は同じ写し');
+  const last = d.trace.at(-1).env.at(-1);
+  assert.deepEqual(last.p, { __type__: 'Promise', state: 'fulfilled', value: { n: 2 } });
+  assert.equal(last.p.value, last.box, '値も写す（同じイベントの box と同じ写し）');
+  assert.equal(at(8).p.state, 'pending', '前のイベントの印は変わらない');
+  // 自分を値に持つ Promise（循環）
+  const c = new JSDebugger('let res;\nconst c = new Promise(x => { res = x; });\nres([c]);\nres = 0;\n');
+  const lc = c.trace.at(-1).env.at(-1).c;
+  assert.equal(lc.value[0], lc);
+});

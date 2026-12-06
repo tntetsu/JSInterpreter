@@ -2,7 +2,7 @@
 
 この文書は、今の作業の状態だけを書く（過去の分は `docs/handoff-history.md` に移す。80 行まで）。
 
-## 0. 最新（2026-12-06。ループの 11 回目：P4-001（タイマーと仮の時計）・P4-002（Promise の残り）が済んだ。残りは P4-003〜007）
+## 0. 最新（2026-12-06。ループの 11 回目：P4-001（タイマーと仮の時計）・P4-002（Promise の残り）・P4-003（表示）が済んだ。残りは P4-004〜007）
 
 ### 今の状態
 
@@ -32,6 +32,11 @@
   組み込みの中で作って拒否に使う例外の行は、組み込みを呼んだ行（`interpreter.js` の `hostCallLoc`）。本物と同じ例 25 本（`tests/engine-eval.test.js` の「Promise の残り」）。
   `tests/cases/` には足していない（async の例を `npm run compare` で比べるのは P4-005）。確認：`npm test`（node:test 209 本・jest 317 本）・`npm run compare`（まだ一覧にない違い 0）・`coverage:check`（行 99.9%）は通った。
   わざと壊す確認（mutation。91 通りすべて。`JSL_MUTATION_JOBS=12` でも 600 秒を超えて裏に回った）も通り、コミットした。push はしていない
+- **P4-003（ループ）**：`inspect.js` に Promise の書き方（`Promise { 1 }`・`<pending>`・`<rejected> 2`・`P [Promise] { 1 }`・深さを超えると `[Promise]`。状態は評価器が `promiseInfo` で答える。then は呼ばない）、
+  async 関数は `fnInfo` の `async` で `[AsyncFunction: f]`。`async.js` に自前の %AsyncFunction.prototype%（toStringTag・constructor の AsyncFunction はまだ対応しない）を作り、利用者の async 関数の継ぎ先にした。
+  変数の写し（`snapshotClone`）は Promise を印 `{ __type__: 'Promise', state, value }`（値も写す）にした。async ジェネレーター関数の表示は P4-007 で（今は `[GeneratorFunction: g]`）。
+  本物と同じ例（`tests/engine-eval.test.js` の「P4-003」）と `tests/engine-inspect.test.js` の 2 本。D-010 の欄を直した。
+  確認：`npm test`（node:test 214 本・jest 317 本）・`npm run compare`（まだ一覧にない違い 0）・`coverage:check`（行 99.9%）・わざと壊す確認（mutation。91 通りすべて。600 秒を超えて裏に回った）が通り、コミットした。push はしていない
 
 ### 次にやること
 
