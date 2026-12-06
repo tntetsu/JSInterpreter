@@ -477,11 +477,11 @@ test('まだ扱わない構文・組み込みは JSUnsupportedError（違いの�
     assert.deepEqual(r.error?.name, 'UnsupportedError', src);
     assert.equal(r.error.message, `${what} is not supported yet`, src);
   };
-  unsupported('try { setTimeout(() => {}, 0); } catch (e) { console.log("caught"); }', 'setTimeout');
+  unsupported('try { fetch("a"); } catch (e) { console.log("caught"); }', 'fetch');
   unsupported('async function* f() {}\nf();', 'async generator');
   unsupported('const o = { a: 1 };\nfor await (const x of o) {}', 'for await');
-  unsupported('const a = [1]; [a.x] = [1]; setTimeout;', 'setTimeout');
-  unsupported('let x; [x = 1] = [];\n({ x } = {});\n({ a: x } = { a: 1 });\nfor ([x] of [[1]]) {}\n[...x] = [1];\n({ ...x } = {});\nlabel: { }\nx = setTimeout;', 'setTimeout');
+  unsupported('const a = [1]; [a.x] = [1]; fetch;', 'fetch');
+  unsupported('let x; [x = 1] = [];\n({ x } = {});\n({ a: x } = { a: 1 });\nfor ([x] of [[1]]) {}\n[...x] = [1];\n({ ...x } = {});\nlabel: { }\nx = fetch;', 'fetch');
   assert.equal(isFatal(new JSUnsupportedError('x', null)), true);
   assert.equal(isFatal(new RangeError('[MaxSteps] x')), true);
   assert.equal(isFatal(new Error('評価器の誤り：x')), true);
@@ -1194,6 +1194,66 @@ compareTest('async／await と Promise の骨組み（ADR-105 の決定 1・2・
     'Promise.reject(1);',
     'queueMicrotask(() => { throw new Error("in micro"); });\nconsole.log("end");',
   ]) same(t);
+});
+
+compareTest('タイマーと仮の時計（ADR-105 の決定 2・3。P4-001）：起きる時刻・作った順・タイマーごとのマイクロタスク・Node の文面', (same) => {
+  for (const t of [
+    "setTimeout(() => console.log(\"b0\"), 0);\nsetTimeout(() => console.log(\"a1\"), 1);\nsetTimeout(() => console.log(\"c2\"), 2);\nsetTimeout(() => console.log(\"b0b\"), 0);",
+    "setTimeout(() => { console.log(\"t1\"); Promise.resolve().then(() => console.log(\"m1\")); }, 0);\nsetTimeout(() => console.log(\"t2\"), 0);",
+    "setTimeout((a, b) => console.log(a, b), 5, \"x\", 2);",
+    "const t = setTimeout(() => console.log(\"no\"), 1);\nclearTimeout(t);\nconsole.log(typeof t);",
+    "let n = 0;\nconst i = setInterval(() => { n++; console.log(\"tick\", n); if (n === 3) clearInterval(i); }, 10);\nsetTimeout(() => console.log(\"t25\"), 25);",
+    "setTimeout(1);",
+    "setTimeout(\"x\");",
+    "setInterval(null);",
+    "setTimeout(() => console.log(\"later\"), 0);\nPromise.reject(new Error(\"boom\"));",
+    "setTimeout(() => { Promise.reject(new Error(\"in timer\")); }, 1);\nsetTimeout(() => console.log(\"not run\"), 2);",
+    "setTimeout(() => { throw new Error(\"thrown\"); }, 1);\nsetTimeout(() => console.log(\"not run\"), 2);",
+    "clearTimeout(undefined); clearTimeout(123); clearInterval({}); clearTimeout(null); console.log(\"ok\");",
+    "const t = setTimeout(() => console.log(\"no\"), 1);\nclearInterval(t);\nconst u = setInterval(() => console.log(\"no2\"), 1);\nclearTimeout(u);",
+    "const t = setTimeout(() => console.log(\"no\"), 1);\nclearTimeout(+t);\nconsole.log(typeof +t);",
+    "setTimeout(() => console.log(\"a\"), \"10\");\nsetTimeout(() => console.log(\"b\"), -5);\nsetTimeout(() => console.log(\"c\"), NaN);\nsetTimeout(() => console.log(\"d\"), 5);",
+    "console.log(typeof setTimeout(() => {}, 0), setTimeout.name, setTimeout.length, clearTimeout.length, setInterval.length);",
+    "const t = setTimeout(() => {}, 1); console.log(t.hasRef(), t.ref() === t, t.unref() === t, typeof t[Symbol.toPrimitive]);",
+    "setTimeout(() => { console.log(\"outer\"); setTimeout(() => console.log(\"inner0\"), 0); }, 1);\nsetTimeout(() => console.log(\"two\"), 2);",
+    "setTimeout(function () { console.log(this === globalThis, typeof this); }, 0);",
+    "setTimeout(function () { \"use strict\"; console.log(this === undefined, Object.prototype.toString.call(this)); }, 0);",
+    "queueMicrotask(() => setTimeout(() => console.log(\"from micro\"), 0));\nsetTimeout(() => console.log(\"first\"), 0);",
+    "setTimeout(() => console.log(\"x\"), 1, );const s = setTimeout(()=>{},1); s.refresh(); clearTimeout(s); console.log(s === s.close());",
+    "setTimeout(() => console.log(\"u\"), 1).unref();\nsetTimeout(() => console.log(\"r\"), 5);",
+    "setTimeout(() => console.log(\"u\"), 1).unref();\nconsole.log(\"end\");",
+    "const t = setTimeout(() => console.log(\"u\"), 1).unref();\nt.ref();\nconsole.log(t.hasRef());",
+    "let k = 0; const t = setTimeout(() => { console.log(\"fired\", ++k); if (k < 3) t.refresh(); }, 2);",
+    "setTimeout(() => {}, Symbol());",
+    "setTimeout(() => console.log(\"v\"), { valueOf() { console.log(\"valueOf\"); return 3; } });\nsetTimeout(() => console.log(\"w\"), 2);",
+    "const t = setTimeout(() => console.log(\"x\"), 1);\nclearTimeout(String(+t));",
+    "console.log(Date);",
+    "console.log(typeof Date.now(), new Date(0).toISOString(), Date.UTC(2020, 0), typeof Date(), new Date() instanceof Date);",
+    "const i = setInterval(() => { console.log(\"i\"); }, 0);\nsetTimeout(() => clearInterval(i), 3);",
+    "async function wait(ms) { await new Promise(r => setTimeout(r, ms)); }\n(async () => { console.log(\"a\"); await wait(10); console.log(\"b\"); })();\nsetTimeout(() => console.log(\"t5\"), 5);\nsetTimeout(() => console.log(\"t15\"), 15);",
+    "setTimeout(console.log, 1, \"host fn\", 1);",
+  ]) same(t);
+});
+
+test('タイマー：Date.now() は始めの時刻＋仮の時計・止めない setInterval はステップ数の上限で止める・日本語の説明（ADR-105 の決定 3。D-006）', () => {
+  // 本当には待たないので、時刻の差はちょうど待つ時間になる（本物は計算の速さで変わるので、本物とは比べない）
+  const d = new JSDebugger('const t0 = Date.now();\nsetTimeout(() => console.log(Date.now() - t0, new Date().getTime() - t0 <= 30, typeof Date()), 30);\nconsole.log(Date.now() - t0);\n');
+  assert.deepEqual(d.output.map(o => o.text), ['0', '30 true string']);
+  // 止めない setInterval（評価器の上限・記録器の上限。関数をほとんど評価しないホストの関数も）
+  for (const src of ['setInterval(() => {}, 10);', 'setInterval(Math.max, 10);']) {
+    assert.throws(() => new Interpreter(parse(src), src, { maxSteps: 50 }).run(), /\[MaxSteps\] 実行が最大ステップ数 50 を超えた/);
+    assert.match(runNext(src, { maxSteps: 200 }).error.message, /^実行が最大ステップ数 200 を超えた/);
+  }
+  // 日本語の説明
+  try {
+    new JSDebugger('setInterval(5);');
+    assert.fail('投げない');
+  } catch (e) {
+    assert.ok(e instanceof ExecutionError);
+    assert.equal(e.cause.message, 'The "callback" argument must be of type function. Received type number (5)');
+    assert.match(e.messageJa, /setInterval の最初の引数には、あとで呼ぶ関数を渡します/);
+    assert.equal(errorInfo(e.cause).loc.line, 1);
+  }
 });
 
 test('async 関数を実行の流れとして記録する（ADR-105 の決定 5・6）', () => {

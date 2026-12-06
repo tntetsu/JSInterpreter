@@ -2,7 +2,7 @@
 
 この文書は、今の作業の状態だけを書く（過去の分は `docs/handoff-history.md` に移す。80 行まで）。
 
-## 0. 最新（2026-12-06。Phase 4 の骨組みを作った（コミット前の確認中）。残りは P4-001〜007）
+## 0. 最新（2026-12-06。ループの 11 回目：P4-001（タイマーと仮の時計）が済んだ。残りは P4-002〜007）
 
 ### 今の状態
 
@@ -19,6 +19,12 @@
   `npm run compare`：217 本中 216 本が本物と同じ（残りは D-006）。async を使わない 217 本のトレースと出力は変える前と同じ（一時的なスクリプトで比べた）。D-010・D-013 の新しい JS 版の欄を直した。
   残りは進捗の **P4-001〜007**（タイマーと仮の時計・Promise の残り・表示・例外の行・本物との比べ方・「人」の単位の停止点・async ジェネレーター）
 - 確認：`npm test`（node:test 205 本・jest 317 本）・`coverage:check`（行 99.9%）・わざと壊す確認（mutation。91 通りすべて）が通り、骨組みをコミットし、**43b1145 まで push した**（田中さんの許可。2026-12-06）。**ループの 11 回目の起動**（`--items 7`。P4-001〜007）を田中さんの依頼で起動した。結果は記録 0040〜と inbox を見る
+- **P4-001（ループ）**：`src/engine/timers.js`（`setTimeout`・`setInterval`・`clearTimeout`・`clearInterval`・Node の Timeout の物（`ref`／`unref`／`hasRef`／`refresh`／`close`・番号）・
+  仮の時計（起きる時刻、同じなら作った順。待つ時間は Node と同じく 1 未満・NaN・2^31-1 超は 1）・`Date.now()`／引数のない `new Date()`／`Date()` は始めの時刻＋仮の時計（ホストの Date の Proxy））。
+  `interpreter.js` の `runJobs` は、マイクロタスクを空に → タイマーを 1 つ → マイクロタスクを空に（捕まえなかった拒否もそこで止める）。止めない `setInterval` は、動かしたタイマーの数でもステップ数の上限で止める（D-006）。
+  本物と同じ例 34 本とテスト（`tests/engine-eval.test.js` の「タイマー」）。D-010・D-013 の欄を直した。大きすぎる待つ時間の TimeoutOverflowWarning（stderr。プロセス番号入り）は出さない
+  確認：`npm test`（node:test 207 本・jest 317 本）・`npm run compare`（まだ一覧にない違い 0）・`coverage:check`（行 99.9%）・わざと壊す確認（mutation。91 通りすべて）が通り、コミットした。push はしていない。
+  わざと壊す確認は 4 つ並べると 20 分を超えて止められた（`JSL_MUTATION_JOBS=12` で流し直すと通った。ループの前景の上限 600 秒を超えて裏に回る。仕組みの見直しは人のセッションで）
 - ループ：仕様 [loops/README.md](loops/README.md)・指示 [loops/prompt.md](loops/prompt.md)・[loops/inbox.md](loops/inbox.md)（「まだ」はない）。起動は田中さんの依頼で、人のセッションが `node scripts/loop.mjs --items N` を裏で流す
 
 ### 次にやること

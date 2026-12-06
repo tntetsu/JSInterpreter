@@ -29,6 +29,7 @@ import { JSUnsupportedError, runtimeError, attachLoc, setThrowLoc } from './erro
 import { binaryOp, unaryOp, toNumeric, jsonParse, hostErrorJa, hostApply, setSource, toPrimitive, noSideEffectsToString } from './host-errors.js';
 import { makeGeneratorPrototype, createGenerator, YieldSignal } from './generators.js';
 import { makePromise, startAsync, AwaitSignal } from './async.js';
+import { makeTimers } from './timers.js';
 
 /** ホストの組み込み・演算が投げた例外に、場所と日本語の説明を付ける（評価器・利用者が作った例外は変えない） */
 const hostFail = (e, loc) => attachLoc(e, loc, e instanceof Error ? hostErrorJa(e) : null);
@@ -81,7 +82,7 @@ export function isFatal(e) {
 const SHORT = Symbol('short-circuit');
 
 /** まだ用意していないグローバルの名前（使うと JSUnsupportedError。ReferenceError にはしない） */
-const UNSUPPORTED_GLOBALS = new Set(['setTimeout', 'setInterval', 'clearTimeout', 'clearInterval',
+const UNSUPPORTED_GLOBALS = new Set([
   'eval', 'Function', 'document', 'window', 'fetch', 'require', 'module', 'exports', 'Intl', 'structuredClone']);
 
 /** ホストからそのまま渡す組み込み */
@@ -342,6 +343,10 @@ export class Interpreter {
     this.pendingRejections = new Set();
     /** 自前の Promise（ADR-105 の決定 1） */
     this.promise = makePromise(this);
+    /** タイマーと仮の時計（ADR-105 の決定 2・3） */
+    this.timers = makeTimers(this, nodeReceived);
+    /** 動かしたタイマーの数（関数がほとんど評価しない setInterval も、ステップ数の上限で止める。D-006） */
+    this.timerRuns = 0;
     this.globalObject = this.makeGlobalObject();
     this.global = new Env(null, 'global', { strict: hasUseStrict(ast.body), thisValue: this.globalObject });
   }
@@ -356,11 +361,24 @@ export class Interpreter {
   }
 
   /**
-   * イベントループ（ADR-105 の決定 2・7）：マイクロタスクを空になるまで動かす。空になった所で、拒否されて反応のない Promise が
-   * 残っていれば、本物の Node と同じくプログラムを止める（その理由を捕まえなかった例外として投げる）。
-   * マイクロタスクの中の例外（queueMicrotask の関数）は、捕まえなかった例外になる
+   * イベントループ（ADR-105 の決定 2・3・7）：マイクロタスクを空になるまで動かし、その後はタイマーを 1 つ動かしてはマイクロタスクを空にする、を繰り返す。
+   * マイクロタスクが空になった所で、拒否されて反応のない Promise が残っていれば、本物の Node と同じくプログラムを止める
+   * （その理由を捕まえなかった例外として投げる。その後のタイマーは動かさない）。
+   * マイクロタスク・タイマーの関数の中の例外は、捕まえなかった例外になる
    */
   runJobs() {
+    this.runMicrotasks();
+    while (this.timers.runOne()) {
+      this.runMicrotasks();
+      const limit = this.maxSteps || this.rec?.maxSteps || 0;
+      if (limit > 0 && ++this.timerRuns >= limit) {
+        throw new RangeError(`[MaxSteps] 実行が最大ステップ数 ${limit.toLocaleString()} を超えたため停止しました`);
+      }
+    }
+  }
+
+  /** マイクロタスクを空になるまで動かし、拒否されて反応のない Promise が残っていれば、プログラムを止める */
+  runMicrotasks() {
     while (this.microtasks.length > 0) this.microtasks.shift()();
     for (const p of this.pendingRejections) throw this.promise.reasonOf(p);
   }
@@ -391,6 +409,7 @@ export class Interpreter {
     for (const k of HOST_GLOBALS) def(k, globalThis[k]);
     def('globalThis', g);
     def('Promise', this.promise.Promise);
+    for (const k of ['setTimeout', 'setInterval', 'clearTimeout', 'clearInterval', 'Date']) def(k, this.timers[k]);
     const queueMicrotask = (callback) => {
       if (typeof callback !== 'function') {
         throw new TypeError(`The "callback" argument must be of type function. Received ${nodeReceived(callback)}`);
