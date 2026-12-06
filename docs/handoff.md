@@ -38,12 +38,12 @@
   **D-017**（`arguments`・`call`／`apply`／`bind`・関数の `prototype`・`globalThis`・`BigInt`・`?.()`）・D-009 にクラスの残り。例は `tests/cases/22〜25`（新しい JS 版は 4 本とも本物と同じ）。
   比べる道具の規則と、例で見つけた道具の誤り 4 つ（Phase 2 から）は [ADR-104](adr/ADR-104-generators-as-flows.md) の「結果（本物との比べ方）」。わざと壊す確認（mutation）に 7 通り足した。
   `npm run compare`：217 本中、新しい JS 版 214 本・今の JS 版 177 本が本物と同じ、まだ一覧にない違い 0
-- 確認：`npm test`（node:test 201 本・jest 317 本）・`coverage:check`（行 99.9%）・わざと壊す確認（mutation。86 通りすべて）が通り、P3-004 の仕上げをコミットした。**push はしていない**（ループの 6 つ・引継ぎ・この仕上げのコミット）
+- 確認：`npm test`（node:test 201 本・jest 317 本）・`coverage:check`（行 99.9%）・わざと壊す確認（mutation。86 通りすべて）が通り、P3-004 の仕上げをコミットした。**2a8911d まで push した**（田中さんの許可。2026-12-06）。**ループの 10 回目の起動**（`--items 1`。P3-005）を田中さんの依頼で起動した。結果は記録 0039 と inbox を見る
 - ループ：仕様 [loops/README.md](loops/README.md)・指示 [loops/prompt.md](loops/prompt.md)・[loops/inbox.md](loops/inbox.md)（「まだ」はない）。起動は田中さんの依頼で、人のセッションが `node scripts/loop.mjs --items N` を裏で流す
 
 ### 次にやること
 
-1. **P3-005（humanStep。決定 6）はまだ**（ループは P3-004 で止まった）。ループで回すか人のセッションで進める。P3-004 の仕上げのコミットはまだ push していない（push は田中さんの許可を取ってから）
+1. ループ（P3-005。humanStep。決定 6）の結果を見る。人に返ったら inbox を片付ける。push は田中さんの許可を取ってから
 2. P3 が済んだら、Phase 3 の終わりの条件（本物との比較が通る）を確かめ、開発計画の表を直す
 3. Phase 2 の「残り（項目にしない）」から項目を作るか、違いの一覧に番号を足すか（今の JS 版の `arguments`・`BigInt`・Map の写し・関数の文字列・`static` の改行）は人のセッションで
 4. Phase 4（async／await）は、別の ADR で（ADR-102 の決定 6。async 関数も流れにするか）
