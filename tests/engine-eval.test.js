@@ -1107,6 +1107,55 @@ test('ジェネレーターを実行の流れとして記録する（ADR-104 の
   assert.equal(after.flows[1].loc.line, 7);
 });
 
+test('「人」の単位の停止点（ADR-104 の決定 6。P3-005）：humanStep がジェネレーターの中の文と yield で止まる', () => {
+  // 止まる所を「行:流れ:phase:ノード型」で並べる（流れのないイベントは 1）
+  const stops = (src) => {
+    const d = new JSDebugger(src);
+    const r = [];
+    while (!d.humanStep().done) {
+      const e = d.getCurrentEvent();
+      r.push(`${e.loc.line}:${e.flow ?? 1}:${e.phase}:${e.nodeType}`);
+    }
+    // 戻るときも同じ所に止まる
+    const back = [];
+    for (;;) {
+      d.humanStepBack();
+      if (!d._getHumanIndices().has(d.cursor)) break;
+      const e = d.getCurrentEvent();
+      back.unshift(`${e.loc.line}:${e.flow ?? 1}:${e.phase}:${e.nodeType}`);
+    }
+    assert.deepEqual(back, r);
+    return r;
+  };
+  const src = 'function* count(n) {\n  let i = 0;\n  while (i < n) {\n    yield i;\n    i++;\n  }\n}\nconst g = count(2);\n'
+    + 'let a = g.next().value;\nlet b = g.next().value;\nfor (const v of count(2)) {\n  console.log(v);\n}\n';
+  assert.deepEqual(stops(src), [
+    '8:1:exit:VariableDeclaration',
+    // 1 回目の next()：呼び出し・本体の最初の文・while の条件（まだ終わらない while でも止まる）・yield で止まる直前・呼び出しの終わり
+    '9:1:enter:CallExpression', '2:2:enter:VariableDeclaration', '2:2:exit:VariableDeclaration', '3:2:exit:BinaryExpression',
+    '4:2:exit:Identifier', '9:1:exit:CallExpression', '9:1:exit:VariableDeclaration',
+    // 2 回目の next()：yield の式文が終わる・続きの文・条件・yield の式文の始め（終わらない式文の enter。同じ行なので直前には足さない）
+    '10:1:enter:CallExpression', '4:2:exit:ExpressionStatement', '5:2:enter:ExpressionStatement', '5:2:exit:UpdateExpression',
+    '3:2:exit:BinaryExpression', '4:2:enter:ExpressionStatement', '10:1:exit:CallExpression', '10:1:exit:VariableDeclaration',
+    // for…of：ジェネレーターの中と、main の本体（console.log(v) の文に 1 回だけ。ほかの流れの while の条件と取り違えない）
+    '2:3:exit:VariableDeclaration', '3:3:exit:BinaryExpression', '4:3:exit:Identifier', '12:1:exit:ExpressionStatement',
+    '4:3:exit:ExpressionStatement', '5:3:exit:UpdateExpression', '3:3:exit:BinaryExpression', '4:3:exit:Identifier', '12:1:exit:ExpressionStatement',
+    '4:3:exit:ExpressionStatement', '5:3:exit:UpdateExpression',
+    // 終わるとき（条件が false）。終わって main に戻る直前（本体のブロックの exit）には足さない
+    '3:3:exit:BinaryExpression',
+  ]);
+  // yield*：内側の yield でも止まる
+  assert.deepEqual(stops('function* inner() {\n  yield 1;\n}\nfunction* outer() {\n  yield* inner();\n  yield 2;\n}\nconst r = [];\nfor (const x of outer()) {\n  r.push(x);\n}\n'), [
+    '8:1:exit:VariableDeclaration', '2:3:exit:Literal', '10:1:exit:ExpressionStatement', '2:3:exit:ExpressionStatement',
+    '5:2:exit:ExpressionStatement', '6:2:exit:Literal', '10:1:exit:ExpressionStatement', '6:2:exit:ExpressionStatement',
+  ]);
+  // 流れのないプログラムは、共通コアの計算のまま
+  const plain = new JSDebugger('let s = 0;\nfor (let i = 0; i < 2; i++) {\n  s += i;\n}\nwhile (s > 0) s--;\n');
+  const core = Object.getPrototypeOf(JSDebugger.prototype)._getHumanIndices.call({ trace: plain.trace, nodeCategories: JSDebugger.nodeCategories, _humanIndices: null });
+  assert.deepEqual([...plain._getHumanIndices()].sort((x, y) => x - y), [...core].sort((x, y) => x - y));
+  assert.equal(plain._getHumanIndices(), plain._getHumanIndices());   // 1 回だけ計算する
+});
+
 test('ジェネレーター：記録しないで動かす・記録器が FlowRecorder でないときは評価器の誤り（ADR-104 の決定 4）', () => {
   const src = 'function* g() { yield 1; yield 2; }\nlet s = 0;\nfor (const x of g()) s += x;\ns;';
   assert.equal(new Interpreter(parse(src), src).run(), 3);

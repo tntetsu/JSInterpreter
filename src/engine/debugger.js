@@ -132,6 +132,58 @@ export class JSDebugger extends TraceDebugger {
     /** 出力（console の呼び出し・process.stdout.write ごと。比べる道具が使う） */
     this.output = interp.output;
   }
+
+  /**
+   * 「人」の単位の停止点（ADR-104 の決定 6。PyVisualizer の ADR-018 の 4 と同じ）。
+   * ジェネレーター（流れ）のあるトレースでは、共通コアの計算に、流れごとに取り出したイベントの列で計算したものと、
+   * ジェネレーターが yield で止まる（ほかの流れに切り替わる）直前を足す。
+   * 共通コアの計算は、enter と対の exit の間のイベントを 1 つの流れのものとして見るので、ほかの流れのイベントがはさまると
+   * 止まる所が抜ける（まだ終わっていないジェネレーターの while の条件、yield の式文）
+   */
+  _getHumanIndices() {
+    if (this._humanIndices) return this._humanIndices;
+    const trace = this.trace;
+    if (!trace.some(ev => ev.flow != null)) return super._getHumanIndices();
+    // 全体の計算は、関数の呼び出し（ジェネレーターを動かす next() など）の停止点のため。ループの条件（④⑤）は、ループの範囲の
+    // 同じ深さの exit を拾うので、ほかの流れのイベントがはさまると、その流れの式（main の console.log(v) など）にも止まる。
+    // そこでループは全体の計算から外し、流れごとの計算に任せる
+    const cat = this.nodeCategories;
+    const set = humanIndicesOf(trace, { ...cat, condLoop: [], forLoop: [] });
+    this._humanIndices = set;
+    const byFlow = new Map();   // 流れ → その流れのイベントのトレースでの位置
+    trace.forEach((ev, i) => {
+      const f = ev.flow ?? 1;
+      if (!byFlow.has(f)) byFlow.set(f, []);
+      byFlow.get(f).push(i);
+    });
+    for (const idx of byFlow.values()) {
+      const local = new Map(idx.map((g, l) => [g, l]));
+      // 対のイベントがこの流れにない（まだ終わっていない）enter は、流れの終わりまで続くとする
+      const sub = idx.map(g => ({ ...trace[g], matchIdx: local.get(trace[g].matchIdx) ?? -1 }));
+      for (const ev of sub) if (ev.matchIdx === -1 && ev.phase === 'enter') ev.matchIdx = sub.length;
+      const part = humanIndicesOf(sub, cat);
+      for (const l of part) if (l < idx.length) set.add(idx[l]);
+    }
+    // ジェネレーターが yield で止まる直前（切り替わった後にその流れが suspended。終わって戻るとき・例外で抜けるときは足さない）。
+    // その前の停止点が同じ流れの同じ行なら（yield の式文の enter など）、足さない
+    let last = -1;
+    for (let i = 0; i + 1 < trace.length; i++) {
+      const ev = trace[i];
+      const next = trace[i + 1];
+      if (ev.flow != null && ev.flow !== 1 && next.flow !== ev.flow
+          && next.flows?.find(f => f.id === ev.flow)?.state === 'suspended') {
+        const p = trace[last];
+        if (!(p && p.flow === ev.flow && p.loc?.line === ev.loc?.line)) set.add(i);
+      }
+      if (set.has(i)) last = i;
+    }
+    return set;
+  }
+}
+
+/** 共通コアの停止点の計算を、与えたトレースと分類で行う */
+function humanIndicesOf(trace, nodeCategories) {
+  return TraceDebugger.prototype._getHumanIndices.call({ trace, nodeCategories, _humanIndices: null });
 }
 
 export { ExecutionError };
