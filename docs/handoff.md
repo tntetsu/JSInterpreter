@@ -61,7 +61,9 @@
   （`class K { static\n m() {} }`）、静的でなくプロトタイプのメソッドになる。変数の写しは getter を呼ばず `{ get: true, set: false }` と書く（本物は呼んだ値）
 - **P2-107（残りの構文）済み**（ループの 7 回目の起動）：`interpreter.js` の `TaggedTemplateExpression`（タグを呼び出しと同じに読み、o.m`…` の this は o。文字列の配列は raw を持ち、どちらも凍らせ、書いた場所ごとに 1 つ（`templateObjects`）。
   誤ったエスケープは undefined）・`DebuggerStatement`（何もしない）。`new.target`・`label: function`・かっこ／カンマの中の名前の推論は、試したら本物と同じだった（テストで固めた）。テストは `tests/engine-eval.test.js` の P2-107 の 2 つ、例は `tests/cases/21_tags_and_names.js`
-  （今の JS 版はタグ付きテンプレートを構文エラーにするが、違いの一覧に番号がなく、分ける道具の D-007・D-012 に入る）。残り（項目にしない）：`with`・`eval`・`Function`・`import()` はまだ JSUnsupportedError。**callPrinter**：本物は `o["k"]` を `o.k` と書く（P2-108 の範囲）
+  （今の JS 版はタグ付きテンプレートを構文エラーにするが、違いの一覧に番号がなく、分ける道具の D-007・D-012 に入る）。残り（項目にしない）：`with`・`eval`・`Function`・`import()` はまだ JSUnsupportedError
+- **P2-108（例外の文面の残り）済み**（ループの 7 回目の起動）：`interpreter.js` の `callPrinter` を V8 の CallPrinter と同じ書き方にした（`o["k"]`→`o.k`・`(a + b)`・`{(intermediate value)}`・数のリテラルの演算は計算した値 `foldLiteral`）。分割代入の例外は `bind` の `src`（`top`・`depth1`）で深さと出どころ（宣言・代入・引数・`.for`・`.catch`）を分け、`patternIterMessage`・`destructureError`・`defaultSite`（「object null」「number 1」）で V8 と同じ文面。
+  テストは `tests/engine-eval.test.js` の P2-108 の 3 つ（約 150 例）。残り（項目にしない）：**パーサーの誤り** `x++()` を構文エラーにしない。引数の既定値の `{ a: [b] } = { a: null }` の文面（本物は `(intermediate value)` が 3 つ）は合わせていない
 
 ### 次にやること
 

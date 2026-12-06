@@ -236,6 +236,63 @@ function lexicalNames(stmts) {
 /** 値の書き方（例外の文面の中で使う。V8 の %ToString に近いもの） */
 const describeValue = (v) => (typeof v === 'string' ? v : typeof v === 'symbol' ? v.toString() : String(v));
 
+/**
+ * 式が見つからないときに V8 が書く値（BuildDefaultCallSite。型の名前と、プリミティブなら値）。P2-108
+ * 例：null →「object null」、1 →「number 1」、{} →「object」、undefined →「undefined」
+ */
+const defaultSite = (v) => {
+  if (v === null) return 'object null';
+  if (typeof v === 'string') return `string "${v}"`;
+  if (typeof v === 'number' || typeof v === 'boolean') return `${typeof v} ${String(v)}`;
+  return typeof v;
+};
+
+/** 日本語の説明に書く値（関数・オブジェクトはソースを出さず、種類だけ） */
+const jaValue = (v) => {
+  if (v === null || v === undefined || typeof v === 'number' || typeof v === 'boolean') return String(v);
+  if (typeof v === 'string') return `"${v}"`;
+  return { object: 'オブジェクト', function: '関数', bigint: 'BigInt の値', symbol: 'Symbol の値' }[typeof v];
+};
+
+const NOT_FOLDED = Symbol('not folded');
+const FOLD_BINARY = {
+  '+': (a, b) => a + b, '-': (a, b) => a - b, '*': (a, b) => a * b, '/': (a, b) => a / b, '%': (a, b) => a % b, '**': (a, b) => a ** b,
+  '|': (a, b) => a | b, '&': (a, b) => a & b, '^': (a, b) => a ^ b, '<<': (a, b) => a << b, '>>': (a, b) => a >> b, '>>>': (a, b) => a >>> b,
+};
+
+/**
+ * V8 が読むときに計算してしまう式（数のリテラルどうしの演算・-1・!リテラル）の値。計算しない式は NOT_FOLDED。
+ * 例外の文面では、V8 はこの値を書く（(5 % 2)() は「1 is not a function」）
+ */
+function foldLiteral(n) {
+  if (n.type === 'Literal' && typeof n.value === 'number') return n.value;
+  if (n.type === 'UnaryExpression') {
+    if (n.operator === '!' && n.argument.type === 'Literal' && n.argument.bigint === undefined && !n.argument.regex) return !n.argument.value;
+    const v = foldLiteral(n.argument);
+    if (typeof v !== 'number') return NOT_FOLDED;
+    if (n.operator === '-') return -v;
+    if (n.operator === '+') return v;
+    if (n.operator === '~') return ~v;
+    return NOT_FOLDED;
+  }
+  if (n.type === 'BinaryExpression' && FOLD_BINARY[n.operator]) {
+    const a = foldLiteral(n.left);
+    const b = foldLiteral(n.right);
+    if (typeof a === 'number' && typeof b === 'number') return FOLD_BINARY[n.operator](a, b);
+  }
+  return NOT_FOLDED;
+}
+
+/** V8 の PrintLiteral（文字列は "" で囲む） */
+const printLiteralValue = (v) => (typeof v === 'string' ? `"${v}"` : String(v));
+
+/** o["k"]・o[`k`] のように、プロパティの名前を文字列で書いたもの（V8 は o.k と書く）。ほかは null */
+function stringKey(key) {
+  if (key.type === 'Literal' && typeof key.value === 'string') return key.value;
+  if (key.type === 'TemplateLiteral' && key.expressions.length === 0) return key.quasis[0].value.cooked;
+  return null;
+}
+
 export class Interpreter {
   /**
    * @param {object} ast parse.js の ESTree
@@ -414,8 +471,10 @@ export class Interpreter {
   /**
    * 宣言の形（パターン）に値を結ぶ
    * @param {'var'|'let'|'const'|'param'|'assign'} mode
-   * @param {{ text?: string, param?: boolean, nested?: boolean, outerKey?: string, outerText?: string }|null} [src]
-   *   値の出どころ（例外の文面に使う）：text は右の式のソース、param は引数、nested は入れ子の形（outerKey は外のプロパティの名前）
+   * @param {{ top?: boolean, iterNode?: object, iter?: string, objText?: string, depth1?: boolean, outerKey?: string|null, outerText?: string }|null} [src]
+   *   値の出どころ（例外の文面に使う。V8 の CallPrinter に合わせる。P2-108）：
+   *   top はいちばん外の形（iterNode は const [a] = 右 の右の式、iter は [ … ] の例外に書く名前、objText は { … } の例外に書く右の書き方。無ければ値の型で書く）。depth1 はいちばん外の { … } のプロパティの値の形
+   *   （outerKey はそのプロパティの名前、計算した名前なら null。outerText は外の右の書き方）。どれでもなければ、それより深い入れ子
    */
   * bind(p, value, env, mode, src = null) {
     switch (p.type) {
@@ -431,12 +490,14 @@ export class Interpreter {
         return undefined;
       }
       case 'AssignmentPattern':
-        if (value === undefined) value = yield this.evNamed(p.right, env, p.left.type === 'Identifier' ? p.left.name : null);
+        if (value === undefined) {
+          value = yield this.evNamed(p.right, env, p.left.type === 'Identifier' ? p.left.name : null);
+          // 入れ子で既定値を使ったときは、本物は既定値の式をいちばん外の右と同じに書く
+          if (!src?.top) src = { top: true, objText: this.callPrinter(p.right) };
+        }
         return yield this.bind(p.left, value, env, mode, src);
       case 'ArrayPattern': {
-        // 引数に null・undefined を渡したときは、本物は読もうとしたプロパティも書く
-        const suffix = src?.param && (value === null || value === undefined) ? ' (cannot read property Symbol(Symbol.iterator))' : '';
-        const it = this.getIterator(value, p, this.sourceText(value, src), suffix);
+        const it = this.getIterator(value, p, () => this.patternIterMessage(value, src));
         let done = false;
         const next = () => {
           if (done) return undefined;
@@ -451,10 +512,10 @@ export class Interpreter {
               const rest = [];
               for (let r = done ? { done: true } : it.next(); !r.done; r = it.next()) rest.push(r.value);
               done = true;
-              yield this.bind(el.argument, rest, env, mode, { nested: true });
+              yield this.bind(el.argument, rest, env, mode, {});
               continue;
             }
-            yield this.bind(el, next(), env, mode, { nested: true });
+            yield this.bind(el, next(), env, mode, {});
           }
         } catch (e) {
           if (!done && !isFatal(e)) closeIterator(it);
@@ -473,13 +534,14 @@ export class Interpreter {
               if (used.includes(k) || !Object.prototype.propertyIsEnumerable.call(value, k)) continue;
               rest[k] = value[k];
             }
-            yield this.bind(q.argument, rest, env, mode, { nested: true });
+            yield this.bind(q.argument, rest, env, mode, {});
             continue;
           }
           const key = q.computed ? toPropertyKey(yield this.ev(q.key, env)) : q.key.type === 'Identifier' ? q.key.name : String(q.key.value);
           used.push(key);
-          const outerText = this.sourceText(value, src);
-          yield this.bind(q.value, this.getMember(value, key, q), env, mode, { nested: true, outerKey: typeof key === 'symbol' ? key.toString() : key, outerText });
+          const inner = src?.top
+            ? { depth1: true, outerKey: q.computed ? null : String(key), outerText: src.objText } : {};
+          yield this.bind(q.value, this.getMember(value, key, q), env, mode, inner);
         }
         return undefined;
       }
@@ -487,11 +549,24 @@ export class Interpreter {
     throw new JSUnsupportedError(p.type, p.loc);
   }
 
-  /** 分割代入の右の書き方（例外の文面に使う。本物は右の式のソース。引数は「object null」・「undefined」） */
-  sourceText(value, src) {
-    if (src?.text !== undefined) return src.text;
-    if (src?.param) return value === null ? 'object null' : String(value);
-    return describeValue(value);
+  /** [ … ] の形に繰り返せない値を入れたときの文面（V8 と同じ。P2-108） */
+  patternIterMessage(value, src) {
+    const ja = `${jaValue(value)} は繰り返せないので、配列の形 [ … ] で分割代入できません（配列・文字列などではありません）`;
+    const noLoad = ' is not iterable (cannot read property Symbol(Symbol.iterator))';
+    if (src?.top && src.iterNode) {
+      const m = this.declIterMessage(src.iterNode);
+      if (m) return m;
+    }
+    if (src?.top && src.iter) return [`${src.iter} is not iterable`, ja];
+    if (src?.depth1) {
+      const outer = src.outerText ?? defaultSite(value);
+      if (value === null || value === undefined) {
+        return [`Cannot destructure property 'Symbol(Symbol.iterator)' of '${outer}' as it is ${value}.`,
+          `${outer} の中の値が ${value} なので、配列の形 [ … ] で分割代入できません`];
+      }
+      return [outer + noLoad, ja];
+    }
+    return [defaultSite(value) + noLoad, ja];
   }
 
   /** null・undefined を { … } の形で分割代入したときの例外（本物と同じ文面） */
@@ -499,12 +574,21 @@ export class Interpreter {
     const first = p.properties[0];
     const firstKey = first && first.type !== 'RestElement' && !first.computed
       ? (first.key.type === 'Identifier' ? first.key.name : String(first.key.value)) : null;
-    if (src?.nested && firstKey !== null) return this.readError(value, firstKey, p);
-    if (src?.nested && src.outerKey !== undefined) {
-      return runtimeError(TypeError, `Cannot destructure property '${src.outerKey}' of '${src.outerText}' as it is ${value}.`,
-        `${src.outerText} の「${src.outerKey}」は ${value} なので、分割代入できません`, p.loc);
+    const top = !src || src.top;
+    if (!top && firstKey !== null) return this.readError(value, firstKey, p);
+    if (src?.depth1 && first?.type !== 'RestElement') {
+      const outer = src.outerText ?? defaultSite(value);
+      if (src.outerKey !== null) {
+        return runtimeError(TypeError, `Cannot destructure property '${src.outerKey}' of '${outer}' as it is ${value}.`,
+          `${outer} の「${src.outerKey}」は ${value} なので、分割代入できません`, p.loc);
+      }
+      return runtimeError(TypeError, `Cannot destructure '${outer}' as it is ${value}.`, `${outer} の中の値が ${value} なので、分割代入できません`, p.loc);
     }
-    const text = this.sourceText(value, src);
+    if (!top) {
+      return runtimeError(TypeError, `Cannot read properties of ${value}`,
+        `${value} は分割代入できません（{ … } の形で取り出す値が ${value} です）`, p.loc);
+    }
+    const text = src?.objText ?? defaultSite(value);
     if (firstKey !== null) {
       return runtimeError(TypeError, `Cannot destructure property '${firstKey}' of '${text}' as it is ${value}.`,
         `${text} は ${value} なので、「${firstKey}」を取り出せません（分割代入の右に、オブジェクトが入っているか確かめます）`, p.loc);
@@ -664,8 +748,8 @@ export class Interpreter {
   * bindParams(node, args, env) {
     for (let i = 0; i < node.params.length; i++) {
       const p = node.params[i];
-      if (p.type === 'RestElement') yield this.bind(p.argument, args.slice(i), env, 'param');
-      else yield this.bind(p, args[i], env, 'param', { param: true });
+      if (p.type === 'RestElement') yield this.bind(p.argument, args.slice(i), env, 'param', { top: true });
+      else yield this.bind(p, args[i], env, 'param', { top: true });
     }
   }
 
@@ -1072,31 +1156,106 @@ export class Interpreter {
 
   /**
    * 繰り返しの取り出し役（for…of・分割代入・スプレッド）。繰り返せない値は本物と同じ TypeError
-   * @param {string} what 例外の文面に書く値の書き方（本物は式のソース）
-   * @param {string} [suffix] 文面の終わりに足すもの
+   * @param {() => [string, string]} message 繰り返せないときの文面（英語・日本語）を作る。失敗したときだけ呼ぶ
    */
-  getIterator(value, node, what, suffix = '') {
+  getIterator(value, node, message) {
     const method = value === null || value === undefined ? undefined : value[Symbol.iterator];
     if (typeof method !== 'function') {
-      throw runtimeError(TypeError, `${what} is not iterable${suffix}`, `${what} は繰り返せません（配列・文字列などではありません）`, node.loc);
+      const [en, ja] = message();
+      throw runtimeError(TypeError, en, ja, node.loc);
     }
     const it = method.call(value);
     return it;
   }
 
-  /** V8 が例外の文面に書く式（呼び出しは「f(...)」、そのほかはソースのまま） */
+
+  /**
+   * V8 が例外の文面に書く式（V8 の CallPrinter と同じ書き方。P2-108）。
+   * 呼び出しは「f(...)」、o["k"] は「o.k」、演算は「(a + b)」、{ … } はプロパティごとに (intermediate value)、
+   * 数のリテラルどうしの演算は V8 が読むときに計算するので、その値。書けない式は (intermediate value)
+   */
   callPrinter(n) {
+    const folded = foldLiteral(n);
+    if (folded !== NOT_FOLDED) return printLiteralValue(folded);
     switch (n.type) {
       case 'Identifier': return n.name;
       case 'ThisExpression': return 'this';
-      case 'MemberExpression':
-        if (n.property.type === 'PrivateIdentifier') return `${this.callPrinter(n.object)}[#${n.property.name}]`;
-        return n.computed ? `${this.callPrinter(n.object)}[${this.callPrinter(n.property)}]` : `${this.callPrinter(n.object)}.${n.property.name}`;
+      case 'ChainExpression': return this.callPrinter(n.expression);
+      case 'MemberExpression': {
+        const obj = this.callPrinter(n.object);
+        if (n.property.type === 'PrivateIdentifier') return `${obj}[#${n.property.name}]`;
+        const name = !n.computed ? n.property.name : stringKey(n.property);
+        if (name !== null) return `${obj}${n.optional ? '?' : ''}.${name}`;
+        return `${obj}${n.optional ? '?.' : ''}[${this.callPrinter(n.property)}]`;
+      }
       case 'CallExpression': return `${this.callPrinter(n.callee)}(...)`;
-      case 'Literal': return typeof n.value === 'string' ? `"${n.value}"` : this.source.slice(n.range[0], n.range[1]);
-      case 'ObjectExpression': case 'ArrayExpression':
-        return this.source.slice(n.range[0], n.range[1]);
+      case 'Literal':
+        if (n.regex) return `/${n.regex.pattern}/${n.regex.flags}`;
+        return n.bigint !== undefined ? '(intermediate value)' : printLiteralValue(n.value);
+      case 'TemplateLiteral':
+        if (n.expressions.length === 0) return printLiteralValue(n.quasis[0].value.cooked);
+        return n.expressions.map((e) => this.callPrinter(e)).join('');
+      case 'ObjectExpression': return `{${'(intermediate value)'.repeat(n.properties.length)}}`;
+      case 'ArrayExpression':
+        return `[${n.elements.map((e) => (e === null ? '(intermediate value)'
+          : e.type === 'SpreadElement' ? `(...${this.callPrinter(e.argument)})` : this.callPrinter(e))).join(',')}]`;
+      case 'BinaryExpression': case 'LogicalExpression': {
+        // 同じ演算子の左結合の並び（a + b + c）は、V8 は 1 つのかっこにまとめる（** は右結合なので別）
+        const parts = [n.right];
+        let left = n.left;
+        while (n.operator !== '**' && left.type === n.type && left.operator === n.operator && foldLiteral(left) === NOT_FOLDED) {
+          parts.unshift(left.right);
+          left = left.left;
+        }
+        parts.unshift(left);
+        return `(${parts.map((e) => this.callPrinter(e)).join(` ${n.operator} `)})`;
+      }
+      case 'SequenceExpression': return `(${n.expressions.map((e) => this.callPrinter(e)).join(' , ')})`;
+      case 'UnaryExpression': {
+        const space = n.operator === 'typeof' || n.operator === 'void' || n.operator === 'delete' ? ' ' : '';
+        return `(${n.operator}${space}${this.callPrinter(n.argument)})`;
+      }
+      case 'UpdateExpression':
+        return n.prefix ? `(${n.operator}${this.callPrinter(n.argument)})` : `(${this.callPrinter(n.argument)}${n.operator})`;
+      case 'AssignmentExpression': return this.callPrinter(n.left);
+      case 'ConditionalExpression': return '(intermediate value)'.repeat(3);
       default: return '(intermediate value)';
+    }
+  }
+
+  /**
+   * for…of・[...x] の右が繰り返せないときの文面（P2-108）。呼び出し・new は、本物は「f is not a function or its return value is not iterable」
+   * @returns {[string, string]} 英語と日本語
+   */
+  iterSiteMessage(expr, spread = false) {
+    const e = expr.type === 'ChainExpression' ? expr.expression : expr;
+    if (e !== expr && e.type === 'CallExpression') {
+      // o?.f() は、本物は呼び出しを見つけない（for…of は読もうとしたプロパティも書き、[...x] は (intermediate value)）
+      if (spread) return ['(intermediate value) is not iterable', '呼んだ結果は繰り返せません（配列・文字列などではありません）'];
+      const c = this.callPrinter(e.callee);
+      return [`${c} is not iterable (cannot read property Symbol(Symbol.iterator))`, `${c} を呼んだ結果は繰り返せません（配列・文字列などではありません）`];
+    }
+    if (e.type === 'CallExpression' || e.type === 'NewExpression') {
+      const c = this.callPrinter(e.callee);
+      return [`${c} is not a function or its return value is not iterable`,
+        `${c} は関数でないか、呼んだ結果が繰り返せません（配列・文字列などではありません）`];
+    }
+    const w = this.callPrinter(e);
+    return [`${w} is not iterable`, `${w} は繰り返せません（配列・文字列などではありません）`];
+  }
+
+  /**
+   * const [a] = 右 で、右が繰り返せないときの文面（P2-108）。本物は右の式の始まりの位置で式を探すので、
+   * 位置が式の始まりにない式（o.k・o.f()・a + b・(0, x) など）は見つからず、値の型で書く（null を返す）
+   */
+  declIterMessage(init) {
+    switch (init.type) {
+      case 'Identifier': case 'Literal': case 'ThisExpression': case 'ObjectExpression': case 'ArrayExpression':
+      case 'UnaryExpression': case 'TemplateLiteral': case 'FunctionExpression': case 'ArrowFunctionExpression':
+      case 'ClassExpression': case 'ConditionalExpression': case 'NewExpression':
+        return this.iterSiteMessage(init);
+      case 'CallExpression': return init.callee.type === 'Identifier' ? this.iterSiteMessage(init) : null;
+      default: return null;
     }
   }
 
@@ -1249,7 +1408,7 @@ const HANDLERS = {
         continue;
       }
       const v = yield this.evNamed(d.init, env, d.id.type === 'Identifier' ? d.id.name : null);
-      yield this.bind(d.id, v, env, n.kind, { text: this.callPrinter(d.init) });
+      yield this.bind(d.id, v, env, n.kind, { top: true, iterNode: d.init, objText: this.callPrinter(d.init) });
     }
     return undefined;
   },
@@ -1336,7 +1495,7 @@ const HANDLERS = {
     if (n.await) throw new JSUnsupportedError('for await', n.loc);
     const labels = this.takeLabels();
     const right = yield this.ev(n.right, env);
-    const it = this.getIterator(right, n.right, this.callPrinter(n.right));
+    const it = this.getIterator(right, n.right, () => this.iterSiteMessage(n.right));
     for (;;) {
       const r = it.next();
       if (r.done) break;
@@ -1427,7 +1586,7 @@ const HANDLERS = {
     } catch (e) {
       if (!n.handler || isSignal(e) || isFatal(e)) throw e;
       const scope = new Env(env, 'block');
-      if (n.handler.param) yield this.bind(n.handler.param, e, scope, 'let');
+      if (n.handler.param) yield this.bind(n.handler.param, e, scope, 'let', { top: true, objText: '.catch' });
       yield this.ev(n.handler.body, scope);
     } finally {
       if (n.finalizer) yield this.ev(n.finalizer, env);
@@ -1495,7 +1654,7 @@ const HANDLERS = {
       if (e === null) { a.length++; continue; }   // 穴（empty）のまま
       if (e.type !== 'SpreadElement') { a.push(yield this.ev(e, env)); continue; }
       const v = yield this.ev(e.argument, env);
-      const it = this.getIterator(v, e, this.callPrinter(e.argument));
+      const it = this.getIterator(v, e, () => this.iterSiteMessage(e.argument, true));
       for (let r = it.next(); !r.done; r = it.next()) a.push(r.value);
     }
     return a;
@@ -1646,7 +1805,7 @@ const HANDLERS = {
     const name = left.type === 'Identifier' ? left.name : null;
     if (left.type === 'ObjectPattern' || left.type === 'ArrayPattern') {
       const v = yield this.ev(n.right, env);
-      yield this.bind(left, v, env, 'assign', { text: this.callPrinter(n.right) });
+      yield this.bind(left, v, env, 'assign', { top: true, objText: this.callPrinter(n.right) });
       return v;
     }
     if (left.type === 'Identifier') {
@@ -1771,9 +1930,11 @@ Interpreter.prototype.forTarget = function* (n, value, env, labels) {
       scope = new Env(env, 'block');
       this.hoist([left], scope, false);
     }
-    yield this.bind(left.declarations[0].id, value, scope, left.kind);
+    // 本物は for の右の値を内側の変数「.for」に入れてから分割代入するので、例外の文面にその名前が出る
+    yield this.bind(left.declarations[0].id, value, scope, left.kind, { top: true, iter: '.for', objText: '.for' });
   } else {
-    yield this.bind(left, value, env, 'assign');
+    // 代入の先（for ([a] of …)）は、本物はいちばん外の形も入れ子と同じ文面にする
+    yield this.bind(left, value, env, 'assign', {});
   }
   return yield this.loopBody(n.body, scope, labels);
 };

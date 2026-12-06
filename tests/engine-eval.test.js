@@ -545,6 +545,85 @@ test('残りの構文（P2-107）：タグが関数でないときの日本語�
   assert.deepEqual(mine, real);
 });
 
+compareTest('入れ子の分割代入の例外（P2-108）：V8 と同じ文面（深さ・宣言／代入／引数／for／catch で変わる）', (same) => {
+  for (const t of [
+    // 配列の形の中の { … }：最初の名前があれば (reading 'c')、無ければ読もうとした名前を書かない
+    'const [{ c }, ...[{}]] = [{ c: 1 }, null];', 'const [{}] = [];', 'const [{ ...r }] = [null];', 'const [{ [1]: c }] = [null];', 'let a; [{}] = [null];',
+    'const [{ c } = null] = [];', 'const [{} = null] = [];',
+    // いちばん外の { … } のプロパティの値の形：外の右の式を CallPrinter で書く（{ … } はプロパティごとに (intermediate value)）
+    'const { a: [b] } = { a: null };', 'const { a: [b] } = { a: null, c: 2 };', 'const { a: [b] } = { a: null, ...{} };', 'const { a: {} } = { a: null };',
+    'const { a: [b] } = [null];', 'const { 1: [b] } = [1, null];', 'const { 0: [b] } = [];', 'const { length: [b] } = [];', 'const { a: [b] } = new Object();',
+    'let o = { a: 1 }; const { a: [b] } = o;', 'let o = { k: { a: null } }; const { a: [b] } = o["k"];', 'const x = { a: 1 }; const { a: [b] } = (0, x);',
+    'const f = () => ({ a: 1 }); const { a: [b] } = f();', 'const f = () => ({ a: null }); const { a: [b] } = f();',
+    'const { [1+1]: {} } = { 2: null };', 'const { a: { [1]: c } } = { a: null };', 'const { a: { ...r } } = { a: null };', 'const { "q": {} } = { q: null };',
+    'let o = {a:null}; let b; ({ a: [b] } = o);', 'let o = {a:1}; let b; ({ a: [b] } = o);', 'let o = {}; ({ a: [o.b] } = { a: null });',
+    'const { a: [b] = null } = {};', 'const { a: {} = null } = {};', 'const [[] = null] = [];',
+    // それより深い入れ子・配列の中の配列：値の型で書き、読もうとしたプロパティも書く
+    'const [[a]] = [null];', 'const [[a]] = [undefined];', 'const [[a]] = [{}];', 'const [[a]] = [true];', 'const [[a]] = [1n];', 'const [[a]] = [Symbol()];',
+    'const [[a]] = [() => 1];', 'const [, [a]] = [1, 2];', 'const [...[[a]]] = [3];', 'const { a: [[c]] } = { a: [null] };', 'const [{ a: [c] }] = [{ a: null }];',
+    'let o = { a: { b: null } }; const { a: { b: [c] } } = o;', 'let o = { a: { b: null } }; const { a: { b: {} } } = o;', 'const [{ a: {} }] = [{ a: null }];',
+    // いちばん外の [ … ]：宣言は式の始まりで探す（o.k・o.f()・a + b は見つからない）。代入は値の型
+    'const o = { k: 1 }; const [a] = o.k;', 'const o = { k: null }; const [a] = o.k;', 'const f = () => null; const [a] = f();', 'const [a] = new Number(1);',
+    'const o = { f: () => 1 }; const [a] = o.f();', 'const [a] = (() => 1)();', 'const [a] = 5n;', 'const [a] = (0, 1);', 'const [a] = 1 + 2;', 'const x = 1; const [a] = -x;',
+    'let x = 1; const [a] = x ? 1 : 2;', 'let x = 1; const [a] = x || 1;', 'let x = 1; const [a] = x++;', 'let x = 1; const [a] = ++x;', 'let o = {}; const [a] = new (class {})();',
+    'let a; [a] = null;', 'let a; [a] = 1;', 'let a = 1; [a] = a;', 'let f = () => 1; let a; [a] = f();',
+    // 引数：外の右の式がないので値の型で書く
+    'function g([a]) {} g(1);', 'function g({ a: [b] }) {} g({ a: 1 });', 'function g({ a: [b] }) {} g({ a: undefined });', 'function g({ a: {} }) {} g({ a: null });',
+    'function g(x, { a: {} }) {} g(1, { a: null });', 'function g([[a]]) {} g([null]);', 'function g([{}]) {} g([null]);',
+    // for…of・catch：本物の内側の変数の名前（.for・.catch）が出る。for の代入の先は入れ子と同じ
+    'for (const [a] of [null]) {}', 'for (const { a: [b] } of [{ a: null }]) {}', 'for (const { a: {} } of [{ a: null }]) {}', 'for (const [[a]] of [[1]]) {}',
+    'let a; for ([a] of [null]) {}', 'let a; for ({ a } of [null]) {}', 'let a; for ({} of [null]) {}', 'let a; for ({ a: [a] } of [{ a: null }]) {}',
+    'try { throw null; } catch ([a]) {}', 'try { throw { a: null }; } catch ({ a: [b] }) {}', 'try { throw null; } catch ({ a }) {}',
+  ]) {
+    same(t);
+  }
+});
+
+compareTest('呼び出しの文面（P2-108）：V8 の CallPrinter と同じ書き方', (same) => {
+  for (const t of [
+    'const o = {}; o["k"]();', "const o = {}; o['it\\'s']();", 'const o = {}; o["a b"]();', 'const o = {}; o["1"]();', 'const o = {}; o[`k`]();', 'const o = {}; o[`k${1}`]();',
+    'const o = {}; o[1n]();', 'const o = {}; o[a = 1]();', 'const o = {}; o[-1]();', 'const o = {}; o?.x();', 'const o = {}; o?.["k"]();', 'let o = { a: {} }; o.a?.["k"]();',
+    'const o = {}; new o["k"]();', '(1 + 2)();', '(5 % 2)();', '(2 ** 3)();', '(-1)();', '(!1)();', '(~5)();', '0x10();', '1n();', '`a`.foo();', '`x`();', '`${1}${"a"}`();',
+    'let a = 1, b = 2, c = 3; (a + b)();', 'let a = 1, b = 2, c = 3; (a + b + c)();', 'let a = 1, b = 2, c = 3; (a + b - c)();', 'let a = 1, b = 2, c = 3; (a + (b + c))();',
+    'let a = 1, b = 2, c = 3; (a ** b ** c)();', 'let a = 1; (1 + 2 + a)();', 'let a = 1; (a + 1 + 2)();', '("a" + "b")();',
+    'let a = 1; (-a)();', 'let a = 1; (typeof a)();', 'let a = 1; (void a)();', 'let a = 1; (a++)();', 'let a = 1; (++a)();',
+    'let a = 1, b = 2; (a < b)();', 'let a = 1, b = 2; (a && b)();', 'let a = 1, b = 2; (a ?? b)();', 'let a = 1, b = 2, c = 3; (a ? b : c)();',
+    'let a = 1, b = 2, c = 3; (a, b, c)();', 'let o = {}; (0, o.k)();', 'let a = 1; (a = 2)();', 'let a = 1; (a += 2)();',
+    '[1, "s", x => 1, {}, [2], undefined, null, true, 1.5]();', '[, 1]();', 'let a = [1]; [...a]();', '({ x: 1 })();', '({ x: 1, y: 2 })();', '/ab+/gi();',
+    // for…of・[...x]：呼び出しは「f is not a function or its return value is not iterable」
+    'const f = () => 1; for (const v of f()) {}', 'const f = () => 1; [...f()];', 'const o = { f: () => 1 }; for (const v of o.f()) {}', 'const o = { f: () => 1 }; [...o.f()];',
+    'const o = { f: () => 1 }; for (const v of o?.f()) {}', 'const o = { f: () => 1 }; [...o?.f()];', 'const o = { k: 1 }; for (const x of o["k"]) {}', 'const o = {}; [...o["k"]];',
+  ]) {
+    same(t);
+  }
+});
+
+test('入れ子の分割代入・呼び出しの文面（P2-108）：日本語の説明', () => {
+  const ja = (src) => {
+    try {
+      new JSDebugger(src);
+    } catch (e) {
+      assert.ok(e instanceof ExecutionError);
+      return { en: e.cause.message, ja: e.messageJa };
+    }
+    return assert.fail('例外が出ない');
+  };
+  assert.match(ja('const [{}] = [null];').ja, /null は分割代入できません（\{ … \} の形で取り出す値が null です）/);
+  assert.match(ja('const { a: [b] } = { a: null };').ja, /\{\(intermediate value\)\} の中の値が null なので、配列の形 \[ … \] で分割代入できません/);
+  assert.match(ja('const { a: {} } = { a: null };').ja, /\{\(intermediate value\)\} の「a」は null なので、分割代入できません/);
+  assert.match(ja('const { [1]: {} } = { 1: null };').ja, /\{\(intermediate value\)\} の中の値が null なので、分割代入できません/);
+  assert.match(ja('const [[a]] = [{}];').ja, /オブジェクト は繰り返せないので、配列の形 \[ … \] で分割代入できません/);
+  assert.match(ja('const [[a]] = [() => 1];').ja, /関数 は繰り返せない/);
+  assert.match(ja('const [[a]] = [1n];').ja, /BigInt の値 は繰り返せない/);
+  assert.match(ja('const [[a]] = [Symbol()];').ja, /Symbol の値 は繰り返せない/);
+  assert.match(ja('const { a: [b] } = { a: 1 };').ja, /1 は繰り返せない/);
+  assert.match(ja('const f = () => 1; for (const v of f()) {}').ja, /f は関数でないか、呼んだ結果が繰り返せません/);
+  assert.match(ja('const o = { f: () => 1 }; for (const v of o?.f()) {}').ja, /o\?\.f を呼んだ結果は繰り返せません/);
+  assert.match(ja('const o = { f: () => 1 }; [...o?.f()];').ja, /^.*呼んだ結果は繰り返せません/);
+  const e = ja('const [{}] = [\n  null,\n];');
+  assert.equal(e.en, 'Cannot read properties of null');
+});
+
 test('JSDebugger：今の JS 版と同じ API でステップ実行できる（記録の形）', () => {
   const src = 'let total = 0;\nfunction add(a, b) {\n  return a + b;\n}\ntotal = add(1, 2);\nconsole.log(total);\n';
   const d = new JSDebugger(src);
