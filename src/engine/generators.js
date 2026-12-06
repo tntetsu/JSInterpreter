@@ -94,22 +94,30 @@ export function createGenerator(interp, f, env, args, callNode, body, fnLoc = nu
     flow: null,
     fnLoc,
   };
-  const rec = interp.rec;
-  if (rec) {
-    if (!rec.switchFlow) throw new Error('評価器の誤り：ジェネレーターを記録するには FlowRecorder が要る');
-    if (!rec.currentFlow) {
-      interp.mainFlow = { id: 1, name: 'main', kind: 'main', state: 'running' };
-      rec.addFlow(interp.mainFlow);
-      rec.switchFlow(interp.mainFlow, null);
-    }
-    interp.flowCount = (interp.flowCount ?? 1) + 1;
-    const argText = args.map(a => inspect(a, { depth: 0, breakLength: Infinity })).join(', ');
-    st.flow = { id: interp.flowCount, name: `gen: ${f.name || '(anonymous)'}(${argText})`, kind: 'generator', state: 'suspended',
-      createdAt: callNode?.loc ?? null };
-    rec.addFlow(st.flow);
-  }
+  st.flow = addFlow(interp, 'gen', 'generator', 'suspended', f, args, callNode);
   GENS.set(gen, st);
   return gen;
+}
+
+/**
+ * 実行の流れを足す（記録しないときは null）。最初の 1 つのときは、プログラムを流れ 1（main）にする（ADR-104 の決定 4・ADR-105 の決定 5）。
+ * 名前は「gen: count(3)」「async: load()」（関数の名前と、作ったときの引数を inspect の書き方で）
+ * @param {string} prefix 'gen'・'async'
+ */
+export function addFlow(interp, prefix, kind, state, f, args, callNode) {
+  const rec = interp.rec;
+  if (!rec) return null;
+  if (!rec.switchFlow) throw new Error(`評価器の誤り：${kind === 'generator' ? 'ジェネレーター' : 'async 関数'}を記録するには FlowRecorder が要る`);
+  if (!rec.currentFlow) {
+    interp.mainFlow = { id: 1, name: 'main', kind: 'main', state: 'running' };
+    rec.addFlow(interp.mainFlow);
+    rec.switchFlow(interp.mainFlow, null);
+  }
+  interp.flowCount = (interp.flowCount ?? 1) + 1;
+  const argText = args.map(a => inspect(a, { depth: 0, breakLength: Infinity })).join(', ');
+  const flow = { id: interp.flowCount, name: `${prefix}: ${f.name || '(anonymous)'}(${argText})`, kind, state, createdAt: callNode?.loc ?? null };
+  rec.addFlow(flow);
+  return flow;
 }
 
 /** next・return・throw（mode）でジェネレーターを進める */

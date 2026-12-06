@@ -478,7 +478,7 @@ test('まだ扱わない構文・組み込みは JSUnsupportedError（違いの�
     assert.equal(r.error.message, `${what} is not supported yet`, src);
   };
   unsupported('try { setTimeout(() => {}, 0); } catch (e) { console.log("caught"); }', 'setTimeout');
-  unsupported('async function f() {}\nf();', 'async function');
+  unsupported('async function* f() {}\nf();', 'async generator');
   unsupported('const o = { a: 1 };\nfor await (const x of o) {}', 'for await');
   unsupported('const a = [1]; [a.x] = [1]; setTimeout;', 'setTimeout');
   unsupported('let x; [x = 1] = [];\n({ x } = {});\n({ a: x } = { a: 1 });\nfor ([x] of [[1]]) {}\n[...x] = [1];\n({ ...x } = {});\nlabel: { }\nx = setTimeout;', 'setTimeout');
@@ -1160,4 +1160,71 @@ test('ジェネレーター：記録しないで動かす・記録器が FlowRec
   const src = 'function* g() { yield 1; yield 2; }\nlet s = 0;\nfor (const x of g()) s += x;\ns;';
   assert.equal(new Interpreter(parse(src), src).run(), 3);
   assert.throws(() => new Interpreter(parse(src), src, { recorder: new Recorder(0) }).run(), /評価器の誤り：ジェネレーターを記録するには FlowRecorder が要る/);
+});
+
+compareTest('async／await と Promise の骨組み（ADR-105 の決定 1・2・4・7）：本物と同じ順・例外・捕まえなかった拒否', (same) => {
+  for (const t of [
+    // 順：同期の部分 → マイクロタスク。await は 1 回分、thenable と Promise で解決した Promise は遅れる
+    'queueMicrotask(() => console.log("micro"));\nPromise.resolve().then(() => console.log("then1")).then(() => console.log("then2"));\n'
+      + '(async () => { console.log("a0"); await Promise.resolve(); console.log("a1"); await 1; console.log("a2"); })();\n'
+      + 'const thenable = { then(r) { console.log("thenable.then"); r(1); } };\n(async () => { await thenable; console.log("after thenable"); })();\n'
+      + 'Promise.resolve(Promise.resolve(1)).then(() => console.log("wrapped"));\nnew Promise(r => r(Promise.resolve(2))).then(() => console.log("resolve-with-promise"));\nconsole.log("sync end");',
+    'async function load() {\n  console.log("start");\n  await null;\n  console.log("after await");\n}\nload();\nPromise.resolve().then(() => console.log("then"));\nconsole.log("end");',
+    'async function f() { return 1; }\nasync function g() { const v = await f(); return v + 1; }\ng().then(console.log);',
+    'async function f() {\n  try {\n    await Promise.reject(new Error("no"));\n  } catch (e) {\n    console.log("caught", e.message);\n  }\n  return 5;\n}\nf().then(v => console.log("v", v));',
+    'Promise.resolve(1).then(v => { throw new RangeError("r" + v); }).catch(e => console.log(e.name, e.message));',
+    'const p = Promise.reject(1);\np.catch(e => console.log("caught", e));',
+    'const p = Promise.resolve().then(() => p);\np.catch(e => console.log(e.message));',
+    'const f = async (x) => x * 2;\nf(3).then(v => console.log(v));',
+    'class A { async m() { await null; return "m"; } }\nnew A().m().then(console.log);\nconst o = { async n() { return "n"; } };\no.n().then(console.log);',
+    'const o = { then: 5 };\nPromise.resolve(o).then(v => console.log(v === o));\nconst bad = { get then() { throw new Error("getter"); } };\nPromise.resolve(bad).catch(e => console.log(e.message));',
+    'new Promise((res, rej) => { res(1); rej(2); res(3); }).then(console.log);\nnew Promise(() => { throw new TypeError("in executor"); }).catch(e => console.log(e.name));',
+    'Promise.prototype.then.call(1);',
+    'const t = { then(r) { throw new Error("then threw"); } };\n(async () => { try { await t; } catch (e) { console.log(e.message); } })();',
+    'const bad = { get constructor() { throw new Error("ctor"); } };\nObject.setPrototypeOf(bad, Promise.prototype);\n(async () => { try { await bad; } catch (e) { console.log(e.message); } })();',
+    'const p = Promise.resolve(1);\nObject.defineProperty(p, "constructor", { get() { throw new Error("ctor getter"); } });\n(async () => { try { await p; } catch (e) { console.log("caught", e.message); } })();',
+    'Promise.resolve(1).then().then(v => console.log("passed", v));\nPromise.reject(2).then(v => console.log("no")).catch(e => console.log("rejected", e));',
+    // 例外の文面
+    'try { Promise(() => {}); } catch (e) { console.log(e.message); }\ntry { new Promise(1); } catch (e) { console.log(e.message); }',
+    'async function f() {}\ntry { new f(); } catch (e) { console.log(e.message); }',
+    'queueMicrotask(1);', 'queueMicrotask("a");', 'queueMicrotask({});', 'queueMicrotask(null);', 'queueMicrotask(Object.create(null));', 'queueMicrotask("abcdefghijklmnopqrstuvwxyz0123");',
+    // 捕まえなかった拒否・マイクロタスクの中の例外（本物の Node と同じく止める。決定 7）
+    'Promise.resolve().then(() => console.log("micro after reject"));\nPromise.reject(new Error("boom"));\nconsole.log("end");',
+    'async function f() {\n  throw new TypeError("x");\n}\nf();\nconsole.log("end");',
+    'Promise.reject(1);',
+    'queueMicrotask(() => { throw new Error("in micro"); });\nconsole.log("end");',
+  ]) same(t);
+});
+
+test('async 関数を実行の流れとして記録する（ADR-105 の決定 5・6）', () => {
+  // async を使わないプログラムは、流れの欄を書かない
+  assert.ok(new JSDebugger('const p = Promise.resolve(1);\np.then(v => v);\n').trace.every(e => !('flows' in e)));
+  const src = 'async function f(x) {\n  const v = await x;\n  return v + 1;\n}\nf(1).then((r) => console.log(r));\nconsole.log("end");\n';
+  const t = new JSDebugger(src).trace;
+  // 呼んだとき：main の上につながる（深さ 1、コールスタックは f）
+  const first = t.find(e => e.flow === 2);
+  assert.equal(flowSummary(first), '1:main:running 2:async: f(1):running^1@0');
+  assert.equal(first.callDepth, 1);
+  // await で止まっている間：waiting（待っている理由は await）で、止まった時の変数を持つ。止まった行は 2 行目
+  const waiting = t.find(e => e.flow === 1 && e.flows[1].state === 'waiting');
+  assert.equal(waiting.flows[1].wait, 'await');
+  assert.ok(waiting.flows[1].vars);
+  assert.equal(waiting.flows[1].loc.line, 2);
+  // プログラムを終えた後の続き：いちばん外から数えて深さ 1（本物のデバッガーと同じ）
+  const programExit = t.findIndex(e => e.nodeType === 'Program' && e.phase === 'exit');
+  const resumed = t.slice(programExit).filter(e => e.flow === 2);
+  assert.ok(resumed.length > 0 && resumed.every(e => e.callDepth === 1 && e.callStack.map(f => f.name).join('>') === 'f'));
+  // 終わったら done。then の関数は main の流れで、深さ 1
+  const last = t.at(-1);
+  assert.equal(flowSummary(last), '1:main:running 2:async: f(1):done');
+  assert.equal(last.callDepth, 1);
+  assert.equal(new JSDebugger(src).output.map(o => o.text).join(','), 'end,2');
+});
+
+test('async 関数：記録しないで動かす・記録器が FlowRecorder でないときは評価器の誤り（ADR-105 の決定 5）', () => {
+  const src = 'let s = 0;\nasync function f() { s += await 2; }\nf();\ns;';
+  const interp = new Interpreter(parse(src), src);
+  assert.equal(interp.run(), 0);   // 同期の部分の値（続きは後で動く）
+  assert.equal(interp.global.lookup('s').bindings.get('s'), 2);
+  assert.throws(() => new Interpreter(parse(src), src, { recorder: new Recorder(0) }).run(), /評価器の誤り：async 関数を記録するには FlowRecorder が要る/);
 });

@@ -16,8 +16,10 @@
  *   派生クラスの this は、super(...) を呼ぶまで TDZ（関数のスコープの thisValue）
  *
  * ジェネレーター：generators.js（ADR-104）。1 つごとに Trampoline を持ち、`yield` は合図 YieldSignal（PAUSE で止まる）。
+ * async／await と Promise：async.js（ADR-105）。自前の Promise とマイクロタスクの列。async 関数は 1 呼び出し 1 Trampoline で、`await` は合図 AwaitSignal。
+ * プログラム（同期の部分）を終えたら runJobs がマイクロタスクを空になるまで動かす。
  *
- * まだ扱わないもの（扱うと JSUnsupportedError。違いの一覧の D-013）：async／await・Promise・setTimeout・
+ * まだ扱わないもの（扱うと JSUnsupportedError。違いの一覧の D-013）：async ジェネレーター・`for await`・setTimeout などのタイマー・
  * with・import／export など。進捗（docs/progress.md）の項目で足していく。
  */
 import { drive, ReturnSignal, BreakSignal, ContinueSignal } from '../core/index.js';
@@ -26,6 +28,7 @@ import { format, formatTable, inspect } from './inspect.js';
 import { JSUnsupportedError, runtimeError, attachLoc, setThrowLoc } from './errors.js';
 import { binaryOp, unaryOp, toNumeric, jsonParse, hostErrorJa, hostApply, setSource, toPrimitive, noSideEffectsToString } from './host-errors.js';
 import { makeGeneratorPrototype, createGenerator, YieldSignal } from './generators.js';
+import { makePromise, startAsync, AwaitSignal } from './async.js';
 
 /** ホストの組み込み・演算が投げた例外に、場所と日本語の説明を付ける（評価器・利用者が作った例外は変えない） */
 const hostFail = (e, loc) => attachLoc(e, loc, e instanceof Error ? hostErrorJa(e) : null);
@@ -78,7 +81,7 @@ export function isFatal(e) {
 const SHORT = Symbol('short-circuit');
 
 /** まだ用意していないグローバルの名前（使うと JSUnsupportedError。ReferenceError にはしない） */
-const UNSUPPORTED_GLOBALS = new Set(['Promise', 'setTimeout', 'setInterval', 'clearTimeout', 'clearInterval', 'queueMicrotask',
+const UNSUPPORTED_GLOBALS = new Set(['setTimeout', 'setInterval', 'clearTimeout', 'clearInterval',
   'eval', 'Function', 'document', 'window', 'fetch', 'require', 'module', 'exports', 'Intl', 'structuredClone']);
 
 /** ホストからそのまま渡す組み込み */
@@ -237,6 +240,17 @@ function lexicalNames(stmts) {
 }
 
 /** 値の書き方（例外の文面の中で使う。V8 の %ToString に近いもの） */
+/** Node の引数の型の誤り（ERR_INVALID_ARG_TYPE）の「Received …」（Node の determineSpecificType と同じ書き方） */
+const nodeReceived = (v) => {
+  if (v === null || v === undefined) return `${v}`;
+  if (typeof v === 'function' && v.name) return `function ${v.name}`;
+  if (typeof v === 'object') return v.constructor?.name ? `an instance of ${v.constructor.name}` : inspect(v, { depth: -1 });
+  // 文字列は中身を 25 字で切ってから引用符を付け、ほかは書いたものを切る
+  if (typeof v === 'string') return `type string (${inspect(v.length > 28 ? `${v.slice(0, 25)}...` : v)})`;
+  let text = inspect(v);
+  if (text.length > 28) text = `${text.slice(0, 25)}...`;
+  return `type ${typeof v} (${text})`;
+};
 const describeValue = (v) => (typeof v === 'string' ? v : typeof v === 'symbol' ? v.toString() : String(v));
 
 /**
@@ -322,15 +336,33 @@ export class Interpreter {
     this.templateObjects = new WeakMap();
     /** 自前の %GeneratorPrototype%（ADR-104 の決定 1） */
     this.generatorPrototype = makeGeneratorPrototype(this);
+    /** マイクロタスクの列（Promise の反応・await の続き・queueMicrotask。ADR-105 の決定 2） */
+    this.microtasks = [];
+    /** 拒否されて反応のない Promise（マイクロタスクが空になった所で残っていれば、プログラムを止める。ADR-105 の決定 7） */
+    this.pendingRejections = new Set();
+    /** 自前の Promise（ADR-105 の決定 1） */
+    this.promise = makePromise(this);
     this.globalObject = this.makeGlobalObject();
     this.global = new Env(null, 'global', { strict: hasUseStrict(ast.body), thisValue: this.globalObject });
   }
 
-  /** プログラムを最後まで動かす。捕まえなかった例外は、そのまま投げる */
+  /** プログラムを最後まで動かす（同期の部分の後に、ジョブの列も）。捕まえなかった例外は、そのまま投げる */
   run() {
     this.hoist(this.ast.body, this.global, true);
     this.mirrorGlobalVars();
-    return drive(this.ev(this.ast, this.global));
+    const v = drive(this.ev(this.ast, this.global));
+    this.runJobs();
+    return v;
+  }
+
+  /**
+   * イベントループ（ADR-105 の決定 2・7）：マイクロタスクを空になるまで動かす。空になった所で、拒否されて反応のない Promise が
+   * 残っていれば、本物の Node と同じくプログラムを止める（その理由を捕まえなかった例外として投げる）。
+   * マイクロタスクの中の例外（queueMicrotask の関数）は、捕まえなかった例外になる
+   */
+  runJobs() {
+    while (this.microtasks.length > 0) this.microtasks.shift()();
+    for (const p of this.pendingRejections) throw this.promise.reasonOf(p);
   }
 
   /**
@@ -358,6 +390,15 @@ export class Interpreter {
     const def = (name, value) => Object.defineProperty(g, name, { value, writable: true, configurable: true, enumerable: false });
     for (const k of HOST_GLOBALS) def(k, globalThis[k]);
     def('globalThis', g);
+    def('Promise', this.promise.Promise);
+    const queueMicrotask = (callback) => {
+      if (typeof callback !== 'function') {
+        throw new TypeError(`The "callback" argument must be of type function. Received ${nodeReceived(callback)}`);
+      }
+      this.microtasks.push(() => { callback(); });
+    };
+    setSource(queueMicrotask, 'function queueMicrotask(callback) { [native code] }');
+    def('queueMicrotask', queueMicrotask);
     def('console', this.makeConsole());
     // process.stdout.write だけを用意する（違いの一覧の D-003。田中さんの選択 (a)）
     const write = (chunk) => {
@@ -654,8 +695,8 @@ export class Interpreter {
     const strict = closure.strict || (node.body.type === 'BlockStatement' && hasUseStrict(node.body.body));
     let f;
     if (kind === 'arrow') f = (...args) => interp.callFromHost(f, undefined, args);
-    // メソッドとジェネレーター関数は new で呼べない（本物と同じく、ホストの関数も constructor を持たない）
-    else if (kind === 'method' || node.generator) f = { m(...args) { return interp.callFromHost(f, this, args); } }.m;
+    // メソッド・ジェネレーター関数・async 関数は new で呼べない（本物と同じく、ホストの関数も constructor を持たない）
+    else if (kind === 'method' || node.generator || node.async) f = { m(...args) { return interp.callFromHost(f, this, args); } }.m;
     else if (!strict && makeSloppyHost) {
       // strict でない関数は、本物と同じく自分の arguments・caller（null）を持つ（ホストの strict でない関数として作る。
       // ホストが this の undefined をホストのグローバルに変えるので、元に戻す。プリミティブの箱詰めは call と同じ）
@@ -733,7 +774,7 @@ export class Interpreter {
       throw runtimeError(TypeError, `Class constructor ${f.name} cannot be invoked without 'new'`,
         `クラス「${f.name}」は new を付けて呼び出します（new ${f.name}(…)）`, callNode?.loc ?? null);   // 組み込みから呼ばれたときは、組み込みを呼んだ所
     }
-    if (info.node.async) throw new JSUnsupportedError('async function', (callNode ?? info.node).loc);
+    if (info.node.async && info.node.generator) throw new JSUnsupportedError('async generator', (callNode ?? info.node).loc);
     if (this.callDepth >= this.maxCallDepth) {
       throw runtimeError(RangeError, 'Maximum call stack size exceeded',
         `関数の呼び出しが深くなりすぎました（${this.maxCallDepth.toLocaleString()} 段）。再帰が止まっていないかもしれません（止める条件を確かめます）`,
@@ -750,6 +791,7 @@ export class Interpreter {
       env.define('arguments', info.strict || !simple ? makeArguments(args) : makeSloppyArguments(args, f, env, node.params));
     }
     if (node.generator) return yield this.startGenerator(f, info, env, args, callNode);
+    if (node.async) return startAsync(this, f, args, callNode, () => this.asyncBody(info, env, args, callNode));
     this.rec?.pushFrame(this.frameOf(info, node, args, callNode), env);
     this.callDepth++;
     try {
@@ -794,6 +836,28 @@ export class Interpreter {
       this.rec?.popFrame();
     }
     return createGenerator(this, f, env, args, callNode, () => this.generatorBody(info, env, args, callNode), node.loc);
+  }
+
+  /** async 関数の本体（async.js の Trampoline が動かす。呼んだときに始まり、await で止まる。ADR-105 の決定 4） */
+  * asyncBody(info, env, args, callNode) {
+    const { node } = info;
+    this.rec?.pushFrame(this.frameOf(info, node, args, callNode), env);
+    this.callDepth++;
+    try {
+      if (node.body.type !== 'BlockStatement') {
+        yield this.bindParams(node, args, env);
+        return yield this.ev(node.body, env);
+      }
+      this.pendingCall = { node, args };
+      yield this.ev(node.body, env);
+      return undefined;
+    } catch (e) {
+      if (e instanceof ReturnSignal) return e.value;
+      throw e;
+    } finally {
+      this.callDepth--;
+      this.rec?.popFrame();
+    }
   }
 
   /** ジェネレーターの本体（generators.js の Trampoline が動かす。最初の next() で始まる） */
@@ -968,7 +1032,7 @@ export class Interpreter {
   isConstructorValue(v) {
     if (typeof v !== 'function') return false;
     const info = FUNCS.get(v);
-    return info ? (info.kind === 'function' && !info.node.generator) || info.kind === 'class' : isConstructor(v);
+    return info ? (info.kind === 'function' && !info.node.generator && !info.node.async) || info.kind === 'class' : isConstructor(v);
   }
 
   /** フィールドの初期化の式・静的なブロックを動かすスコープ（this と super の探し始めを持つ） */
@@ -1600,6 +1664,12 @@ const HANDLERS = {
       if (!(e instanceof ReturnSignal) && !isFatal(e)) setThrowLoc(e, n.loc);
       throw e;
     }
+  },
+
+  /** await：値を合図にして、async 関数の Trampoline を止める。決まった値が式の値、拒否はここで投げた例外（ADR-105 の決定 4） */
+  * AwaitExpression(n, env) {
+    const v = yield this.ev(n.argument, env);
+    return yield new AwaitSignal(v);
   },
 
   * BlockStatement(n, env) {

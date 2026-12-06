@@ -60,3 +60,13 @@
 - 人のセッション：骨組み（自前の Promise の最小・ジョブの列・async 関数の Trampoline と `await`・流れ・`tests/cases/13_async_order.js` が本物と同じ順）。ジェネレーターの骨組みと同じく、async を使わないプログラムのトレースが変わらないことを確かめる
 - ループの項目（進捗の P4）：Promise の静的メソッド・`finally`・thenable の順・タイマーと仮の時計・捕まえなかった拒否・表示・本物との比べ方（`tests/cases` の例と状態の変化）・「人」の単位の停止点・（決めたら）async ジェネレーター
 - 違いの一覧：D-010（今の JS 版の順）と D-013（新しい JS 版の async）を、作ったら「なくなった」と書く。仮の時計の限界は、意図した違いとして番号を付けるかを、例が出たら決める
+
+## 結果（骨組み。2026-12-06、人のセッション）
+
+- `src/engine/async.js`：自前の Promise（`then`・`catch`・`Promise.resolve`・`reject`。ECMAScript の `PromiseResolveThenableJob`・`PromiseReactionJob`・拒否の一覧）と、async 関数の 1 呼び出し 1 Trampoline（合図 `AwaitSignal`・流れ「async: f()」・`await` で `waiting`／`await`）。
+  流れを足す所は `generators.js` の `addFlow` にまとめた（ジェネレーターと同じ）
+- `interpreter.js`：`runJobs`（プログラムの後にマイクロタスクを空になるまで・残った拒否で止める）・`asyncBody`・`AwaitExpression`・`queueMicrotask`（Node の `ERR_INVALID_ARG_TYPE` の文面）。async 関数は new できない
+- 本物と同じ順・例外の例（`tests/engine-eval.test.js` の「async」）。`tests/cases/13_async_order.js` と 194 本の async の 1 本は本物と同じになり、`npm run compare` は 217 本中 216 本が本物と同じ（残りは D-006）。
+  async を使わない 217 本のトレースと出力は、変える前と同じ
+- `await` の後の続きの変数の状態の変化も、小さな例では本物と同じだった（比べる道具を変えずに）
+- 残りは進捗の P4-001〜007（タイマー・Promise の残り・表示・例外の行・本物との比べ方・停止点・async ジェネレーター）

@@ -104,9 +104,7 @@ const EXPECTED = {
 };
 
 /** tests/cases の例ごとの、新しい JS 版の違い（違いの一覧の番号）。空 = 本物と同じ（出力・例外・変数の状態の変化） */
-const EXPECTED_NEXT = {
-  '13_async_order.js': ['D-013'],
-};
+const EXPECTED_NEXT = {};
 
 const ENGINES = [
   { key: 'current', label: '今の JS 版', run: runCurrent, expected: (file) => EXPECTED[file] ?? ['（EXPECTED に足す）'] },

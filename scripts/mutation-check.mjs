@@ -63,6 +63,17 @@ const MUTATIONS = [
   { name: 'ADR-103：本物の側で、非同期の続きを待たない', file: 'tests/tools/node-oracle.js',
     from: "try { new vm.Script(input.src, { filename: 'main.js' }).runInThisContext(); finish({}); }",
     to: "try { new vm.Script(input.src, { filename: 'main.js' }).runInThisContext(); done({ error: null }); }", test: 'tests/compare.test.js' },
+  // async／await と Promise（ADR-105。Phase 4 の骨組み）
+  { name: 'ADR-105：マイクロタスクが空になった所で、捕まえなかった拒否で止めない（決定 7）', file: 'src/engine/interpreter.js',
+    from: '    for (const p of this.pendingRejections) throw this.promise.reasonOf(p);\n', to: '', test: 'tests/engine-eval.test.js' },
+  { name: 'ADR-105：後から反応を付けた拒否を、捕まえなかった拒否の一覧から外さない', file: 'src/engine/async.js',
+    from: "      if (st.state === 'rejected' && !st.handled) interp.pendingRejections.delete(p);\n", to: '', test: 'tests/engine-eval.test.js' },
+  { name: 'ADR-105：thenable の then を呼ぶジョブを積まない（PromiseResolveThenableJob）', file: 'src/engine/async.js',
+    from: '      enqueue(() => {\n        const fns = resolvingFunctions(p);', to: '      (() => {\n        const fns = resolvingFunctions(p);', test: 'tests/engine-eval.test.js' },
+  { name: 'ADR-105：await の続きで、async 関数の中で増えた深さを足さない（決定 6）', file: 'src/engine/async.js',
+    from: '  interp.callDepth = caller.callDepth + st.callDepth;', to: '  interp.callDepth = caller.callDepth;', test: 'tests/engine-eval.test.js' },
+  { name: 'ADR-105：await で止まった流れを切り離さず、止まった時の変数を写さない（決定 5）', file: 'src/engine/async.js',
+    from: "      rec.switchFlow(from, st.flow, 'yield');", to: '      rec.switchFlow(from, st.flow);', test: 'tests/engine-eval.test.js' },
   // 比べる道具のジェネレーターと、扱わない機能の例で見つけた誤り（ADR-104 の「結果（本物との比べ方）」）
   { name: 'ADR-104：本物の側で、ジェネレーターの中にいる間にブレークポイントを置かない（yield の後の記録が消える）', file: 'tests/tools/node-oracle.js',
     from: 'if (inGenerator && !everywhere) breakEverywhere();', to: 'if (false) breakEverywhere();', test: 'tests/compare.test.js' },
@@ -82,7 +93,7 @@ const MUTATIONS = [
     from: "match: ({ diff }) => /empty/.test(", to: "match: ({ diff }) => /never/.test(", test: 'tests/compare.test.js' },
   // 評価器（ADR-102。Phase 2 の骨組み）
   { name: 'ADR-102：引数を本体の enter の前に結ぶ（既定値の式で止まる所が本物とずれる）', file: 'src/engine/interpreter.js',
-    from: "      this.pendingCall = { node, args };\n", to: "      yield this.bindParams(node, args, env); this.hoist(node.body.body, env, true);\n", test: 'tests/compare.test.js' },
+    from: "BlockStatement が pendingCall を取る）\n      this.pendingCall = { node, args };\n", to: "BlockStatement が pendingCall を取る）\n      yield this.bindParams(node, args, env); this.hoist(node.body.body, env, true);\n", test: 'tests/compare.test.js' },
   { name: 'ADR-102：変数の写しが getter を呼ぶ', file: 'src/engine/debugger.js',
     from: "  if ('value' in d) return clone(d.value);", to: "  if (d) return clone(obj[key]);", test: 'tests/engine-eval.test.js' },
   { name: 'ADR-102：捕まえなかった例外の行を、投げた所でなく作った所にする', file: 'src/engine/interpreter.js',

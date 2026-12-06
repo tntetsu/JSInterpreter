@@ -13,7 +13,7 @@
   - 新しく作った所の誤り（直す）：新しい JS 版が本物と違う。Phase 2 から、見つけたら直す
 - **見つけ方**：`node scripts/compare-three.mjs` が、`tests/cases/*.js` と兄弟の作業ツリーの 194 本を 3 つで比べ、違いをここの番号に当てる（見分け方は `tests/tools/known-differences.js`）。どの番号にも当たらない違いがあれば失敗する。そのときは、この一覧に書き足して見分け方を足すか、エンジンを直す。`tests/compare.test.js` は、`tests/cases/*.js` で同じことを確かめる（CI でも動く）
 - 比べるもの：出力（`console` の種類と文面）、捕まえなかった例外（名前・英語の文面・行）、変数の状態の変化の列（`node:inspector`。ADR-103）
-- 「数」は、194 本＋`tests/cases` の 25 本のうち、その違いに当たったプログラムの数（2026-12-06 の `compare-three.mjs`。217 本を比べ、新しい JS 版は 214 本、今の JS 版は 177 本が本物と同じ。DOM を使うもの・わざと終わらないものの 2 本は比べない。見分け方は大まかなので、1 本が複数の番号に当たることがある）
+- 「数」は、194 本＋`tests/cases` の 25 本のうち、その違いに当たったプログラムの数（2026-12-06 の `compare-three.mjs`。217 本を比べ、新しい JS 版は 216 本（Phase 4 の骨組みの後）、今の JS 版は 177 本が本物と同じ。DOM を使うもの・わざと終わらないものの 2 本は比べない。見分け方は大まかなので、1 本が複数の番号に当たることがある）
 
 ## 2. 一覧
 
@@ -28,10 +28,10 @@
 | D-007 | 関数の宣言を巻き上げない | 今の JS 版の不具合 | 10 | 本物と同じ（骨組み） | |
 | D-008 | 配列の穴（`empty`）を `undefined` で埋める | 今の JS 版の不具合 | 11 | 本物と同じ（骨組み。変数の写しも穴を残す） | |
 | D-009 | クラス：`constructor` を書かない子クラスが親の `constructor` を呼ばない ほか | 今の JS 版の不具合 | 5 | 本物と同じ（P2-101） | |
-| D-010 | `async`／`await`・`Promise` の順、`setTimeout` がない | 今の JS 版の不具合 | 1 | まだ（Phase 4） | |
+| D-010 | `async`／`await`・`Promise` の順、`setTimeout` がない | 今の JS 版の不具合 | 1 | 本物と同じ（Phase 4 の骨組み。ADR-105。タイマーはまだ） | |
 | D-011 | `let = 5;`（`let` を名前に使う）を構文エラーにする | 今の JS 版の不具合 | 0 | 本物と同じ（ADR-101 の回避 8） | 本物に合わせる（2026-12-06。はじめの「構文エラーのまま」から変更） |
 | D-012 | strict でないモードがない（宣言していない変数への代入・関数の `this`） | 今の JS 版の不具合 | 5 | 本物と同じ（残りも P2-102 で） | 本物に合わせる：両方のモードを扱う（2026-12-06） |
-| D-013 | 新しい JS 版がまだ扱わない構文・組み込み（async など。クラスは P2-101、ジェネレーターと `yield*` は Phase 3 で作った） | 新しく作った所の誤り（直す） | 2 | 進捗（progress.md）の項目で作る | |
+| D-013 | 新しい JS 版がまだ扱わない構文・組み込み（タイマー・async ジェネレーターなど。クラスは P2-101、ジェネレーターは Phase 3、async／await と Promise は Phase 4 の骨組みで作った） | 新しく作った所の誤り（直す） | 0 | 進捗（progress.md）の項目で作る | |
 | D-014 | `console.log` に例外を渡したときの書き方（本物は呼び出しの場所 `stack` も書く） | 意図した違い（残す） | 0 | `[TypeError: …]`（場所を書かない） | 案 (a)：今の形（2026-12-06） |
 | D-015 | ジェネレーター（`function*`・`yield`・`yield*`）と利用者の反復子（`[Symbol.iterator]`）を扱わない | 今の JS 版の不具合 | 1 | 本物と同じ（Phase 3。ADR-104） | |
 | D-016 | 読めない構文（`switch`・ラベル・正規表現のリテラル・タグ付きテンプレート・BigInt のリテラル・`new.target`・オブジェクトの `get`／`set`） | 今の JS 版の不具合 | 2 | 本物と同じ（Phase 2） | |
@@ -123,7 +123,8 @@
 - 例：`tests/cases/13_async_order.js`
   - 本物：`start`・`end`・`after await`・`then` の順（`await` の後と `then` は、今の処理が終わってから動く）
   - 今の JS 版：`start`・`after await`・`end` の順（`await` でその場で続ける）。`Promise.resolve().then` は `RuntimeError`。`setTimeout` は `未定義の変数`
-- 分け方：今の JS 版の不具合（本物に合わせる）。新しい JS 版は Phase 4 で本物と同じ順にする（ADR-102 の決定 6）
+- 分け方：今の JS 版の不具合（本物に合わせる）。新しい JS 版は Phase 4 で本物と同じ順にする（ADR-102 の決定 6・ADR-105）。
+  Phase 4 の骨組み（2026-12-06）で、自前の Promise とマイクロタスクの列・async／await を作り、`tests/cases/13_async_order.js` は本物と同じになった。タイマー（`setTimeout` など）は進捗の P4 の項目で
 
 ### D-011 `let = 5;` を構文エラーにする
 
@@ -151,9 +152,10 @@
 ### D-013 新しい JS 版がまだ扱わない構文・組み込み
 
 - 新しい JS 版（Phase 2 の骨組み。2026-12-06）は、まだ作っていない構文・組み込みに来ると、`UnsupportedError`（`… is not supported yet`・日本語は「… はまだ対応していません」）で止まる。利用者の `try … catch` では捕まえない
-- 今あるもの：`async`・`await`・`Promise`・`setTimeout`（Phase 4）、`with`、`eval`・`Function`、DOM（`document`・`window`）。
+- 今あるもの：`setTimeout`・`setInterval` などのタイマー・async ジェネレーター・`for await`（Phase 4 の P4 の項目）、`with`、`eval`・`Function`、DOM（`document`・`window`）。
+  `async`・`await`・`Promise`・`queueMicrotask` は Phase 4 の骨組み（ADR-105）で作り、なくなった（2026-12-06）。
   タグ付きテンプレート（`String.raw` を含む）と `debugger` 文は P2-107 で作り、なくなった（2026-12-06）。`function*`・`yield` は Phase 3 の骨組み（ADR-104）で、`yield*` は P3-001 で作り、なくなった（2026-12-06）
-- 194 本では、async 2 本（`tests/cases/13_async_order.js` も）。クラス（宣言と式・`extends` と `super`・`static`・getter／setter・フィールド・`#private`・`new.target`）は P2-101 で作り、なくなった（2026-12-06）
+- 194 本では、async 2 本（`tests/cases/13_async_order.js` も）は Phase 4 の骨組みで本物と同じになり、今は 0 本。クラス（宣言と式・`extends` と `super`・`static`・getter／setter・フィールド・`#private`・`new.target`）は P2-101 で作り、なくなった（2026-12-06）
 - 分け方：新しく作った所の誤り（直す）。進捗（[progress.md](progress.md)）の項目で作り、なくなったら「なくなった」と書く
 
 ### D-014 `console.log` に例外を渡したときの書き方

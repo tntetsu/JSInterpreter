@@ -2,7 +2,7 @@
 
 この文書は、今の作業の状態だけを書く（過去の分は `docs/handoff-history.md` に移す。80 行まで）。
 
-## 0. 最新（2026-12-06。Phase 4 の ADR-105 を採用した。次は人のセッションで骨組み）
+## 0. 最新（2026-12-06。Phase 4 の骨組みを作った（コミット前の確認中）。残りは P4-001〜007）
 
 ### 今の状態
 
@@ -12,15 +12,19 @@
   自前の `Promise` と自前のジョブの列（マイクロタスク・タイマー）・**仮の時計**（0 ms は 1 ms、同じ時刻は作った順）・async 関数は 1 呼び出し 1 Trampoline で `await` は PAUSE・
   **async 関数の呼び出しを流れ `async: load()` にする**（`await` で `waiting`）・**捕まえなかった拒否は本物の Node と同じくプログラムを止める**・**async ジェネレーターと `for await` も Phase 4 で**（最後の項目）。
   `process.nextTick`・`setImmediate` はまだ対応しない。本物の Node で確かめた順（`await` は 1 回分・thenable と Promise で解決した Promise は遅れる・タイマー）も ADR の背景に書いた
-- 開発計画の表（Phase 4 は進行中）・CLAUDE.md のステータス・ADR の索引と写しの印（ADR-105）を直した
-- **push**（田中さんの許可。2026-12-06）：feature/js-lezer の 20a4311 まで。ADR-105 のコミットはまだ push していない
+- 開発計画の表（Phase 4 は進行中）・CLAUDE.md のステータス・ADR の索引と写しの印（ADR-105）を直した。**ADR-105 まで push した**（田中さんの許可。da96dad）
+- **Phase 4 の骨組み**（人のセッション。ADR-105 の「結果（骨組み）」）：`src/engine/async.js`（自前の Promise・`then`／`catch`／`resolve`／`reject`・thenable と反応のジョブ・拒否の一覧・
+  async 関数の 1 呼び出し 1 Trampoline と合図 `AwaitSignal`・流れ「async: f(1)」で `await` の間は `waiting`／`await`）、`interpreter.js` の `runJobs`・`asyncBody`・`AwaitExpression`・`queueMicrotask`。
+  流れを足す所は `generators.js` の `addFlow` にまとめた。本物と同じ順・例外の例とテスト 3 つ（`tests/engine-eval.test.js` の「async」）、わざと壊す確認（mutation）に 5 通り。
+  `npm run compare`：217 本中 216 本が本物と同じ（残りは D-006）。async を使わない 217 本のトレースと出力は変える前と同じ（一時的なスクリプトで比べた）。D-010・D-013 の新しい JS 版の欄を直した。
+  残りは進捗の **P4-001〜007**（タイマーと仮の時計・Promise の残り・表示・例外の行・本物との比べ方・「人」の単位の停止点・async ジェネレーター）
+- 確認：`npm test`（node:test 205 本・jest 317 本）・`coverage:check`（行 99.9%）・わざと壊す確認（mutation。91 通りすべて）が通り、骨組みをコミットした。**push はしていない**
 - ループ：仕様 [loops/README.md](loops/README.md)・指示 [loops/prompt.md](loops/prompt.md)・[loops/inbox.md](loops/inbox.md)（「まだ」はない）。起動は田中さんの依頼で、人のセッションが `node scripts/loop.mjs --items N` を裏で流す
 
 ### 次にやること
 
-1. **Phase 4 の骨組み**（人のセッション。ADR-105 の「進め方」）：自前の Promise の最小・ジョブの列・async 関数の Trampoline と `await`・流れ。`tests/cases/13_async_order.js` が本物と同じ順になること、
-   async を使わないプログラムのトレースが変わらないこと（Phase 3 の骨組みと同じ確かめ）。その後で進捗に P4 の項目を作り、ループに回す
-2. push は田中さんの許可を取ってから（ADR-105 のコミット）
+1. P4-001〜007 をループに回すかを田中さんに聞く（起動は田中さんの依頼で）
+2. push は田中さんの許可を取ってから（骨組みのコミット）
 3. P3-005 で分かった、PyVisualizer の humanStep にも同じ抜け（全体の計算が、ほかの流れのイベントのはさまったループの範囲で止まる）があるかを見る（あれば台帳に XR を立てる）
 4. 残り（項目にしていない）：`yield*` で止まった外側の流れの行（Phase 5 の画面の前に決める）・ジェネレーターの中の名前の `yield` の構文エラー・`*constructor` の誤りの行・
    Phase 2 の「残り」（`arguments`・`BigInt`・Map の写し・関数の文字列・`static` の改行の残り）
