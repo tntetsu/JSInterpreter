@@ -283,9 +283,9 @@ test('日本語の説明：評価器が作る例外は、英語は本物と同�
   assert.match(ja('nope;').ja, /「nope」は宣言されていません/);
   assert.match(ja('const c = 1; c = 2;').ja, /const で宣言した「c」/);
   assert.match(ja('function f() { f(); } f();').ja, /深くなりすぎました（3,000 段）/);
-  // 利用者が作った例外・ホストの例外には日本語の説明がない
+  // 利用者が作った例外には日本語の説明がない。ホストの例外にはある（P2-104）
   assert.equal(ja('throw new Error("x");').ja, null);
-  assert.equal(ja('JSON.parse("{");').ja, null);
+  assert.match(ja('JSON.parse("{");').ja, /JSON の書き方が正しくありません：プロパティの名前/);
   assert.equal(errorInfo(5), null);
   assert.equal(errorInfo(null), null);
 });
@@ -566,4 +566,65 @@ test('Interpreter：記録しないで動かす（ステップ数の上限・深
   assert.equal(MAX_CALL_DEPTH, 3000);
   // 組み込みから呼ばれた関数は、入れ子の drive で動く。組み込みから new で呼ばれても動く
   assert.equal(run('function F(x) { this.x = x; }\nReflect.construct(F, [4]).x;').value, 4);
+});
+
+compareTest('ホストの演算・組み込みの例外（P2-104・ADR-102 の決定 4）：本物と同じ英語の文面', (same) => {
+  for (const e of ['1n + 1', '1 * 2n', '1n < Symbol()', '1n >>> 1n', '+1n', '1n / 0n', '1n % 0n', '2n ** -1n', "Symbol() + ''", 'Symbol() * 1',
+    '+Symbol()', '-Symbol()', '~Symbol()', "Symbol('a') + 1", 'null + Symbol()', 'Symbol() < 1', "'a' < Symbol()", '1n + 1.5',
+    '({ valueOf() { return {}; }, toString() { return {}; } }) + 1', "Object.create(null) + ''", 'Object.create(null) * 2',
+    '({ [Symbol.toPrimitive]: 1 }) + 1', '({ [Symbol.toPrimitive]() { return {}; } }) + 1', '({ [Symbol.toPrimitive]: "x" }) - 1', '({ [Symbol.toPrimitive]: true }) - 1',
+    '({ [Symbol.toPrimitive]: [] }) - 1', '({ [Symbol.toPrimitive]: 1n }) - 1', '({ valueOf: 1, toString: () => 2 }) * 3', '[1] instanceof { [Symbol.hasInstance]: "h" }',
+    '1 instanceof 2', '({}) instanceof {}', '({}) instanceof (() => 1)', '1 instanceof undefined', '({}) instanceof { [Symbol.hasInstance]: 1 }',
+    'Math.max(1n)', 'Number(Symbol())', "'a'.repeat(-1)", 'new Array(-1)', 'BigInt(1.5)', "BigInt('x')", 'JSON.stringify(1n)']) {
+    same(`console.log(1);\n${e};`);
+    same(`try { ${e}; } catch (e) { console.log(e.name, e.message); }`);
+  }
+  same('let x = 1n; x++; x + 1;');
+  same('let y = Symbol(); y++;');
+  same('let z = 1n; z += 1;');
+  same('let w = Symbol(); w -= 1;');
+  same('const o = {}; o.a = o; JSON.stringify(o);');
+  // 例外にならないもの（ToPrimitive を本物と同じ順に 1 回ずつ呼ぶ）
+  same(`const log = []; const m = (n, v) => ({ valueOf() { log.push(n + 'v'); return v; }, toString() { log.push(n + 's'); return String(v); } });
+console.log(m('a', 1) + m('b', 2), m('a', 3) > m('b', 4), m('a', 5) <= m('b', 6), m('a', 7) * m('b', 8), -m('c', 9), \`\${m('d', 10)}\`, log.join());`);
+  same(`const d = { [Symbol.toPrimitive](h) { return h === 'number' ? 1 : 'x'; } }; console.log(d + 1, d * 2, +d, d < 2, \`\${d}\`, new Date(0) + 1 === String(new Date(0)) + '1');`);
+  same(`console.log(1n + 2n, 7n / 2n, 7n % 3n, 2n ** 10n, 5n >> 1n, -3n, ~1n, 1n < 2, 2 > 1n, 'a' + 1n, [1] + 1, null + 1, true * 2, '3' - 1, 1 << 2, -1 >>> 28);
+class A { static [Symbol.hasInstance](v) { return v === 1; } } function F() {} const b = F.bind(null);
+console.log(1 instanceof A, new F() instanceof b, 1 instanceof F, [] instanceof Array);`);
+});
+
+compareTest('JSON.parse の例外（P2-104）：本物と同じ英語の文面', (same) => {
+  for (const t of ['{', '', 'abc', '{a:1}', '[1,]', '{"a":1,}', '[1 2]', '{"a" 1}', '"abc', '1 2', 'undefined', '{"a":1}x', '-', '1.', '1e',
+    '"\\\\x"', '"a\\tb"', '{"a": tru}', "{'a':1}", '[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, x]', '01', 'NaN',
+    '{\\n"a": [1,\\r\\n 2 3]}', '"\\\\u12x4"', '{"a":1 "b":2}', '[true 1]', '{"a": null x}', 'false]', '[1, 2, 3, 4, 5, x, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]', 'tru', '"\\\\']) {
+    same(`try { JSON.parse('${t}'); } catch (e) { console.log(e.name, e.message); }`);
+  }
+  same('JSON.parse(undefined);');
+  same('JSON.parse({});');
+  same('JSON.parse(Symbol());');
+  same('console.log(JSON.parse(\'{"a":[1,{"b":2}]}\', (k, v) => (typeof v === "number" ? v * 10 : v)), JSON.parse({ toString() { return "[1]"; } }), JSON.parse(5));');
+});
+
+test('ホストの例外の日本語の説明（P2-104）：見分けた例外・組み込みが投げた例外', () => {
+  const ja = (src) => { try { new JSDebugger(src); return null; } catch (e) { return e.messageJa; } };
+  assert.match(ja('1n + 1;'), /BigInt（1n などの n の付いた数）と、ふつうの数は混ぜて/);
+  assert.match(ja('Symbol() + "";'), /Symbol の値は文字列にできません/);
+  assert.match(ja('+1n;'), /単項の \+ は使えません/);
+  assert.match(ja('Object.create(null) + 1;'), /プリミティブ/);
+  assert.match(ja('({}) instanceof (() => 1);'), /prototype がありません/);
+  assert.match(ja('JSON.parse("[1 2]");'), /JSON の書き方が正しくありません：要素の後に , か ] を書きます（1 行目の 4 文字目）/);
+  assert.equal(ja('JSON.parse("");'), 'JSON の書き方が正しくありません：JSON が途中で終わっています');
+  assert.match(ja('JSON.stringify(1n);'), /BigInt は JSON にできません/);
+  assert.match(ja('const o = {}; o.o = o; JSON.stringify(o);'), /循環する/);
+  assert.match(ja('new Array(-1);'), /配列の長さ/);
+  assert.match(ja('"a".repeat(-1);'), /repeat の回数/);
+  assert.match(ja('BigInt(1.5);'), /整数でない数/);
+  assert.match(ja('BigInt("x");'), /BigInt にできません/);
+  assert.match(ja('Math.max(1n);'), /BigInt は、ここでは数として/);
+  assert.match(ja('Number(Symbol());'), /Symbol の値は、数や文字列に/);
+  assert.match(ja('Object.keys(null);'), /undefined・null は、オブジェクトとして/);
+  assert.match(ja('(1).toFixed(200);'), /桁の数が/);
+  assert.match(ja('[1].reduce((a, b) => a);') ?? '', /^$/);
+  assert.match(ja('[].reduce((a, b) => a);'), /組み込みの処理が TypeError を投げました/);
+  assert.match(ja('[1].map(5);'), /関数ではない値/);
 });

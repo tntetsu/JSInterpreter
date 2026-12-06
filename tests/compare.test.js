@@ -99,6 +99,7 @@ const EXPECTED = {
   '11_hoisting.js': ['D-007'], '12_array_holes.js': ['D-008'], '13_async_order.js': ['D-010'],
   '14_sloppy_mode.js': ['D-012'], '15_use_strict.js': [], '16_class_features.js': ['D-001', 'D-009'],
   '17_sloppy_details.js': ['D-007', 'D-012'], '18_strict_details.js': ['D-007'], '19_console.js': ['D-007'],
+  '20_host_errors.js': [],
 };
 
 /** tests/cases の例ごとの、新しい JS 版の違い（違いの一覧の番号）。空 = 本物と同じ（出力・例外・変数の状態の変化） */

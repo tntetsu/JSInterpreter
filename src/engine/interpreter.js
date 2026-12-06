@@ -22,6 +22,10 @@ import { drive, ReturnSignal, BreakSignal, ContinueSignal } from '../core/index.
 import { Env, TDZ } from './environment.js';
 import { format, formatTable, inspect } from './inspect.js';
 import { JSUnsupportedError, runtimeError, attachLoc, setThrowLoc } from './errors.js';
+import { binaryOp, unaryOp, toNumeric, jsonParse, hostErrorJa } from './host-errors.js';
+
+/** ホストの組み込み・演算が投げた例外に、場所と日本語の説明を付ける（評価器・利用者が作った例外は変えない） */
+const hostFail = (e, loc) => attachLoc(e, loc, e instanceof Error ? hostErrorJa(e) : null);
 
 /**
  * 呼び出しの深さの上限（違いの一覧の D-005：本物は約 1 万段。記録が大きくなりすぎないように浅くする。GoVisualizer と同じ 3,000）
@@ -574,9 +578,10 @@ export class Interpreter {
     const info = FUNCS.get(f);
     if (!info) {
       try {
+        if (f === JSON.parse) return jsonParse(args[0], args[1], callNode?.loc ?? null);
         return Reflect.apply(f, thisArg, args);
       } catch (e) {
-        if (callNode && !isFatal(e)) attachLoc(e, callNode.loc);
+        if (callNode && !isFatal(e)) hostFail(e, callNode.loc);
         throw e;
       }
     }
@@ -642,7 +647,7 @@ export class Interpreter {
       try {
         obj = Reflect.construct(f, args, newTarget);
       } catch (e) {
-        if (newNode && !isFatal(e)) attachLoc(e, newNode.loc);
+        if (newNode && !isFatal(e)) hostFail(e, newNode.loc);
         throw e;
       }
       if (newNode && ERROR_CTORS.has(f)) attachLoc(obj, newNode.loc);
@@ -929,7 +934,7 @@ export class Interpreter {
       try {
         return Reflect.get(proto, ref.key, ref.obj);
       } catch (e) {
-        if (!isFatal(e)) attachLoc(e, node.loc);
+        if (!isFatal(e)) hostFail(e, node.loc);
         throw e;
       }
     }
@@ -951,7 +956,7 @@ export class Interpreter {
       try {
         Reflect.set(Object.getPrototypeOf(ref.home) ?? {}, ref.key, value, ref.obj);
       } catch (e) {
-        if (!isFatal(e)) attachLoc(e, node.loc);
+        if (!isFatal(e)) hostFail(e, node.loc);
         throw e;
       }
       return;
@@ -998,7 +1003,7 @@ export class Interpreter {
     try {
       return obj[key];
     } catch (e) {
-      if (!isFatal(e)) attachLoc(e, node.loc);
+      if (!isFatal(e)) hostFail(e, node.loc);
       throw e;
     }
   }
@@ -1014,7 +1019,7 @@ export class Interpreter {
     try {
       ok = Reflect.set(Object(obj), key, value, obj);
     } catch (e) {
-      if (!isFatal(e)) attachLoc(e, node.loc);
+      if (!isFatal(e)) hostFail(e, node.loc);
       throw e;
     }
     if (ok || !env.strict) return;
@@ -1188,19 +1193,7 @@ function objectLabel(obj) {
   return `object '#<${obj.constructor?.name ?? 'Object'}>'`;
 }
 
-const toNumeric = (v) => (typeof v === 'bigint' ? v : Number(v));
 
-function binary(op, a, b) {
-  switch (op) {
-    case '+': return a + b; case '-': return a - b; case '*': return a * b; case '/': return a / b; case '%': return a % b; case '**': return a ** b;
-    case '<': return a < b; case '>': return a > b; case '<=': return a <= b; case '>=': return a >= b;
-    case '==': return a == b; case '!=': return a != b; case '===': return a === b; case '!==': return a !== b; // eslint-disable-line eqeqeq
-    case '&': return a & b; case '|': return a | b; case '^': return a ^ b; case '<<': return a << b; case '>>': return a >> b; case '>>>': return a >>> b;
-    case 'in': return a in b;
-    case 'instanceof': return a instanceof b;
-  }
-  throw new Error(`評価器の誤り：二項演算子 ${op}`);
-}
 
 // ─── ノードごとの評価（this は Interpreter） ─────────────────────────────────────
 
@@ -1537,10 +1530,14 @@ const HANDLERS = {
     }
     const v = yield this.ev(n.argument, env);
     switch (n.operator) {
-      case '-': return -v;
-      case '+': return +v;
+      case '-': case '+': case '~':
+        try {
+          return unaryOp(n.operator, v, n.loc);
+        } catch (e) {
+          if (!isFatal(e)) hostFail(e, n.loc);
+          throw e;
+        }
       case '!': return !v;
-      case '~': return ~v;
       case 'typeof': return typeof v;
       case 'void': return undefined;
     }
@@ -1556,7 +1553,12 @@ const HANDLERS = {
       ref = yield this.evRef(a, env);
       old = yield this.refGet(ref, a);
     }
-    old = toNumeric(old);
+    try {
+      old = toNumeric(old, n.loc);
+    } catch (e) {
+      if (!isFatal(e)) hostFail(e, n.loc);
+      throw e;
+    }
     const one = typeof old === 'bigint' ? 1n : 1;
     const next = n.operator === '++' ? old + one : old - one;
     if (a.type === 'Identifier') yield this.assignName(a, next, env);
@@ -1581,9 +1583,9 @@ const HANDLERS = {
         'in の右は、オブジェクトにします', n.loc);
     }
     try {
-      return binary(n.operator, a, b);
+      return binaryOp(n.operator, a, b, n.loc);
     } catch (e) {
-      if (!isFatal(e)) attachLoc(e, n.loc);
+      if (!isFatal(e)) hostFail(e, n.loc);
       throw e;
     }
   },
@@ -1688,9 +1690,9 @@ const HANDLERS = {
 /** 複合代入（+= など）の演算 */
 Interpreter.prototype.compound = function (op, cur, r, n) {
   try {
-    return binary(op.slice(0, -1), cur, r);
+    return binaryOp(op.slice(0, -1), cur, r, n.loc);
   } catch (e) {
-    if (!isFatal(e)) attachLoc(e, n.loc);
+    if (!isFatal(e)) hostFail(e, n.loc);
     throw e;
   }
 };

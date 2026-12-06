@@ -1,0 +1,307 @@
+/**
+ * host-errors.js — ホストの演算・組み込みが投げる例外を、ホストに頼らずに作る（ADR-102 の決定 4。P2-104）
+ *
+ * 値はホストの値なので、演算（+ や <）・組み込み（JSON.parse）はホストが動かす。ホストが投げる例外の文面はブラウザごとに違う
+ * （Firefox・Safari）ので、例外になる場合を評価器がその場で見分けて、V8 と同じ英語の文面と日本語の説明の対の例外を投げる。
+ * - 演算子：オブジェクトをプリミティブにする（ToPrimitive）所も自前で動かし（valueOf・toString・Symbol.toPrimitive を本物と同じ順に 1 回ずつ呼ぶ）、
+ *   プリミティブどうしになってから、例外になる組み合わせ（BigInt と数を混ぜる・Symbol を数や文字列にするなど）を見分ける。
+ *   例外にならないと分かってから、ホストに計算させる
+ * - JSON.parse：ホストが失敗したら、自前の読み取りで失敗した所を探し、V8 と同じ文面を作る
+ * - そのほか（見分けていない組み込みの例外）は、ホストの文面のまま、日本語の説明は hostErrorJa の決まった形
+ */
+
+import { runtimeError } from './errors.js';
+
+const fail = (Ctor, en, ja, loc) => { throw runtimeError(Ctor, en, ja, loc); };
+
+const isObj = (v) => v !== null && (typeof v === 'object' || typeof v === 'function');
+
+/** V8 の「関数ではない」の値の書き方（Symbol.toPrimitive などが関数でないとき。number 1・string "x"・object など） */
+function calleeText(v) {
+  if (typeof v === 'string') return `string "${v}"`;
+  if (typeof v === 'number' || typeof v === 'boolean') return `${typeof v} ${v}`;
+  return typeof v;   // object・bigint・symbol（null・undefined は呼ぶ側で除く）
+}
+
+/** ECMAScript の ToPrimitive（hint は 'default'・'number'・'string'） */
+export function toPrimitive(v, hint, loc) {
+  if (!isObj(v)) return v;
+  const exotic = v[Symbol.toPrimitive];
+  if (exotic !== undefined && exotic !== null) {
+    if (typeof exotic !== 'function') fail(TypeError, `${calleeText(exotic)} is not a function`, 'Symbol.toPrimitive は関数にします', loc);
+    const r = exotic.call(v, hint);
+    if (isObj(r)) fail(TypeError, 'Cannot convert object to primitive value', CONVERT_JA, loc);
+    return r;
+  }
+  for (const name of hint === 'string' ? ['toString', 'valueOf'] : ['valueOf', 'toString']) {
+    const m = v[name];
+    if (typeof m === 'function') {
+      const r = m.call(v);
+      if (!isObj(r)) return r;
+    }
+  }
+  return fail(TypeError, 'Cannot convert object to primitive value', CONVERT_JA, loc);
+}
+
+const CONVERT_JA = 'オブジェクトを、数や文字列（プリミティブ）に変えられません（valueOf・toString がない、またはオブジェクトを返します）';
+const SYMBOL_NUMBER = ['Cannot convert a Symbol value to a number', 'Symbol の値は数にできません'];
+const SYMBOL_STRING = ['Cannot convert a Symbol value to a string', 'Symbol の値は文字列にできません（String(s) か s.description で文字列にします）'];
+const MIX = ['Cannot mix BigInt and other types, use explicit conversions',
+  'BigInt（1n などの n の付いた数）と、ふつうの数は混ぜて計算できません（BigInt(x) か Number(x) で、どちらかにそろえます）'];
+
+/** ToNumeric（プリミティブになった後） */
+function toNumericPrim(p, loc) {
+  if (typeof p === 'symbol') fail(TypeError, ...SYMBOL_NUMBER, loc);
+  return typeof p === 'bigint' ? p : Number(p);
+}
+
+const ARITH = new Set(['-', '*', '/', '%', '**', '&', '|', '^', '<<', '>>', '>>>']);
+const RELATIONAL = new Set(['<', '>', '<=', '>=']);
+
+/** 二項演算子（== と === はホストに任せる。in は呼ぶ側が確かめる） */
+export function binaryOp(op, a, b, loc) {
+  if (op === '+') {
+    const pa = toPrimitive(a, 'default', loc);
+    const pb = toPrimitive(b, 'default', loc);
+    if (typeof pa === 'string' || typeof pb === 'string') {
+      if (typeof pa === 'symbol' || typeof pb === 'symbol') fail(TypeError, ...SYMBOL_STRING, loc);
+      return pa + pb;
+    }
+    return numeric('+', toNumericPrim(pa, loc), toNumericPrim(pb, loc), loc);
+  }
+  if (ARITH.has(op)) {
+    const pa = toPrimitive(a, 'number', loc);
+    const pb = toPrimitive(b, 'number', loc);
+    return numeric(op, toNumericPrim(pa, loc), toNumericPrim(pb, loc), loc);
+  }
+  if (RELATIONAL.has(op)) {
+    // > と <= は右から比べる（LeftFirst が偽）が、ToPrimitive は左から
+    const pa = toPrimitive(a, 'number', loc);
+    const pb = toPrimitive(b, 'number', loc);
+    if (typeof pa === 'symbol' || typeof pb === 'symbol') fail(TypeError, ...SYMBOL_NUMBER, loc);
+    switch (op) { case '<': return pa < pb; case '>': return pa > pb; case '<=': return pa <= pb; default: return pa >= pb; }
+  }
+  if (op === 'instanceof') return instanceOf(a, b, loc);
+  switch (op) {
+    case '==': return a == b; case '!=': return a != b; case '===': return a === b; case '!==': return a !== b; // eslint-disable-line eqeqeq
+    case 'in': return a in b;
+  }
+  throw new Error(`評価器の誤り：二項演算子 ${op}`);
+}
+
+/** 数どうし（どちらも number か bigint） */
+function numeric(op, x, y, loc) {
+  if (typeof x !== typeof y) fail(TypeError, ...MIX, loc);
+  if (typeof x === 'bigint') {
+    if (op === '>>>') fail(TypeError, 'BigInts have no unsigned right shift, use >> instead', 'BigInt には >>> が使えません（>> を使います）', loc);
+    if ((op === '/' || op === '%') && y === 0n) fail(RangeError, 'Division by zero', 'BigInt は 0n で割れません', loc);
+    if (op === '**' && y < 0n) fail(RangeError, 'undefined must be positive', 'BigInt の ** の右（指数）は、0n 以上にします', loc);
+  }
+  switch (op) {
+    case '+': return x + y; case '-': return x - y; case '*': return x * y; case '/': return x / y; case '%': return x % y; case '**': return x ** y;
+    case '&': return x & y; case '|': return x | y; case '^': return x ^ y; case '<<': return x << y; case '>>': return x >> y; default: return x >>> y;
+  }
+}
+
+/** 単項の - + ~ */
+export function unaryOp(op, v, loc) {
+  const p = toPrimitive(v, 'number', loc);
+  if (op === '+') {
+    if (typeof p === 'bigint') fail(TypeError, 'Cannot convert a BigInt value to a number', 'BigInt に単項の + は使えません（Number(x) で数にします）', loc);
+    if (typeof p === 'symbol') fail(TypeError, ...SYMBOL_NUMBER, loc);
+    return +p;
+  }
+  const x = toNumericPrim(p, loc);
+  return op === '-' ? -x : ~x;
+}
+
+/** ++ と -- の前の値（ToNumeric） */
+export function toNumeric(v, loc) {
+  return toNumericPrim(toPrimitive(v, 'number', loc), loc);
+}
+
+const HAS_INSTANCE = Function.prototype[Symbol.hasInstance];
+
+/** instanceof（ECMAScript の InstanceofOperator） */
+function instanceOf(a, b, loc) {
+  if (!isObj(b)) fail(TypeError, "Right-hand side of 'instanceof' is not an object", 'instanceof の右は、クラスか関数にします', loc);
+  const h = b[Symbol.hasInstance];
+  if (h !== undefined && h !== null && h !== HAS_INSTANCE) {
+    if (typeof h !== 'function') fail(TypeError, `${calleeText(h)} is not a function`, 'Symbol.hasInstance は関数にします', loc);
+    return Boolean(h.call(b, a));
+  }
+  if (typeof b !== 'function') fail(TypeError, "Right-hand side of 'instanceof' is not callable", 'instanceof の右は、クラスか関数にします', loc);
+  if (!isObj(a)) return false;
+  try {
+    return a instanceof b;
+  } catch (e) {
+    // 残りの例外は、関数（bind した関数は元の関数）の prototype がオブジェクトでないときだけ
+    if (!(e instanceof TypeError)) throw e;
+    return fail(TypeError, `Function has non-object prototype '${String(b.prototype)}' in instanceof check`,
+      'instanceof の右の関数には prototype がありません（アロー関数・メソッドは instanceof の右に使えません）', loc);
+  }
+}
+
+// ─── JSON.parse ──────────────────────────────────────────────────────────────
+
+const SPECIAL = new Set(['NaN', 'Infinity', 'undefined', '[object Object]']);
+const JSON_JA = 'JSON の書き方が正しくありません';
+
+/** JSON.parse の代わり（ホストが失敗したときだけ、自前で V8 と同じ文面を作る） */
+export function jsonParse(text, reviver, loc) {
+  if (typeof text === 'symbol') fail(TypeError, ...SYMBOL_STRING, loc);
+  const src = String(toPrimitive(text, 'string', loc));
+  let value;
+  try {
+    value = JSON.parse(src);
+  } catch {
+    const [en, ja] = jsonError(src);
+    fail(SyntaxError, en, `${JSON_JA}：${ja}`, loc);
+  }
+  return typeof reviver === 'function' ? JSON.parse(src, reviver) : value;
+}
+
+/** 読めない JSON の、V8 と同じ英語の文面と日本語の説明 */
+export function jsonError(s) {
+  let i = 0;
+  const at = (p, en, ja, where = ' in JSON') => {
+    const before = s.slice(0, p).split(/\r\n|\r|\n/);
+    return { en: `${en}${where} at position ${p} (line ${before.length} column ${before[before.length - 1].length + 1})`, ja: `${ja}（${before.length} 行目の ${before[before.length - 1].length + 1} 文字目）` };
+  };
+  const stop = (r) => { throw r; };
+  const ws = () => { while (i < s.length && ' \t\n\r'.includes(s[i])) i++; };
+  const isDigit = (c) => c >= '0' && c <= '9';
+  const unexpected = (expected = null) => {
+    if (expected) stop(at(i, ...expected));
+    if (i >= s.length) stop({ en: 'Unexpected end of JSON input', ja: 'JSON が途中で終わっています' });
+    const c = s[i];
+    if (isDigit(c) || c === '-') stop(at(i, 'Unexpected number', '思いがけない所に数があります'));
+    if (c === '"') stop(at(i, 'Unexpected string', '思いがけない所に文字列があります'));
+    if (SPECIAL.has(s)) stop({ en: `"${s}" is not valid JSON`, ja: `「${s}」は JSON ではありません` });
+    const N = 10;
+    let ctx;
+    if (s.length <= 2 * N) ctx = `"${s}"`;
+    else if (i < N) ctx = `"${s.slice(0, i + N)}"...`;
+    else if (i >= s.length - N) ctx = `..."${s.slice(i - N)}"`;
+    else ctx = `..."${s.slice(i - N, i + N)}"...`;
+    stop({ en: `Unexpected token '${c}', ${ctx} is not valid JSON`, ja: `思いがけない文字「${c}」があります` });
+  };
+  const string = () => {
+    i++;
+    for (;;) {
+      if (i >= s.length) stop(at(i, 'Unterminated string', '文字列が " で閉じていません'));
+      const c = s[i];
+      if (c === '"') { i++; return; }
+      if (c < ' ') stop(at(i, 'Bad control character in string literal', '文字列の中に、改行・タブなどの文字をそのまま書けません（\\n・\\t と書きます）'));
+      if (c === '\\') {
+        i++;
+        const e = s[i];
+        if (e === 'u') {
+          for (let k = 1; k <= 4; k++) {
+            if (!/[0-9a-fA-F]/.test(s[i + k] ?? '')) { i += k; stop(at(i, 'Bad Unicode escape', '\\u の後は 16 進数の 4 桁にします')); }
+          }
+          i += 5;
+          continue;
+        }
+        if (e === undefined) unexpected();
+        if (!'"\\/bfnrt'.includes(e)) stop(at(i, 'Bad escaped character', '\\ の後に書けない文字があります'));
+      }
+      i++;
+    }
+  };
+  const number = () => {
+    if (s[i] === '-') {
+      i++;
+      if (!isDigit(s[i] ?? '')) stop(at(i, 'No number after minus sign', '- の後に数がありません'));
+    }
+    if (s[i] === '0') {
+      i++;
+      if (isDigit(s[i] ?? '')) unexpected();
+    } else {
+      while (isDigit(s[i] ?? '')) i++;
+    }
+    if (s[i] === '.') {
+      i++;
+      if (!isDigit(s[i] ?? '')) stop(at(i, 'Unterminated fractional number', '. の後に数がありません'));
+      while (isDigit(s[i] ?? '')) i++;
+    }
+    if (s[i] === 'e' || s[i] === 'E') {
+      i++;
+      if (s[i] === '+' || s[i] === '-') i++;
+      if (!isDigit(s[i] ?? '')) stop(at(i, 'Exponent part is missing a number', 'e の後に数がありません'));
+      while (isDigit(s[i] ?? '')) i++;
+    }
+  };
+  const value = () => {
+    ws();
+    const c = s[i];
+    if (c === '"') return string();
+    if (c === '-' || isDigit(c ?? '')) return number();
+    if (c === '{') {
+      i++; ws();
+      if (s[i] === '}') { i++; return; }
+      for (let first = true; ; first = false) {
+        if (s[i] !== '"') {
+          unexpected(first ? ['Expected property name or \'}\'', 'プロパティの名前（" で囲む）か } を書きます']
+            : ['Expected double-quoted property name', 'プロパティの名前は " で囲みます（最後の , の後には書けません）']);
+        }
+        string(); ws();
+        if (s[i] !== ':') unexpected(["Expected ':' after property name", 'プロパティの名前の後に : を書きます']);
+        i++;
+        value(); ws();
+        if (s[i] === '}') { i++; return; }
+        if (s[i] !== ',') unexpected(["Expected ',' or '}' after property value", '値の後に , か } を書きます']);
+        i++; ws();
+      }
+    }
+    if (c === '[') {
+      i++; ws();
+      if (s[i] === ']') { i++; return; }
+      for (;;) {
+        value(); ws();
+        if (s[i] === ']') { i++; return; }
+        if (s[i] !== ',') unexpected(["Expected ',' or ']' after array element", '要素の後に , か ] を書きます']);
+        i++;
+      }
+    }
+    for (const word of ['true', 'false', 'null']) {
+      if (c === word[0]) {
+        for (const ch of word) {
+          if (s[i] !== ch) unexpected();
+          i++;
+        }
+        return;
+      }
+    }
+    return unexpected();
+  };
+  try {
+    value(); ws();
+    // 値が最後まで読めたのにホストが失敗したのは、後ろに余計な文字があるとき
+    stop(at(i, 'Unexpected non-whitespace character after JSON', 'JSON の後に、余計な文字があります', ''));
+  } catch (r) {
+    return [r.en, r.ja];   // stop が投げたもの（読み取りは利用者のコードを呼ばないので、ほかの例外は出ない）
+  }
+}
+
+// ─── 見分けていない組み込みの例外 ──────────────────────────────────────────────
+
+/** 組み込みが投げた例外の日本語の説明（よく出るものは文面から。ほかは決まった形） */
+export function hostErrorJa(e) {
+  const m = e.message;
+  const table = [
+    [/^Do not know how to serialize a BigInt/, 'BigInt は JSON にできません'],
+    [/^Converting circular structure to JSON/, '自分自身を中に持つ（循環する）オブジェクトは JSON にできません'],
+    [/^Invalid array length/, '配列の長さは 0 以上の整数にします'],
+    [/^Invalid count value/, 'repeat の回数は 0 以上の有限の数にします'],
+    [/cannot be converted to a BigInt because it is not an integer/, '整数でない数は BigInt にできません'],
+    [/^Cannot convert .* to a BigInt/, 'この値は BigInt にできません'],
+    [/^Cannot convert a BigInt value to a number/, 'BigInt は、ここでは数として使えません（Number(x) で数にします）'],
+    [/^Cannot convert a Symbol value to a (number|string)/, 'Symbol の値は、数や文字列にできません'],
+    [/^Cannot convert undefined or null to object/, 'undefined・null は、オブジェクトとして使えません'],
+    [/digits argument must be between/, '桁の数が、使える範囲の外です'],
+    [/is not a function/, '関数ではない値を、関数として呼び出しました'],
+  ];
+  for (const [re, ja] of table) if (re.test(m)) return ja;
+  return `組み込みの処理が ${e.name} を投げました`;
+}
