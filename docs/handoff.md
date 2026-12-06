@@ -29,6 +29,10 @@
   例は `tests/engine-eval.test.js`・`tests/engine-parse.test.js` の「P3-002」。
   残り（項目にしていない）：**ジェネレーターの中の名前の yield**（`const yield = 1`・`function* g(yield)`・`yield = 1`・`(yield) => 1`・`yield\n* 2`）を本物は構文エラーにするが、新しいエンジンは通す。
   **Lezer の誤りより前の** `*constructor` の誤り（`class A { *constructor() {}\n y = 2 +; }` は本物が constructor の行、新しいエンジンは後の行。parse.js の早い誤りの順の仕組みに入れる）
+- **P3-003（決定 7 の表示）は済み**（ループ）：利用者のジェネレーター関数の [[Prototype]] は自前の %GeneratorFunction.prototype%（`generators.js` の `fnProto`。constructor は自前の
+  `GeneratorFunction`。呼ぶと Function と同じく JSUnsupportedError で、行は呼んだ所）。`inspect.js` を Node の `getPrefix`・`getFunctionBase`・`addPrototypeProperties` に合わせた
+  （toStringTag の `Object [Generator] {}`・`[GeneratorFunction: g]`・showHidden でプロトタイプの関数でない名前・null プロトタイプの名前）。例は `tests/engine-inspect.test.js`・`tests/engine-eval.test.js` の「P3-003」。
+  残り（項目にしていない）：null プロトタイプの Map・Set（`instanceof` で見分けるので Object と書く）。利用者の async 関数は Phase 4 まで `[Function: f]`（本物は `[AsyncFunction: f]`）
 - ループ：仕様 [loops/README.md](loops/README.md)・指示 [loops/prompt.md](loops/prompt.md)・[loops/inbox.md](loops/inbox.md)（「まだ」はない）。起動は田中さんの依頼で、人のセッションが `node scripts/loop.mjs --items N` を裏で流す
 
 ### 次にやること

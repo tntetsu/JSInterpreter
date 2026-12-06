@@ -1042,6 +1042,25 @@ compareTest('P3-002（ADR-104 の決定 3 の残り）：finally の中の yield
   same('class C { *m() {} }\ntry { new (new C().m)(); } catch (e) { console.log(e.name, e.message); }');
 });
 
+compareTest('ジェネレーターの表示（P3-003。ADR-104 の決定 7）：console.log・%o・console.dir・継ぎ先の %GeneratorFunction.prototype%', (same) => {
+  same('function* g(a) { yield a; }\nconst it = g(1);\nconsole.log(it, g, [g, it], { g, it });\nconsole.log("%o", it);\nconsole.log("%o", g);\nconsole.log("%o", [g]);\nconsole.dir(it);\nconsole.dir(g);\nconsole.dir(it, { showHidden: true });\nconsole.dir(g, { depth: 0, showHidden: true });\nconsole.log({ a: { b: { c: { it, g } } } }, [[[[it]]]]);\nit.x = 1;\ng.y = 2;\nconsole.log(it, g);');
+  same('const anon = function* () {};\nconsole.log(anon, function* () {});\nclass A { *m() {} static *s() {} }\nconsole.log(new A().m, A.s);\nconst o = { *k() {} };\nconsole.log(o.k, o.k());\nconst ga = function* () {};\nga.prototype = null;\nconsole.log(ga());');
+  same('function* g() {}\nconst GP = Object.getPrototypeOf(g);\nconsole.log(GP === Object.getPrototypeOf(function* () {}), GP, Object.getOwnPropertyNames(GP));\nconsole.log(Object.prototype.toString.call(g), Object.prototype.toString.call(g()), String(GP[Symbol.toStringTag]));\nconsole.log(g.prototype, Object.getPrototypeOf(g()) === g.prototype, GP.prototype === Object.getPrototypeOf(g.prototype), Object.getPrototypeOf(g()).constructor);\nconst GF = GP.constructor;\nconsole.log(GF, GF.name, GF.length, String(GF), Object.getPrototypeOf(GF) === Object.getPrototypeOf(Object), GF.prototype === GP, g instanceof GF, g() instanceof g);\nconsole.log(Object.getOwnPropertyDescriptor(GF, "prototype"));');
+  // toStringTag を持つ物・showHidden のプロトタイプの名前（ジェネレーターに限らない。Node の書き方）
+  same('class C { get x() { return 1; } m() {} }\nC.prototype.y = 5;\nconsole.log("%o", new C());\nconsole.dir(new C(), { showHidden: true });\nconst tg = { [Symbol.toStringTag]: "T" };\nconsole.log(tg, Object.create(tg), [tg]);\nclass Q { get [Symbol.toStringTag]() { return "QQ"; } }\nconsole.log(new Q(), [new Q()]);\nconsole.log("%o", new Q());\nconst nm = Object.create(null);\nObject.defineProperty(nm, Symbol.toStringTag, { value: "N" });\nconsole.log(nm, { a: { b: { c: nm } } });\nconsole.log("%o", nm);');
+});
+
+test('GeneratorFunction（文字列からジェネレーター関数を作る）は、Function と同じく、まだ対応しない（呼んだ行）', () => {
+  for (const src of ['function* g() {}\nconst GF = Object.getPrototypeOf(g).constructor;\ntry { GF("yield 1"); } catch (e) { console.log("caught"); }',
+    'function* g() {}\nnew (Object.getPrototypeOf(g).constructor)("yield 1");']) {
+    const r = runNext(src);
+    assert.deepEqual(r.logs, []);
+    assert.deepEqual(r.error, { name: 'UnsupportedError', message: 'GeneratorFunction is not supported yet', line: src.split('\n').length });
+  }
+  assert.throws(() => new JSDebugger('function* g() {}\nObject.getPrototypeOf(g).constructor();'),
+    (e) => e.cause instanceof JSUnsupportedError && /GeneratorFunction（文字列からジェネレーター関数を作る） はまだ対応していません/.test(e.cause.message));
+});
+
 /** トレースの流れの欄を短く書く（id:状態、つながっている流れ） */
 const flowSummary = (ev) => ev.flows && ev.flows.map(f => `${f.id}:${f.name}:${f.state}${f.joinedTo ? `^${f.joinedTo}@${f.base}` : ''}${f.vars ? '+vars' : ''}`).join(' ');
 

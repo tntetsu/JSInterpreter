@@ -58,7 +58,7 @@ export function functionInfo(f) {
   const info = FUNCS.get(f);
   if (!info) return null;
   if (info.kind === 'class') return { kind: 'class', name: f.name, extends: info.derived ? Object.getPrototypeOf(f)?.name || null : null };
-  return { kind: 'function', name: f.name };
+  return { kind: 'function', name: f.name, generator: info.node.generator === true };
 }
 
 const isObject = (v) => v !== null && (typeof v === 'object' || typeof v === 'function');
@@ -667,7 +667,10 @@ export class Interpreter {
     Object.defineProperty(f, 'name', { value: name, configurable: true });
     Object.defineProperty(f, 'length', { value: length, configurable: true });
     // ジェネレーター関数の prototype：作るジェネレーターの物のプロトタイプ（%GeneratorPrototype% を継ぐ。ADR-104 の決定 1）
-    if (node.generator) Object.defineProperty(f, 'prototype', { value: Object.create(this.generatorPrototype), writable: true, enumerable: false, configurable: false });
+    if (node.generator) {
+      Object.defineProperty(f, 'prototype', { value: Object.create(this.generatorPrototype), writable: true, enumerable: false, configurable: false });
+      Object.setPrototypeOf(f, this.generatorPrototype.constructor);   // %GeneratorFunction.prototype%（ADR-104 の決定 7）
+    }
     // 名前のある関数の式は、自分の名前で自分を指せる
     let scope = closure;
     if (node.type === 'FunctionExpression' && node.id) {
@@ -722,6 +725,7 @@ export class Interpreter {
         return hostApply(f, thisArg, args);   // f.toString()・String(f) は利用者の関数のソース（P2-106）
       } catch (e) {
         if (callNode && !isFatal(e)) hostFail(e, callNode.loc);
+        if (callNode && e instanceof JSUnsupportedError) e.loc ??= callNode.loc;   // 組み込みがまだ扱わない（GeneratorFunction など）
         throw e;
       }
     }
@@ -898,6 +902,7 @@ export class Interpreter {
         obj = Reflect.construct(f, args, newTarget);
       } catch (e) {
         if (newNode && !isFatal(e)) hostFail(e, newNode.loc);
+        if (newNode && e instanceof JSUnsupportedError) e.loc ??= newNode.loc;
         throw e;
       }
       if (newNode && ERROR_CTORS.has(f)) attachLoc(obj, newNode.loc);

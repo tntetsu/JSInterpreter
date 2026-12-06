@@ -55,13 +55,72 @@ function formatPrimitive(v) {
  * プロトタイプの鎖をたどって、constructor の名前を探す（なければ null）。
  * Node と同じく、obj がその constructor のインスタンスであるものだけ（関数の prototype のオブジェクト自身は Object）
  */
-function constructorName(obj) {
+function constructorName(obj, ctx = null, recurseTimes = 0, protoProps = undefined) {
+  let firstProto;
   for (let p = obj; p !== null; p = Object.getPrototypeOf(p)) {
     const d = Object.getOwnPropertyDescriptor(p, 'constructor');
-    if (d && typeof d.value === 'function' && d.value.name !== '' && isInstance(obj, d.value)) return d.value.name;
+    if (d && typeof d.value === 'function' && d.value.name !== '' && isInstance(obj, d.value)) {
+      if (protoProps !== undefined && (firstProto !== p || !BUILTIN_OBJECTS.has(d.value.name))) {
+        addPrototypeProperties(ctx, obj, firstProto || obj, recurseTimes, protoProps);
+      }
+      return d.value.name;
+    }
+    if (firstProto === undefined) firstProto = Object.getPrototypeOf(p);
   }
   return null;
 }
+
+/** 組み込みの物の名前（Node と同じく、グローバルの大文字で始まる名前）。showHidden でプロトタイプの名前を書くのは、ここまで */
+const BUILTIN_OBJECTS = new Set(Object.getOwnPropertyNames(globalThis).filter(e => /^[A-Z][a-zA-Z0-9]+$/.test(e)));
+
+/**
+ * showHidden のとき、プロトタイプ（3 段まで・組み込みの手前まで）の関数でない名前も書く（Node の addPrototypeProperties）。
+ * 例：ジェネレーターの物の %o は、%GeneratorPrototype% の [Symbol(Symbol.toStringTag)]: 'Generator' も書く
+ */
+function addPrototypeProperties(ctx, main, obj, recurseTimes, output) {
+  let keys;
+  let keySet;
+  for (let depth = 0; depth < 3; depth++) {
+    if (depth !== 0 || main === obj) {
+      obj = Object.getPrototypeOf(obj);
+      if (obj === null) return;
+      const d = Object.getOwnPropertyDescriptor(obj, 'constructor');
+      if (d !== undefined && typeof d.value === 'function' && BUILTIN_OBJECTS.has(d.value.name)) return;
+    }
+    if (depth === 0) keySet = new Set();
+    else for (const k of keys) keySet.add(k);
+    keys = Reflect.ownKeys(obj);
+    ctx.seen.push(main);
+    for (const key of keys) {
+      if (key === 'constructor' || Object.prototype.hasOwnProperty.call(main, key) || (depth !== 0 && keySet.has(key))) continue;
+      const desc = Object.getOwnPropertyDescriptor(obj, key);
+      if (typeof desc.value === 'function') continue;
+      output.push(formatProperty(ctx, obj, recurseTimes, key, false));
+    }
+    ctx.seen.pop();
+  }
+}
+
+/** 名前の前に付ける「constructor の名前 [toStringTag]」（Node の getPrefix） */
+function getPrefix(ctor, tag, fallback, size = '') {
+  if (ctor === null) {
+    if (tag !== '' && fallback !== tag) return `[${fallback}${size}: null prototype] [${tag}] `;
+    return `[${fallback}${size}: null prototype] `;
+  }
+  if (tag !== '' && ctor !== tag) return `${ctor}${size} [${tag}] `;
+  return `${ctor}${size} `;
+}
+
+/**
+ * ホストのジェネレーター関数か（評価器の関数は fnInfo が答える）。継ぎ先は書き換えられるので、ソースの書き出しで見る
+ * （function* g・メソッドの *m。async function* は AsyncGeneratorFunction なので含めない）
+ */
+const GAP = String.raw`(?:\s|\/\*[\s\S]*?\*\/|\/\/[^\n]*\n)*`;
+const HOST_GENERATOR_SOURCE = new RegExp(`^(?:function${GAP})?\\*`);
+const isHostGeneratorFunction = (f) => HOST_GENERATOR_SOURCE.test(Function.prototype.toString.call(f));
+/** ホストの async 関数か（Phase 4 まで、評価器の async 関数はふつうの関数と同じに書く） */
+const HOST_ASYNC_PROTOTYPES = [Object.getPrototypeOf(async function () {}), Object.getPrototypeOf(async function* () {})];
+const isHostAsyncFunction = (f) => HOST_ASYNC_PROTOTYPES.some(p => p.isPrototypeOf(f));
 
 function isInstance(obj, ctor) {
   try { return obj instanceof ctor; } catch { return false; }
@@ -109,68 +168,86 @@ function formatValue(ctx, v, recurseTimes) {
   return formatRaw(ctx, v, recurseTimes);
 }
 
-function functionBase(ctx, f) {
+/**
+ * 関数の書き方（Node の getFunctionBase）。ジェネレーター関数は [GeneratorFunction: g]（ADR-104 の決定 7）。
+ * constructor の名前が種類と違えば後ろに書き、toStringTag が constructor の名前と違えば [tag] を書く
+ */
+function functionBase(ctx, f, ctor, tag) {
   const info = ctx.fnInfo(f);
   if (info?.kind === 'class') return `[class ${info.name || '(anonymous)'}${info.extends ? ` extends ${info.extends}` : ''}]`;
   const name = info ? info.name : f.name;
-  const type = info?.type ?? constructorName(f) ?? 'Function';
-  return name ? `[${type}: ${name}]` : `[${type} (anonymous)]`;
+  const generator = info ? info.generator : isHostGeneratorFunction(f) || Object.getPrototypeOf(f) === HOST_ASYNC_PROTOTYPES[1];
+  const type = `${!info && isHostAsyncFunction(f) ? 'Async' : ''}${generator ? 'Generator' : ''}Function`;
+  let base = `[${type}${ctor === null ? ' (null prototype)' : ''}${name ? `: ${name}` : ' (anonymous)'}]`;
+  if (ctor !== type && ctor !== null) base += ` ${ctor}`;
+  if (tag !== '' && ctor !== tag) base += ` [${tag}]`;
+  return base;
 }
 
 function formatRaw(ctx, v, recurseTimes) {
+  let protoProps = ctx.showHidden && recurseTimes <= ctx.depth ? [] : undefined;
+  const ctor = constructorName(v, ctx, recurseTimes, protoProps);
+  if (protoProps !== undefined && protoProps.length === 0) protoProps = undefined;
+  // toStringTag は、自分の（showHidden でなければ数え上げる）名前でないときだけ書く（名前の欄と二重にしない。Node と同じ）
+  let tag = v[Symbol.toStringTag];
+  if (typeof tag !== 'string'
+    || (tag !== '' && (ctx.showHidden ? Object.prototype.hasOwnProperty : Object.prototype.propertyIsEnumerable).call(v, Symbol.toStringTag))) tag = '';
+  // null プロトタイプの物は、自分の toStringTag（データの欄の文字列）を Object の代わりに書く（本物の V8 の constructor の名前と同じ）
+  const ownTag = ctor === null && tag === '' ? Object.getOwnPropertyDescriptor(v, Symbol.toStringTag)?.value : undefined;
+  const fallback = typeof ownTag === 'string' && ownTag !== '' ? ownTag : 'Object';
   let keys = ownKeys(ctx, v);
-  const ctor = constructorName(v);
+  const empty = () => keys.length === 0 && protoProps === undefined;
   let base = '';
   let braces;
   let formatter = formatObjectEntries;
-  let isArrayLike = false;
 
   if (Array.isArray(v)) {
-    const prefix = ctor !== 'Array' ? `${ctor ?? '[Array: null prototype]'}(${v.length}) ` : '';
+    const prefix = ctor !== 'Array' || tag !== '' ? getPrefix(ctor, tag, 'Array', `(${v.length})`) : '';
     braces = [`${prefix}[`, ']'];
     keys = keys.filter(k => !isIndex(k, v.length));
-    if (v.length === 0 && keys.length === 0) return `${braces[0]}]`;
+    if (v.length === 0 && empty()) return `${braces[0]}]`;
     formatter = formatArray;
-    isArrayLike = true;
   } else if (v instanceof Map || v instanceof Set) {
     const isMap = v instanceof Map;
-    braces = [`${ctor ?? (isMap ? 'Map' : 'Set')}(${v.size}) {`, '}'];
-    if (v.size === 0 && keys.length === 0) return `${braces[0]}}`;
+    braces = [`${getPrefix(ctor, tag, isMap ? 'Map' : 'Set', `(${v.size})`)}{`, '}'];
+    if (v.size === 0 && empty()) return `${braces[0]}}`;
     formatter = isMap ? formatMap : formatSet;
   } else if (typeof v === 'function') {
-    base = functionBase(ctx, v);
-    if (keys.length === 0) return base;
+    base = functionBase(ctx, v, ctor, tag);
+    if (empty()) return base;
     braces = ['{', '}'];
   } else if (v instanceof Error) {
     base = formatError(v);
-    if (keys.length === 0) return base;
+    if (empty()) return base;
     braces = ['{', '}'];
   } else if (v instanceof RegExp) {
     base = RegExp.prototype.toString.call(v);
-    if (keys.length === 0) return base;
+    if (empty()) return base;
     braces = ['{', '}'];
   } else if (v instanceof Date) {
     base = Number.isNaN(v.getTime()) ? 'Invalid Date' : v.toISOString();
-    if (keys.length === 0) return base;
+    if (empty()) return base;
     braces = ['{', '}'];
   } else if (v instanceof Number || v instanceof String || v instanceof Boolean) {
     const type = v instanceof Number ? 'Number' : v instanceof String ? 'String' : 'Boolean';
     base = `[${type}: ${formatPrimitive(v.valueOf())}]`;
     if (v instanceof String) keys = keys.filter(k => !isIndex(k, v.length));
-    if (keys.length === 0) return base;
+    if (empty()) return base;
     braces = ['{', '}'];
   } else if (ctor === 'Object' && isArguments(v)) {
     braces = ['[Arguments] {', '}'];
-    if (keys.length === 0) return `${braces[0]}}`;
+    if (empty()) return `${braces[0]}}`;
   } else {
-    const prefix = ctor === null ? '[Object: null prototype] ' : ctor !== 'Object' ? `${ctor} ` : '';
+    const prefix = ctor === 'Object' && tag === '' ? '' : getPrefix(ctor, tag, fallback);
     braces = [`${prefix}{`, '}'];
-    if (keys.length === 0) return `${braces[0]}}`;
+    if (empty()) return `${braces[0]}}`;
   }
 
   if (recurseTimes > ctx.depth) {
-    return `[${isArrayLike ? 'Array' : ctor ?? 'Object'}]`;
+    const name = getPrefix(ctor, tag, fallback).slice(0, -1);
+    return ctor !== null ? `[${name}]` : name;
   }
+  const isArrayLike = formatter === formatArray;
   recurseTimes += 1;
   ctx.seen.push(v);
   ctx.currentDepth = recurseTimes;
@@ -178,6 +255,7 @@ function formatRaw(ctx, v, recurseTimes) {
   if (formatter !== formatObjectEntries) {
     for (const k of keys) output.push(formatProperty(ctx, v, recurseTimes, k, false));
   }
+  if (protoProps !== undefined) output.push(...protoProps);
   ctx.seen.pop();
 
   const index = ctx.circular.get(v);
@@ -190,7 +268,7 @@ function formatRaw(ctx, v, recurseTimes) {
   return output;
 }
 
-const isIndex = (k, len) => /^(0|[1-9]\d*)$/.test(k) && Number(k) < len && Number(k) < 2 ** 32 - 1;
+const isIndex = (k, len) => typeof k === 'string' && /^(0|[1-9]\d*)$/.test(k) && Number(k) < len && Number(k) < 2 ** 32 - 1;
 
 /** 例外は stack（なければ「名前: 文面」）。呼び出しの場所（at の行）がなければ [ ] で囲む */
 function formatError(e) {

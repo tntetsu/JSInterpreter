@@ -74,3 +74,46 @@ test('console.table：表にできない値は null（呼ぶ側が console.log �
   for (const v of [5, 's', null, undefined, true]) assert.equal(formatTable(v), null);
   assert.equal(formatTable([]), '┌─────────┐\n│ (index) │\n├─────────┤\n└─────────┘');
 });
+
+test('toStringTag・ジェネレーター・showHidden のプロトタイプの名前（P3-003。ADR-104 の決定 7）で、util.inspect と同じ', () => {
+  const tagged = () => {
+    function* gen(a) { yield a; }
+    const it = gen(1);
+    it.x = 1;
+    const fnTag = function f() {};
+    Object.defineProperty(fnTag, Symbol.toStringTag, { value: 'FF' });
+    const arrTag = [1];
+    Object.defineProperty(arrTag, Symbol.toStringTag, { value: 'AA' });
+    const nullTag = Object.create(null);
+    Object.defineProperty(nullTag, Symbol.toStringTag, { value: 'N' });
+    const nullSame = Object.create(null);
+    Object.defineProperty(nullSame, Symbol.toStringTag, { value: 'Object' });
+    const nullOwn = Object.create(null);
+    nullOwn[Symbol.toStringTag] = 'E';
+    const nullEmpty = Object.create(null);
+    nullEmpty[Symbol.toStringTag] = '';
+    const nullGetter = Object.create(null);
+    Object.defineProperty(nullGetter, Symbol.toStringTag, { get() { return 'G'; } });
+    const nullArr = [];
+    Object.setPrototypeOf(nullArr, null);
+    Object.defineProperty(nullArr, Symbol.toStringTag, { value: 'AT' });
+    class MM extends Map { get [Symbol.toStringTag]() { return 'MM'; } }
+    class C { get x() { return 1; } m() {} }
+    C.prototype.y = 5;
+    class D extends C { get z() { return 2; } }
+    const nullFn = function nf() {};
+    Object.setPrototypeOf(nullFn, null);
+    const arrowAsGen = () => 1;
+    Object.setPrototypeOf(arrowAsGen, Object.getPrototypeOf(gen));
+    return [
+      gen, it, gen(2), gen.prototype, Object.getPrototypeOf(gen), function* () {}, [gen, it], { gen, it }, { a: { b: { c: { it, gen } } } },
+      fnTag, arrTag, [], nullTag, nullSame, new MM([[1, 2]]), new MM(), new C(), new D(), nullFn, arrowAsGen, function /* c */ * cg() {}, { *m() {} }.m, async function af() {}, async function* agf() {}, async () => 1,
+      { [Symbol.toStringTag]: 'T' }, Object.create({ [Symbol.toStringTag]: 'T' }), { a: { b: { c: nullTag } } }, { a: { b: { c: Object.create(null) } } },
+      { a: { b: { c: [arrTag] } } }, { a: { b: { c: new C() } } }, { [Symbol.toStringTag]: 5 }, nullOwn, nullEmpty, nullGetter, nullArr, [nullTag], { a: { b: { c: nullOwn } } }, Object.create({ [Symbol.toStringTag]: '' }),
+    ];
+  };
+  sameAsUtil(tagged());
+  sameAsUtil(tagged(), { showHidden: true });
+  sameAsUtil(tagged(), { showHidden: true, depth: 0 });
+  sameAsUtil(tagged(), { depth: 0 });
+});

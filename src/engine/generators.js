@@ -11,7 +11,7 @@
  * - `yield*` は評価器（interpreter.js の yieldDelegate）が内側の取り出し役を 1 つずつ進め、内側の結果の物を raw の合図で外へ渡す
  */
 import { Trampoline, PAUSE, ReturnSignal } from '../core/index.js';
-import { runtimeError, setThrowLoc } from './errors.js';
+import { runtimeError, setThrowLoc, JSUnsupportedError } from './errors.js';
 import { inspect } from './inspect.js';
 import { noSideEffectsToString, setSource } from './host-errors.js';
 
@@ -37,9 +37,11 @@ const ITERATOR_PROTOTYPE = Object.getPrototypeOf(Object.getPrototypeOf([][Symbol
  */
 export function makeGeneratorPrototype(interp) {
   const proto = Object.create(ITERATOR_PROTOTYPE);
-  // constructor は %GeneratorFunction.prototype%（ジェネレーター関数の書き方・継ぎ方は ADR-104 の決定 7 で合わせる）
+  // constructor は %GeneratorFunction.prototype%。利用者のジェネレーター関数の [[Prototype]] もこれ（ADR-104 の決定 7。
+  // 本物と同じく console.log で [GeneratorFunction: g]、Object.prototype.toString で [object GeneratorFunction]）
   const fnProto = Object.create(Function.prototype);
   Object.defineProperty(fnProto, 'prototype', { value: proto, writable: false, enumerable: false, configurable: true });
+  Object.defineProperty(fnProto, 'constructor', { value: makeGeneratorFunction(fnProto), writable: false, enumerable: false, configurable: true });
   Object.defineProperty(fnProto, Symbol.toStringTag, { value: 'GeneratorFunction', writable: false, enumerable: false, configurable: true });
   Object.defineProperty(proto, 'constructor', { value: fnProto, writable: false, enumerable: false, configurable: true });
   const methods = {
@@ -53,6 +55,22 @@ export function makeGeneratorPrototype(interp) {
   }
   Object.defineProperty(proto, Symbol.toStringTag, { value: 'Generator', writable: false, enumerable: false, configurable: true });
   return proto;
+}
+
+/**
+ * 自前の %GeneratorFunction%（文字列からジェネレーター関数を作る組み込み。Function と同じく、まだ対応しない）。
+ * 本物と同じく Function を継ぎ、prototype は %GeneratorFunction.prototype%（書き換えられない）
+ */
+function makeGeneratorFunction(fnProto) {
+  // eslint-disable-next-line no-unused-vars
+  const GeneratorFunction = function GeneratorFunction(...args) {
+    throw new JSUnsupportedError('GeneratorFunction（文字列からジェネレーター関数を作る）', null, 'GeneratorFunction');
+  };
+  Object.setPrototypeOf(GeneratorFunction, Function);
+  Object.defineProperty(GeneratorFunction, 'length', { value: 1, configurable: true });
+  Object.defineProperty(GeneratorFunction, 'prototype', { value: fnProto, writable: false, enumerable: false, configurable: false });
+  setSource(GeneratorFunction, 'function GeneratorFunction() { [native code] }');
+  return GeneratorFunction;
 }
 
 /**
