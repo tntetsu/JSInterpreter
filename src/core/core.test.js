@@ -7,7 +7,7 @@
 import {
   ReturnSignal, Recorder, Scope, TraceDebugger, ExecutionError,
   deepClone, createCloner, joinConsoleLines, finalizePartialTrace, EMPTY_CATEGORIES,
-  TrackingRecorder, TrackedMap, noteHeapWrite, drive, Trampoline, CONTINUE, PAUSE, FlowRecorder,
+  TrackingRecorder, TrackedMap, noteHeapWrite, drive, Trampoline, isGenerator, CONTINUE, PAUSE, FlowRecorder,
 } from './index.js';
 
 // ── テスト用の小さな言語 ────────────────────────────────────────────────────
@@ -378,6 +378,20 @@ describe('評価器の駆動役（ADR-019。トランポリン）', () => {
     function* parent() { try { return yield forgot(); } catch (e) { return e.message; } }
     expect(drive(parent())).toMatch(/yield の付け忘れ/);
     expect(() => drive(forgot())).toThrow(/yield の付け忘れ/);
+  });
+
+  test('next と throw を持つだけの物（評価する言語の値）は、評価器のジェネレーターと取り違えず、値として返す（XR-033）', () => {
+    const iter = { next() { return { done: true }; }, throw() {} };
+    function* value() { return iter; }
+    function* parent() { const v = yield value(); return v; }
+    expect(drive(parent())).toBe(iter);
+    expect(isGenerator(iter)).toBe(false);
+    expect(isGenerator(Object.create(Object.getPrototypeOf(Object.getPrototypeOf([][Symbol.iterator]()))))).toBe(false);
+    expect(isGenerator(parent())).toBe(true);
+    expect(isGenerator(null)).toBe(false);
+    // 合図にもなる（onSignal に渡す）
+    function* signal() { return yield iter; }
+    expect(drive(signal(), (s) => (s === iter ? CONTINUE : undefined))).toBeUndefined();
   });
 
   test('Trampoline：PAUSE で止まり、resume(値) で止まった所の yield に値を返して続ける', () => {
