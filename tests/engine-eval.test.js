@@ -1196,6 +1196,52 @@ compareTest('async／await と Promise の骨組み（ADR-105 の決定 1・2・
   ]) same(t);
 });
 
+compareTest('捕まえなかった拒否・ジョブの中の例外の行と文面（ADR-105 の決定 7。P4-004）：同期の部分は投げた行、ジョブから出たら作った行', (same) => {
+  for (const t of [
+    // Promise.reject(new Error()) は作った行
+    'console.log("a");\nconst e = new Error("made");\nPromise.reject(e);',
+    'const e = new Error("made");\n\nsetTimeout(() => Promise.reject(e), 1);',
+    'new Promise((res, rej) => {\n  rej(new Error("rej"));\n});',
+    'new Promise(() => {\n  throw new Error("executor");\n});',
+    'const p = new Promise((_, rej) => setTimeout(() => rej(new Error("late rej")), 5));\np.then(() => {});',
+    'Promise.reject(new Error("e")).finally(() => {\n  console.log("fin");\n});',
+    'class MyErr extends Error {}\nPromise.reject(new MyErr("m"));',
+    'const e = new Error("x");\ne.name = "Custom";\nPromise.reject(e);',
+    // async 関数の中の throw は投げた行（作った行と同じ）
+    'async function f() {\n  await null;\n  throw new Error("after await");\n}\nf();',
+    'async function g() {\n  throw new RangeError("g");\n}\nasync function f() {\n  await g();\n}\nf();',
+    'async function inner() {\n  await null;\n  throw new SyntaxError("deep");\n}\nasync function mid() {\n  return await inner();\n}\nasync function outer() {\n  await mid();\n}\nouter();',
+    'async function f() {\n  try {\n    throw new Error("t");\n  } finally {\n    await null;\n  }\n}\nf();',
+    'async function f() {\n  await null;\n  JSON.parse("{");\n}\nf();',
+    // await で受けて投げ直した例外・前に作っておいた例外は、作った行（本物は stack の行）
+    'async function g() {\n  await null;\n  throw new RangeError("g");\n}\nasync function f() {\n  try { await g(); } catch (e) {\n    throw e;\n  }\n}\nf();',
+    'async function f() {\n  try {\n    await Promise.reject(new Error("inner"));\n  } catch (e) {\n    throw e;\n  }\n}\nf();',
+    'const e = new Error("x");\nasync function f() {\n  await null;\n  throw e;\n}\nf();',
+    'async function f() {\n  await null;\n  const e = new Error("x");\n\n  throw e;\n}\nf();',
+    'async function f() {\n  let saved;\n  try {\n    null.x;\n  } catch (e) {\n    saved = e;\n  }\n  await null;\n  throw saved;\n}\nf();',
+    'async function f() {\n  try {\n    await Promise.any([Promise.reject(1)]);\n  } catch (e) {\n    throw e;\n  }\n}\nf();',
+    'async function f() {\n  await null;\n  Promise.all(1).catch((e) => {\n    throw e;\n  });\n}\nf();',
+    // 同期の部分から出た例外は、今までどおり最後に投げた行
+    'const e = new Error("sync");\nPromise.resolve().then(() => console.log("never"));\nthrow e;',
+    'function g() {\n  throw new RangeError("g");\n}\ntry { g(); } catch (e) {\n  throw e;\n}',
+    // Error でない値の拒否（UnhandledPromiseRejection の文面）
+    'Promise.reject("str");', 'Promise.reject(undefined);', 'Promise.reject(null);', 'Promise.reject({ a: 1 });', 'Promise.reject([1, 2]);',
+    'Promise.reject(Symbol("s"));', 'Promise.reject(10n);', 'const o = Object.create(null);\nPromise.reject(o);',
+    'async function f() {\n  throw "plain";\n}\nf();', 'async function f() {\n  throw { code: 1 };\n}\nf();',
+    // then の関数・マイクロタスク・タイマーの中の例外
+    'Promise.resolve(1).then((v) => {\n  throw new TypeError("in then " + v);\n});',
+    'Promise.resolve(1).then((v) => {\n  null.x;\n});',
+    'Promise.resolve(1).then(() => {\n  throw 42;\n});',
+    'Promise.resolve().then(() => {\n  return Promise.reject(new Error("nested"));\n});',
+    'const e = Error("no new");\nPromise.resolve().then(() => {\n  throw e;\n});',
+    'queueMicrotask(() => {\n  undefinedVar;\n});', 'queueMicrotask(() => {\n  throw "s";\n});',
+    'const e = new Error("x");\nqueueMicrotask(() => {\n  throw e;\n});',
+    'setTimeout(() => {\n  throw new Error("timer");\n}, 1);', 'setTimeout(() => {\n  throw 5;\n}, 1);',
+    'class MyErr extends Error {}\nconst e = new MyErr("m");\nsetTimeout(() => {\n  throw e;\n}, 1);',
+    'function* g() {\n  yield 1;\n  throw new Error("gen");\n}\nPromise.resolve().then(() => {\n  const it = g();\n  it.next();\n  it.next();\n});',
+  ]) same(t);
+});
+
 compareTest('タイマーと仮の時計（ADR-105 の決定 2・3。P4-001）：起きる時刻・作った順・タイマーごとのマイクロタスク・Node の文面', (same) => {
   for (const t of [
     "setTimeout(() => console.log(\"b0\"), 0);\nsetTimeout(() => console.log(\"a1\"), 1);\nsetTimeout(() => console.log(\"c2\"), 2);\nsetTimeout(() => console.log(\"b0b\"), 0);",

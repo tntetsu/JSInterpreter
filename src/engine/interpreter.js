@@ -25,7 +25,7 @@
 import { drive, ReturnSignal, BreakSignal, ContinueSignal } from '../core/index.js';
 import { Env, TDZ } from './environment.js';
 import { format, formatTable, inspect } from './inspect.js';
-import { JSUnsupportedError, runtimeError, attachLoc, setThrowLoc } from './errors.js';
+import { JSUnsupportedError, runtimeError, attachLoc, setThrowLoc, useCreatedLoc } from './errors.js';
 import { binaryOp, unaryOp, toNumeric, jsonParse, hostErrorJa, hostApply, setSource, toPrimitive, noSideEffectsToString } from './host-errors.js';
 import { makeGeneratorPrototype, createGenerator, YieldSignal } from './generators.js';
 import { makePromise, startAsync, AwaitSignal, promiseInfo, makeAsyncFunctionPrototype } from './async.js';
@@ -368,9 +368,18 @@ export class Interpreter {
    * イベントループ（ADR-105 の決定 2・3・7）：マイクロタスクを空になるまで動かし、その後はタイマーを 1 つ動かしてはマイクロタスクを空にする、を繰り返す。
    * マイクロタスクが空になった所で、拒否されて反応のない Promise が残っていれば、本物の Node と同じくプログラムを止める
    * （その理由を捕まえなかった例外として投げる。その後のタイマーは動かさない）。
-   * マイクロタスク・タイマーの関数の中の例外は、捕まえなかった例外になる
+   * マイクロタスク・タイマーの関数の中の例外は、捕まえなかった例外になる（場所は例外を作った所。本物と同じ。P4-004）
    */
   runJobs() {
+    try {
+      this.loopJobs();
+    } catch (e) {
+      useCreatedLoc(e);
+      throw e;
+    }
+  }
+
+  loopJobs() {
     this.runMicrotasks();
     while (this.timers.runOne()) {
       this.runMicrotasks();

@@ -25,7 +25,7 @@ export class JSUnsupportedError extends JSSyntaxError {
  * 実行時の例外（ADR-102 の決定 4）。利用者の try … catch が受け取る値はホストの例外（TypeError など）そのもの
  * （e.name・e.message は本物と同じ英語）。日本語の説明と場所は、利用者に見えないように WeakMap に置く。
  */
-const INFO = new WeakMap();   // 例外 → { messageJa, loc }
+const INFO = new WeakMap();   // 例外 → { messageJa, loc, created }（created は作った場所。ADR-105 の決定 7・P4-004）
 
 /** 例外の日本語の説明と場所（評価器が作った例外・利用者が new Error で作った例外。ほかは null） */
 export function errorInfo(e) {
@@ -41,9 +41,10 @@ export function attachLoc(e, loc, messageJa = null) {
   const info = INFO.get(e);
   if (info) {
     info.loc ??= loc;
+    info.created ??= loc;
     return e;
   }
-  INFO.set(e, { messageJa, loc });
+  INFO.set(e, { messageJa, loc, created: loc });
   Object.defineProperty(e, 'stack', { value: `${e.name}: ${e.message}`, writable: true, configurable: true, enumerable: false });
   return e;
 }
@@ -54,6 +55,16 @@ export function setThrowLoc(e, loc) {
   const info = INFO.get(e);
   if (info) info.loc = loc;
   else attachLoc(e, loc);
+}
+
+/**
+ * ジョブ（マイクロタスク・タイマー）から出た例外・捕まえなかった拒否の場所を、作った場所にする（ADR-105 の決定 7・P4-004）。
+ * 本物の Node は、同期の部分から出た例外は最後に投げた行を見せるが、ジョブから出た例外は stack の行（例外を作った行）を見せる
+ * （await で受けて投げ直した例外・前に作っておいた例外を投げたときに違う）
+ */
+export function useCreatedLoc(e) {
+  const info = errorInfo(e);
+  if (info) info.loc = info.created;   // 組み込みの中で作った例外（Promise.any の AggregateError）は、行がない
 }
 
 /**
