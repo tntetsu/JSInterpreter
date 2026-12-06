@@ -271,6 +271,12 @@ function constWithoutInit(tree, src, upTo) {
 /** P2-006：同じ名前の宣言 */
 const redeclaredJa = name => `「${name}」は、同じ範囲ですでに宣言されています（let・const・class では、同じ名前を 2 回宣言できません。別の名前にするか、2 回目は「=」で代入します）`;
 const redeclaredEn = name => `Identifier '${name}' has already been declared`;
+/** P2-018：引数どうしの重なり */
+const DUP_PARAM_JA = name => `引数の名前「${name}」が 2 回あります（アロー関数・メソッド・strict の関数・既定値や分割や残りの引数を使う関数では、引数の名前を重ねられません。別の名前にします）`;
+const DUP_PARAM_EN = 'Duplicate parameter name not allowed in this context';
+/** redeclared の結果の構文エラー */
+const redeclaredError = (r, pm) => r.dup ? new JSSyntaxError(DUP_PARAM_JA(r.name), pm.loc(r.at), DUP_PARAM_EN)
+  : new JSSyntaxError(redeclaredJa(r.name), pm.loc(r.at), redeclaredEn(r.name));
 
 /** 宣言の名前を集めるときに下りる、分割の形（既定値の式の中の関数の名前などは集めない） */
 const BINDING = new Set(['ArrayPattern', 'ObjectPattern', 'PatternProperty']);
@@ -304,13 +310,14 @@ function treeUseStrict(first, src) {
  *     （ただし strict でなければ、ふつうの function どうしは重ねてよい）
  *   - 関数の中身の let・const・class は引数と重ねられない。catch の中身の let などは catch の引数と重ねられない（var は、引数が分割の形のときだけ）
  *   - for (let i …) の見出しの名前は、本体の var と重ねられない（本体のブロックの let は別の範囲）
- * 引数どうしの重なり（`(a, a) => 1`）は本物の文面が別（Duplicate parameter name not allowed in this context）なので、ここでは見ない
+ * P2-018：引数どうしの重なり（`(a, a) => 1`）も見る（文面は別。dup を付けて返す）。本物（V8）は、アロー関数・メソッド（クラス・オブジェクトの。constructor・get・set も）・
+ * strict の関数・単純でない引数の並び（既定値・分割・残りの引数のどれかがある）で、2 回目の名前を誤りにする（strict でない、単純な引数の並びの function・async function・ジェネレーターは通す）
  */
 function redeclared(tree, src, upTo = Infinity) {
   const name = n => src.slice(n.from, n.to);
   const scope = (parent, fn, strict) => ({ parent, fn, strict, names: new Map(), vars: new Set() });
   let found = null;
-  const report = n => { if (found === null && n.from < upTo) found = { at: n.from, name: name(n) }; };
+  const report = (n, dup = false) => { if (found === null && n.from < upTo) found = { at: n.from, name: name(n), dup }; };
 
   /** kind：lex（let・const・class）・fn（関数の中身の function）・blockFn（ブロックの中の function。plain はふつうの function か）・param・catch・catchPattern */
   function declare(s, n, kind, plain = false) {
@@ -340,8 +347,19 @@ function redeclared(tree, src, upTo = Infinity) {
     let body = null, params = null;
     for (let c = n.firstChild; c; c = c.nextSibling) { if (c.name === 'ParamList') params = c; else if (c.name === 'Block') body = c; }
     const f = scope(s, true, s.strict || (body !== null && treeUseStrict(body.firstChild, src)));
+    // P2-018：引数の名前を重ねられないか（アロー関数・メソッド・strict・単純でない引数の並び）
+    let simple = true;
+    for (let c = params?.firstChild; c; c = c.nextSibling) if (c.name === 'Equals' || c.name === 'Spread' || BINDING.has(c.name)) simple = false;
+    const unique = f.strict || !simple || n.name !== 'FunctionDeclaration' && n.name !== 'FunctionExpression';
+    const seen = new Set();
     for (let c = params?.firstChild; c; c = c.nextSibling) {
-      if (c.name === 'VariableDefinition' || BINDING.has(c.name)) declareAll(f, c, 'param');
+      if (c.name === 'VariableDefinition' || BINDING.has(c.name)) {
+        for (const d of bindingNames(c)) {
+          if (unique && seen.has(name(d))) report(d, true);
+          seen.add(name(d));
+        }
+        declareAll(f, c, 'param');
+      }
       walk(c, f);   // 既定値の式
     }
     if (body) children(body, f);
@@ -1797,7 +1815,7 @@ function parseSource(source) {
     if (sup !== null) throw new JSSyntaxError(sup.ja, pm.loc(sup.at), sup.en);
     if (word !== null) throw new JSSyntaxError(word.ja, pm.loc(word.at), word.en);
     if (jump !== null) throw new JSSyntaxError(jump.ja, pm.loc(jump.at), jump.en);
-    if (redecl !== null) throw new JSSyntaxError(redeclaredJa(redecl.name), pm.loc(redecl.at), redeclaredEn(redecl.name));
+    if (redecl !== null) throw redeclaredError(redecl, pm);
     if (noInit !== null) throw new JSSyntaxError(noInit.ja, pm.loc(noInit.at), noInit.en);
     if (single !== null) throw new JSSyntaxError(single.ja, pm.loc(single.at), single.en);
     if (err.hole) throw new JSSyntaxError('引数の並びに、空の所があります（「,」と「,」の間に引数を書くか、「,」を 1 つ消します）', pm.loc(err.from), "Unexpected token ','");
@@ -1819,7 +1837,7 @@ function parseSource(source) {
   const earlyErr = sup ? new JSSyntaxError(sup.ja, pm.loc(sup.at), sup.en)
     : word ? new JSSyntaxError(word.ja, pm.loc(word.at), word.en)
     : jump ? new JSSyntaxError(jump.ja, pm.loc(jump.at), jump.en)
-    : redecl ? new JSSyntaxError(redeclaredJa(redecl.name), pm.loc(redecl.at), redeclaredEn(redecl.name))
+    : redecl ? redeclaredError(redecl, pm)
     : single && new JSSyntaxError(single.ja, pm.loc(single.at), single.en);
   let program;
   try {

@@ -2,7 +2,7 @@
 
 この文書は、今の作業の状態だけを書く（過去の分は `docs/handoff-history.md` に移す。80 行まで）。
 
-## 0. 最新（2026-12-06。ループの 3 回目の起動で P2-005（値のない const）・P2-006（同じ名前の宣言）・P2-007（使えない所の break など）・P2-008（await・yield）・P2-009（1 つの文の所の宣言）、4 回目の起動で P2-011（引数の並びの残り）・P2-012（テンプレートの中の誤り）、その後 P2-013（名前の中の \u）・P2-014（for の左辺）・P2-015（閉じていない /*・行の区切り）、5 回目の起動で P2-016（`#b`・デコレーター）・P2-017（値のない分割の宣言）を済ませた）
+## 0. 最新（2026-12-06。ループの 3 回目の起動で P2-005（値のない const）・P2-006（同じ名前の宣言）・P2-007（使えない所の break など）・P2-008（await・yield）・P2-009（1 つの文の所の宣言）、4 回目の起動で P2-011（引数の並びの残り）・P2-012（テンプレートの中の誤り）、その後 P2-013（名前の中の \u）・P2-014（for の左辺）・P2-015（閉じていない /*・行の区切り）、5 回目の起動で P2-016（`#b`・デコレーター）・P2-017（値のない分割の宣言）・P2-018（引数の名前の重なり）を済ませた）
 
 ### 今の状態
 
@@ -34,7 +34,7 @@
   - 範囲外で見つけたもの：値のない分割の宣言（`const {a};`・`let [a];`・`var [a];`・`for (let [a]; ;)`）は **P2-017 で済み**：形の始まりの行の `Missing initializer in destructuring declaration`（`constWithoutInit` が形も見る。形の中の誤り（`let a; let [a];`）を先に出すため、境 `cut` は形の終わり）
 - **ループ（3 回目の起動）で P2-006 を済ませた**：同じ名前の宣言（`let x; let x;`・`let` と `var`・`const` と `function`・引数と `let`・`for (let i = 0, i < 3, i++)`）を、
   本物と同じ 2 回目の名前の行の `Identifier 'x' has already been declared` にした（`src/engine/parse.js` の `redeclared`。Lezer の木で範囲を追う。誤りの前のものも先に出す）
-  - 範囲外で見つけたもの（直していない）：引数どうしの重なり（`(a, a) => 1`・`function f(a = 1, a) {}`・strict の `function f(a, a)`）は本物が `Duplicate parameter name not allowed in this context`。今は通す
+  - 引数どうしの重なりは **P2-018 で済み**：アロー関数・メソッド・strict・単純でない引数の並び（既定値・分割・残り）で、2 回目の名前の行の `Duplicate parameter name not allowed in this context`（`redeclared` の `func` が見て `dup` を付けて返す。`redeclaredError`）。範囲外（直していない）：単純でない引数の並びの関数の中身の `"use strict"` は本物が `Illegal 'use strict' directive …`
 - **ループ（3 回目の起動）で P2-007 を済ませた**：ループ・switch の外の `break`・`continue`、ないラベル、ループでないラベルへの `continue`、関数の外（static ブロックも）の `return` を、
   本物と同じキーワードの行の `Illegal break statement` などにした（`src/engine/parse.js` の `illegalJump`。V8 のラベルの規則：if・with はラベルを中に渡す、ラベル付きの try はブロック扱い。誤りの前のものも先に出す）
   - 範囲外で見つけたもの（直していない）：同じラベルを入れ子に付ける（`a: a: ;`・`a: { a: ; }`）は本物が `Label 'a' has already been declared`。今は通す。

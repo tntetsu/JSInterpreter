@@ -362,6 +362,46 @@ test('P2-017：値のない分割の宣言は、本物と同じ Missing initiali
   assert.deepEqual(ja('let [a] 1'), [msg, 1, 5]);
 });
 
+test('P2-018：引数の名前の重なりは、本物と同じ Duplicate parameter name not allowed in this context（2 回目の名前の行）。strict でない単純な引数の function は通す', () => {
+  const sameAsNode = (src) => {
+    const real = nodeCheck(src);
+    let mine = null;
+    try { parse(src); } catch (e) { mine = { line: e.loc.line, message: e.messageEn }; assert.ok(e instanceof JSSyntaxError); }
+    assert.deepEqual(mine, real, JSON.stringify(src));
+  };
+  for (const src of [
+    // 項目の題の例
+    '(a, a) => 1', 'function f(a = 1, a) {}', '"use strict"; function f(a, a) {}', '"use strict";\nx = function (a,\n a) {}',
+    // 分割・残りの引数・既定値（後ろにあっても）
+    'function f(a, [a]) {}', 'function f({a}, a) {}', 'function f(a, ...a) {}', 'function f(a, b = 1, a) {}', 'function f(a, a, b = 1) {}', 'f = (a, {b: a}) => 1',
+    'function f([a, a]) {}', 'function f({a, a}) {}', 'function f({a, b: a}) {}', 'function f(a,a,b,b=1){}', 'async function f(a, a = 1) {}', 'function* g(a, ...a) {}',
+    // アロー関数・メソッド（クラス・オブジェクト）
+    'async (a, a) => 1', '(a,\n b,\n a) => 1', 'o = { m(a, a) {} }', 'o = { async m(a, a) {} }', 'o = { *m(a, a) {} }', 'o = { set x(a) {}, m(b, b) {} }',
+    'class A { m(a, a) {} }', 'class A { constructor(a, a) {} }', 'class A { static m(a,\n a) {} }',
+    // 中身の "use strict"・入れ子
+    'function f(a,\n  a) { "use strict"; }', 'function f(a, a) { "use strict" }', 'function f(a, a) { (b, b) => 1 }', 'function f(a, a) {}\nfunction g(b, b = 1) {}',
+    // 先に出会う誤り
+    'function f(a = 1, a) { let x; let x; }', '(a, a) => { let x; let x; }', 'function f(a, a) { let x; let x; }', '(a, a) =>', 'f((a, a) => 1 +)',
+    'let x; let x;\n(a, a) => 1', '(a, a) => 1;\nlet x; let x;', 'x = 1 +;\n(a, a) => 1', '(a, a) => 1;\nbreak;', 'break;\n(a, a) => 1', '(a, a) => 1;\n#',
+    'function f(a = (() => { let x; let x; })(), a) {}',
+  ]) {
+    assert.ok(nodeCheck(src), `本物は誤りにする：${src}`);
+    sameAsNode(src);
+  }
+  for (const src of [
+    'function f(a, a) {}', 'x = function (a, a) {}', 'async function f(a, a) {}', 'function* g(a, a) {}', 'o = { set x(a) {}, get y() {} }', '(a, b) => 1',
+    'function f(a, b) { "use strict"; }', 'function f(a, a) { function g() { "use strict"; } }', 'o = { m(a, b) {} }', '(a) => (b) => a',
+  ]) {
+    assert.equal(nodeCheck(src), null, `本物は通す：${src}`);
+    assert.doesNotThrow(() => parse(src), src);
+  }
+  // 日本語の説明と位置（2 回目の名前の始まり）
+  const ja = (src) => { try { parse(src); } catch (e) { return [e.message, e.loc.line, e.loc.column]; } return null; };
+  const msg = name => `引数の名前「${name}」が 2 回あります（アロー関数・メソッド・strict の関数・既定値や分割や残りの引数を使う関数では、引数の名前を重ねられません。別の名前にします）`;
+  assert.deepEqual(ja('(a, a) => 1'), [msg('a'), 1, 5]);
+  assert.deepEqual(ja('function f(x,\n  y, x = 1) {}'), [msg('x'), 2, 6]);
+});
+
 test('P2-006：同じ名前の宣言は、本物と同じ Identifier \'x\' has already been declared（2 回目の名前の行）。var を 2 回・別のブロックは通す', () => {
   const sameAsNode = (src) => {
     const real = nodeCheck(src);
