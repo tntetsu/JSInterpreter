@@ -907,3 +907,38 @@ test('P2-021：閉じていない正規表現は、本物と同じ「/」の行�
   const ja = (src) => { try { parse(src); } catch (e) { return [e.message, e.loc.line, e.loc.column]; } return null; };
   assert.deepEqual(ja('x = 1;\ny = /a\n/;'), ['正規表現が閉じていません（「/」で始めた正規表現は、同じ行のうちに「/」で閉じます）', 2, 5]);
 });
+
+test('P2-022：名前と読む await・yield（async・ジェネレーターの外。strict でない）の後に (・[・`・- などが続く形は、acorn と同じ呼び出し・メンバー・二項演算。構文の誤りの有無は本物と同じ', () => {
+  for (const src of [
+    'x = await (1);', 'await (1)', 'await[1]', 'await `x`', 'await -1', 'await + 1 * 2', 'await(await(1))', 'await (1)\n(2)',
+    'x = yield -1;', 'yield (1)', 'yield `a`', 'yield -1', 'yield * 2', 'yield + 1 * 2', 'f(await (1), yield [2])',
+    'function f() { return await (1) + yield(2); }', 'function* g() { () => yield (1) }', 'async function g() { () => await (1) }',
+    'async function f() { class A { x = await (1) } }', 'async function f() { await (1) }', 'function* g() { yield (1) }',
+    // 行が変わると、名前で文が終わる（改行を含むコメントも）
+    'x = await\nf', 'yield\n1', 'await\n(1)', 'x = await\n[1]', 'await ++\nx', 'yield\n++x', 'await /* \n */ f', 'x = yield /*\n*/ 1',
+    // 左辺・分割代入の中
+    '[await[0]] = a', '({a: yield (1).b} = o)', 'for (yield[0] in o);', '[x = await (1)] = a',
+  ]) {
+    assert.equal(nodeCheck(src), null, `本物は通す：${src}`);
+    same(src);
+  }
+  // 呼び出しの左辺は、本物が通す（acorn は誤りにする）
+  for (const src of ['await (1) = 2', 'for (await (1) of a);']) {
+    assert.equal(nodeCheck(src), null, `本物は通す：${src}`);
+    const s = parse(src).body[0];
+    assert.equal((s.expression ?? s).left.type, 'CallExpression', src);
+  }
+  const sameAsNode = (src) => {
+    const real = nodeCheck(src);
+    let mine = null;
+    try { parse(src); } catch (e) { mine = { line: e.loc.line, message: e.messageEn }; assert.ok(e instanceof JSSyntaxError); }
+    assert.deepEqual(mine, real, JSON.stringify(src));
+  };
+  for (const src of [
+    'f(await\n1)', 'x = await (1', 'await (1) +;', 'yield (1', 'x = yield -;', 'await [1\n', 'await\n(1)\nlet x; let x;', 'x = await (1);\nawait 2', 'yield (1)\nyield 2',
+    '"use strict"; yield (1)', 'await /x/', 'await `${1 +}`', 'let x = await (1); let x;', 'await /* \n */ f g', 'await (1) &&= 2',
+  ]) {
+    assert.ok(nodeCheck(src), `本物は誤りにする：${src}`);
+    sameAsNode(src);
+  }
+});

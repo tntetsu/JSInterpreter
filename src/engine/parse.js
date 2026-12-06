@@ -19,6 +19,8 @@
  *      strict のコード（"use strict"・クラスの中）では、本物と同じく構文エラーにする
  *   9. 代入の左辺に、名前・プロパティ・分割代入の形しか書けない（`(a) = 1`・`f() = 1`（本物は通す）・`1 = x` を誤りの印にする）。
  *      → 左辺を名前に置き換えて読み直し、左辺は元のソースから式として読んで、本物と同じ規則で確かめる（assignTarget）
+ *  10. `await`・`yield` をどこでも演算子と読む（async の外の `await (1)` は本物では呼び出し、ジェネレーターの外の `yield -1` は二項演算）。
+ *      → 本物が名前と読む await・yield を、読む前に同じ長さの名前に置き換える（wordsAsNames）。名前は元のソースから取るので await・yield のまま
  *   2・4・5・7 は、演算子の式を「被演算子（前置の演算子付き）と演算子の並び」に平らにし、JS の優先順位の表で組み直す（opExpr）。
  *   被演算子の中（呼び出し・メンバー・リテラル・関数）は Lezer の木をそのまま使う（GoVisualizer の ADR-001 と同じ考え）
  */
@@ -57,11 +59,11 @@ function firstError(tree) {
   return err;
 }
 
-/** source の中にない、長さ 3 の名前（回避 8 の置き換えに使う） */
-function placeholder(source) {
+/** source の中にない、長さ len（3 以上）の名前（回避 8・10 の置き換えに使う） */
+function placeholder(source, len = 3) {
   const cs = ['$', '_', 'l', 'L'];
-  const names = ['$', '_'].flatMap(a => cs.flatMap(b => cs.map(c => a + b + c)));
-  return names.find(name => !source.includes(name)) ?? '$$$';   // 32 個がすべてソースにあることは、まずない
+  const names = ['$', '_'].flatMap(a => cs.flatMap(b => cs.map(c => (a + b + c).padEnd(len, '_'))));
+  return names.find(name => !source.includes(name)) ?? '$'.repeat(len);   // 32 個がすべてソースにあることは、まずない
 }
 
 /** let の次の、空白・コメントを飛ばした文字の位置 */
@@ -177,11 +179,14 @@ function maskLhs(s) {
  */
 function parseWithCovers(source, p = parser) {
   let src = letAsName(source);
+  if (p === parser) src = wordsAsNames(src);
+  // named：名前と読む await・yield を置き換えたソース（左辺を式として読み直すときに使う。回避 10）
+  const named = src;
   const covers = new Map(), targets = new Map(), forLefts = new Set();
   for (;;) {
     const tree = p.parse(src);
     const err = firstError(tree);
-    if (!err) return { tree, src, covers, targets, forLefts };
+    if (!err) return { tree, src, named, covers, targets, forLefts };
     const eq = err.firstChild;
     let lhs = null;
     if (eq?.name === 'Equals') {
@@ -196,7 +201,7 @@ function parseWithCovers(source, p = parser) {
       continue;
     }
     const t = assignLhs(tree, src, err) ?? forLhs(tree, src, err);
-    if (!t || targets.has(t.from)) return { tree, src, covers, targets, forLefts, err };
+    if (!t || targets.has(t.from)) return { tree, src, named, covers, targets, forLefts, err };
     targets.set(t.from, t.to);
     if (t.forLeft) forLefts.add(t.from);
     src = src.slice(0, t.from) + maskLhs(src.slice(t.from, t.to)) + src.slice(t.to);
@@ -532,9 +537,9 @@ function wordAfter(src, kwEnd) {
  *   - static ブロックの中の await・アロー関数の引数の中の await・yield は、本物が別の文面にするので、ここでは扱わない
  * 返すのは { at, ja, en }（at は誤りの位置）
  */
-function contextWords(tree, src, upTo = Infinity) {
+function contextWords(tree, src, upTo = Infinity, names = null) {
   let found = null;
-  const report = (at, ja, en) => { if (found === null && at < upTo) found = { at, ja, en }; };
+  const report = (at, ja, en) => { if (names === null && found === null && at < upTo) found = { at, ja, en }; };
   const asName = at => {
     const e = errorAt(src, { from: at }, positions(src));
     report(at, e.message, e.messageEn);
@@ -570,13 +575,13 @@ function contextWords(tree, src, upTo = Infinity) {
       case 'AwaitExpression':
         if (!ctx.async) {
           const w = wordAfter(src, n.firstChild.to);
-          if (w !== null) { if (ctx.awaitName || w.incr) asName(w.at); else report(n.from, AWAIT_JA, AWAIT_EN); }
+          if (w !== null) { if (ctx.awaitName || w.incr) asName(w.at); else report(n.from, AWAIT_JA, AWAIT_EN); } else names?.push(n.firstChild.from);
         }
         return children(ctx);
       case 'YieldExpression':
         if (!ctx.generator) {
           if (ctx.strict) report(n.from, YIELD_STRICT_JA, STRICT_WORD_EN);
-          else { const w = wordAfter(src, n.firstChild.to); if (w !== null) asName(w.at); }
+          else { const w = wordAfter(src, n.firstChild.to); if (w !== null) asName(w.at); else names?.push(n.firstChild.from); }
         }
         return children(ctx);
       case 'VariableName':
@@ -592,6 +597,27 @@ function contextWords(tree, src, upTo = Infinity) {
   }
   walk(tree.topNode, { async: false, generator: false, strict: treeUseStrict(tree.topNode.firstChild, src), awaitName: false });
   return found;
+}
+
+/**
+ * 回避 10（P2-022）：本物が名前と読む await・yield（async の外の `await (1)`・ジェネレーターの外の `yield -1`・行の変わる `x = await\nf`）を、
+ * 同じ長さの名前に置き換えたソースを返す（wordAfter が null のもの。誤りにするものは、contextWords が本物の文面で止める）。
+ * Lezer は改行を含むブロックのコメントを行の変わり目と見ないので、名前の後の空白・コメントに改行があれば、改行を残して空白にする（`await /*（改行）*\/ f`）
+ */
+function wordsAsNames(source) {
+  let src = source;
+  const name = placeholder(source, 5);
+  // 1 回ごとに await・yield が 1 つ以上名前になるので、いつか終わる（入れ子の `await(await(1))` は、木が変わるので読み直す）
+  for (;;) {
+    const at = [];
+    contextWords(parser.parse(src), src, Infinity, at);
+    if (!at.length) return src;
+    for (const p of at) {
+      const q = nextToken(src, p + 5);
+      const gap = src.slice(p + 5, q);
+      src = src.slice(0, p) + name + (NEWLINE.test(gap) ? gap.replace(/[^\n\r\u2028\u2029]/g, ' ') : gap) + src.slice(q);
+    }
+  }
 }
 
 /** P2-011：使えない所の super の文面 */
@@ -925,6 +951,7 @@ const PREC = {
 class Converter {
   constructor(source, tree, covers, targets = new Map(), forLefts = new Set()) {
     this.src = source;
+    this.named = source;          // 回避 10：名前と読む await・yield を置き換えたソース（左辺を読み直すときに使う）
     this.tree = tree;
     this.covers = covers;
     this.targets = targets;
@@ -1384,13 +1411,14 @@ class Converter {
   /** 回避 1：空白にした左辺を、元のソースから式として読み、パターンに直す */
   coverPattern(from) {
     const to = this.covers.get(from);
-    const src = letAsName(this.src);
+    const src = letAsName(this.named);
     const masked = blank(src.slice(0, from)) + src.slice(from, to) + blank(src.slice(to));
     const tree = exprParser.parse(masked);
     const err = firstError(tree);
     if (err) throw this.syntax('分割代入の左辺が読めません', err.from, 'Invalid destructuring assignment target');
     const sub = new Converter(this.src, tree, new Map());
     sub.strict = this.strict;
+    sub.named = this.named;
     return sub.toPattern(sub.expr(this.kids(tree.topNode)[0]));
   }
 
@@ -1435,11 +1463,12 @@ class Converter {
   /** 回避 9：名前に置き換えた左辺を、元のソースから式として読む */
   coverTarget(from) {
     const to = this.targets.get(from);
-    const masked = blank(this.src.slice(0, from)) + this.src.slice(from, to) + blank(this.src.slice(to));
+    const masked = blank(this.named.slice(0, from)) + this.named.slice(from, to) + blank(this.named.slice(to));
     const { tree, covers, targets, forLefts, err } = parseWithCovers(masked, exprParser);
     if (err) throw errorAt(this.src, err, this.pm);
     const sub = new Converter(this.src, tree, covers, targets, forLefts);
     sub.strict = this.strict;
+    sub.named = this.named;
     return sub.expr(this.kids(tree.topNode)[0]);
   }
 
@@ -1845,13 +1874,14 @@ function invalidCharError(source, at, pm) {
 
 /** ソース（書けない文字のないもの）→ ESTree の Program */
 function parseSource(source) {
-  const { tree, covers, targets, forLefts, err: lezerErr } = parseWithCovers(source);
+  const { tree, named, covers, targets, forLefts, err: lezerErr } = parseWithCovers(source);
   // 引数の並びの空の所（`f(1,,2)`）は、Lezer が誤りにしないので、ここで誤りの所にする
   const hole = argumentHole(tree, lezerErr?.from);
   const err = hole !== null ? { from: hole, hole: true } : lezerErr;
   if (err) {
     // 誤りより前の、書けない代入の左辺（本物は、左辺の次の代入の演算子で止める）
     const conv = new Converter(source, tree, covers, targets, forLefts);
+    conv.named = named;
     // 誤りより前の、値のない const（本物は、そこで止める）
     // 誤りより前の、1 つの文の所の宣言（`if (a) let x = 1` は、Lezer が x で誤りにするが、本物は let で止める）
     const single = singleStatement(tree, source, err.from);
@@ -1909,7 +1939,9 @@ function parseSource(source) {
     : single && new JSSyntaxError(single.ja, pm.loc(single.at), single.en);
   let program;
   try {
-    program = new Converter(source, tree, covers, targets, forLefts).program();
+    const conv = new Converter(source, tree, covers, targets, forLefts);
+    conv.named = named;
+    program = conv.program();
   } catch (e) {
     const before = (a, b) => a.line < b.line || (a.line === b.line && a.column < b.column);
     if (earlyErr && e instanceof JSSyntaxError && !before(e.cut ?? e.loc, earlyErr.loc)) throw earlyErr;

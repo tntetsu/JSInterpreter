@@ -2,7 +2,7 @@
 
 この文書は、今の作業の状態だけを書く（過去の分は `docs/handoff-history.md` に移す。80 行まで）。
 
-## 0. 最新（2026-12-06。ループの 3 回目の起動で P2-005（値のない const）・P2-006（同じ名前の宣言）・P2-007（使えない所の break など）・P2-008（await・yield）・P2-009（1 つの文の所の宣言）、4 回目の起動で P2-011（引数の並びの残り）・P2-012（テンプレートの中の誤り）、その後 P2-013（名前の中の \u）・P2-014（for の左辺）・P2-015（閉じていない /*・行の区切り）、5 回目の起動で P2-016（`#b`・デコレーター）・P2-017（値のない分割の宣言）・P2-018（引数の名前の重なり）・P2-019（同じラベルの入れ子）・P2-020（文字列の誤ったエスケープ）・P2-021（閉じていない正規表現）を済ませた）
+## 0. 最新（2026-12-06。ループの 3 回目の起動で P2-005（値のない const）・P2-006（同じ名前の宣言）・P2-007（使えない所の break など）・P2-008（await・yield）・P2-009（1 つの文の所の宣言）、4 回目の起動で P2-011（引数の並びの残り）・P2-012（テンプレートの中の誤り）、その後 P2-013（名前の中の \u）・P2-014（for の左辺）・P2-015（閉じていない /*・行の区切り）、5 回目の起動で P2-016（`#b`・デコレーター）・P2-017（値のない分割の宣言）・P2-018（引数の名前の重なり）・P2-019（同じラベルの入れ子）・P2-020（文字列の誤ったエスケープ）・P2-021（閉じていない正規表現）・P2-022（名前と読む await・yield の AST）を済ませた）
 
 ### 今の状態
 
@@ -43,8 +43,8 @@
 - **ループ（3 回目の起動）で P2-008 を済ませた**：async の外の `await x`（`await is only valid in async functions …`）・ジェネレーターの外の `yield x`（名前と読み、次の字で止まる。`yield 1` は `Unexpected number`）・
   strict のコードの名前の `yield`（`Unexpected strict mode reserved word`）を本物と同じにした（`src/engine/parse.js` の `contextWords`。V8 の癖：async の関数のすぐ中の、中身が式のアロー関数・クラスのフィールドでは await も名前。誤りの前のものも先に出す）。
   変換器のアロー関数は、ジェネレーターの中でも `yield` を名前にした
-  - 範囲外で見つけたもの（直していない）：名前と読む `await`・`yield` の後に `(`・`[`・`` ` ``・`-` などが続く（`await (1)`・`yield -1`）と、AST が AwaitExpression・YieldExpression のまま（本物は呼び出し・二項演算）。
-    改行の後の名前（`x = await\nf`）も同じ。`f(await\n1)` は本物が missing )。`` `${await f()}` `` は本物が `Missing } in template expression`（今は await の文面）。
+  - 名前と読む `await`・`yield` の後に `(`・`[`・`` ` ``・`-` などが続く形（`await (1)`・`yield -1`・`x = await\nf`）は **P2-022 で済み**：読む前に同じ長さの名前に置き換える（回避 10。`wordsAsNames`。ADR-101 の決定 11）。
+    範囲外（直していない）：`await\n=> 1` は本物が `Unexpected token '=>'`、今は通す。Lezer は改行を含む `/* */` の後で文を終えない（`x = a /*\n*/ f` が誤り。await・yield の後だけ直した）。`` `${await f()}` `` は本物が `Missing } in template expression`（今は await の文面）。
     async・ジェネレーターの中の宣言の名前（`var await`・`var yield`）、static ブロックの `await`（`Unexpected reserved word`）、引数の中の await、`async function g(){ await }` は、本物が誤りにするが今は通す
 - **ループ（3 回目の起動）で P2-009 を済ませた**：アロー関数の `{` 忘れ（`f = x =>\n  let y;` は let が名前で `Unexpected identifier 'y'`。strict は `Unexpected strict mode reserved word`）と、1 つの文の所（if・else・ループ・with・ラベルの後）の宣言
   （let は `Lexical declaration cannot appear in a single-statement context`・const・class は `Unexpected token`・関数は async・ジェネレーター・strict・非 strict の 4 つの文面）を本物と同じにした（`src/engine/parse.js` の `singleStatement`・`letAsName`）。
