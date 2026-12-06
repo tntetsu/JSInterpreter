@@ -11,6 +11,11 @@
  *   再開のたびに新しいフレームにする（本物も、yield の後は呼んだ側で止まり、そのフレームを外す）。再開した所（yield の式の exit）では
  *   記録しない（本物は yield の次の止まる所で初めて止まる）。配列のスプレッド（[...g]）と配列の分割代入（[a] = g）で動くジェネレーターは、
  *   本物（V8）の 1 歩ずつの実行が中に入らないので、その間のイベントは記録しない（stopPoints の返す集合の quiet）。
+ * ジョブ（ADR-105。プログラムを終えた後のマイクロタスク・タイマー）：本物はいちばん外のフレームがなく、ジョブから動いた関数
+ *   （then の関数・await の続き・タイマーの関数）を深さ 1 から数える。エンジンの await の続きの exit のイベントは、止まる前の深さ（callDepth）を
+ *   持つので、ジョブの間の深さは呼び出しの積み重ね（callStack）の長さで数える。フレームは呼び出し（関数の名前・呼んだ所・引数）ごとで、
+ *   ほかの呼び出しが動いた後に再開した async 関数は新しいフレーム（本物も、前と違う関数のフレームでは、覚えた値を持ち越さない）。
+ *   再開した所（await の式の exit）では記録しない（ジェネレーターの yield と同じ）。
  * その時点で、いまのフレームの変数を見て、そのフレームで前に記録した値から変わったものを出す
  * （1 つの文の途中の値（交換の途中など）は記録しない。本物も文の途中では止まらない）。
  * 比べる変数は、そのフレームの物だけ（取り込んだ外の変数・this・arguments・まだ初期化していないもの（TDZ）は除く）。
@@ -66,10 +71,14 @@ export function stateChanges(trace, names, stops = null) {
   // 深くなったら新しいフレーム。本体の exit を過ぎて同じ深さに来たら、別の呼び出し（組み込みから続けて呼ばれた関数）
   const frames = [{ prev: new Map(), end: Infinity }];
   const out = [];
+  // プログラム（同期の部分）の終わりのイベント。これより後はジョブ
+  const programEnd = trace[0]?.nodeType === 'Program' && trace[0].matchIdx >= 0 ? trace[0].matchIdx : Infinity;
+  const depthOf = (j) => (j > programEnd ? trace[j].callStack.length : trace[j].callDepth);
+  const callId = (c) => `${c.name}@${c.loc?.line}:${c.loc?.column}(${JSON.stringify(c.args)})`;
   let quietAbove = null;   // 本物が中に入らないジェネレーターの再開の間：この深さより深いイベントは飛ばす
   for (let i = 0; i < trace.length; i++) {
     const ev = trace[i];
-    const depth = ev.callDepth;
+    const depth = depthOf(i);
     if (quietAbove !== null) {
       if (depth > quietAbove) continue;
       quietAbove = null;
@@ -82,18 +91,29 @@ export function stateChanges(trace, names, stops = null) {
     }
     frames.length = Math.min(frames.length, depth + 1);
     if (frames.length === depth + 1 && i > frames[depth].end) frames.length = depth;
+    const job = i > programEnd;
+    if (job) {   // ジョブの間：呼び出しが前と違う深さから上のフレームは、新しいフレーム
+      const ids = ev.callStack.map(callId);
+      let k = 1;
+      while (k < frames.length && frames[k].id === ids[k - 1]) k++;
+      frames.length = k;
+    }
     // ジェネレーターの再開（yield の式の exit から続く）は、本物では yield の次の止まる所で初めて止まる。入った所では記録しない
     // いちばん外は、本物と同じく最初の止まる所で初めて記録する（プログラムの始まりでは記録しない。本物はスクリプトを動かす前に
     // 止まるが、変数はまだ見えない。クラスの宣言では止まらないので、関数とクラスの宣言だけが続くと、まとめて記録する）
-    const entered = frames.length < depth + 1 && !(ev.phase === 'exit' && ev.nodeType === 'YieldExpression');
+    // await の続き（await の式の exit から続く）も同じ（本物は、await の次の止まる所で初めて止まる）
+    const awaited = ev.phase === 'exit' && ev.nodeType === 'AwaitExpression';
+    const entered = frames.length < depth + 1 && !awaited && !(ev.phase === 'exit' && ev.nodeType === 'YieldExpression');
     // 流れが切り替わって入った（ジェネレーターを始めた・再開した）フレームは、深さが下がるまで同じフレーム
     // （next()・throw() で再開した所の最初のイベントは、yield の式の exit や catch の本体の enter で、関数の本体ではない）
     const switched = before && (ev.flow ?? 1) !== (before.flow ?? 1);
     // 例外で抜けたブロックは閉じるイベントがない（matchIdx が -1）。そのフレームは深さが下がるまで同じフレーム
     const end = ev.matchIdx == null || ev.matchIdx < 0 ? Infinity : ev.matchIdx;
-    while (frames.length < depth + 1) frames.push({ prev: new Map(), end: switched ? Infinity : end });
+    while (frames.length < depth + 1) {
+      frames.push({ prev: new Map(), end: switched || job ? Infinity : end, id: job ? callId(ev.callStack[frames.length - 1]) : null });
+    }
     const next = trace[i + 1];
-    const leaving = !next || next.callDepth < depth || i === frames[depth].end;
+    const leaving = !next || depthOf(i + 1) < depth || i === frames[depth].end;
     if (stops && !entered && !leaving && !stops.has(`${ev.phase === 'exit' ? 'exit:' : ''}${ev.nodeType}@${ev.loc.line}:${ev.loc.column}`)) continue;
     let vars;
     if (depth === 0) {
