@@ -6,6 +6,7 @@
  * 正解は本物の util.inspect で、tests/engine-inspect.test.js が同じ値を両方で書いて比べる。
  *
  * 利用者の関数（評価器が作るホストの関数）の種類と名前は、fnInfo(f) で評価器に聞く（クラス・ジェネレーターなど）。
+ * 設定（depth・showHidden・maxArrayLength・breakLength）は、console.dir・%o・console.table が変える（Node と同じ値）。
  */
 
 const BREAK = 80;
@@ -50,23 +51,51 @@ function formatPrimitive(v) {
   }
 }
 
-/** プロトタイプの鎖をたどって、constructor の名前を探す（なければ null） */
+/**
+ * プロトタイプの鎖をたどって、constructor の名前を探す（なければ null）。
+ * Node と同じく、obj がその constructor のインスタンスであるものだけ（関数の prototype のオブジェクト自身は Object）
+ */
 function constructorName(obj) {
   for (let p = obj; p !== null; p = Object.getPrototypeOf(p)) {
     const d = Object.getOwnPropertyDescriptor(p, 'constructor');
-    if (d && typeof d.value === 'function' && d.value.name !== '') return d.value.name;
+    if (d && typeof d.value === 'function' && d.value.name !== '' && isInstance(obj, d.value)) return d.value.name;
   }
   return null;
 }
 
+function isInstance(obj, ctor) {
+  try { return obj instanceof ctor; } catch { return false; }
+}
+
+/**
+ * 引数の並びのオブジェクト（arguments）か。ホストの arguments と、評価器の strict でない arguments（Proxy。
+ * Symbol.toStringTag を自分では持たずに "Arguments" と答える）。toStringTag を持つふつうのオブジェクトは除く
+ */
+const isArguments = (v) => Object.prototype.toString.call(v) === '[object Arguments]' && !(Symbol.toStringTag in v);
+
 /**
  * util.inspect と同じ書き方にする
  * @param {any} value
- * @param {{ fnInfo?: (f: Function) => ({ kind: 'function'|'class', name: string, extends?: string|null })|null }} [opts]
+ * @param {{ fnInfo?: (f: Function) => ({ kind: 'function'|'class', name: string, extends?: string|null })|null,
+ *   depth?: number|null, showHidden?: boolean, maxArrayLength?: number, breakLength?: number }} [opts]
+ *   depth は null か Infinity で限りなし。showHidden は数え上げない名前も [名前] で書く（%o）
  */
 export function inspect(value, opts = {}) {
-  const ctx = { seen: [], circular: new Map(), indentationLvl: 0, currentDepth: 0, fnInfo: opts.fnInfo ?? (() => null) };
+  const ctx = {
+    seen: [], circular: new Map(), indentationLvl: 0, currentDepth: 0, fnInfo: opts.fnInfo ?? (() => null),
+    depth: opts.depth === undefined ? DEPTH : opts.depth === null ? Infinity : opts.depth,
+    showHidden: opts.showHidden === true,
+    maxArrayLength: opts.maxArrayLength ?? MAX_ARRAY,
+    breakLength: opts.breakLength ?? BREAK,
+  };
   return formatValue(ctx, value, 0);
+}
+
+/** 自分のプロパティの名前（showHidden なら数え上げないもの・すべての Symbol も） */
+function ownKeys(ctx, v) {
+  if (ctx.showHidden) return [...Object.getOwnPropertyNames(v), ...Object.getOwnPropertySymbols(v)];
+  const symbols = Object.getOwnPropertySymbols(v).filter(k => Object.prototype.propertyIsEnumerable.call(v, k));
+  return [...Object.keys(v), ...symbols];
 }
 
 function formatValue(ctx, v, recurseTimes) {
@@ -89,9 +118,7 @@ function functionBase(ctx, f) {
 }
 
 function formatRaw(ctx, v, recurseTimes) {
-  let keys = Object.keys(v);
-  const symbols = Object.getOwnPropertySymbols(v).filter(k => Object.prototype.propertyIsEnumerable.call(v, k));
-  if (symbols.length) keys = [...keys, ...symbols];
+  let keys = ownKeys(ctx, v);
   const ctor = constructorName(v);
   let base = '';
   let braces;
@@ -101,6 +128,7 @@ function formatRaw(ctx, v, recurseTimes) {
   if (Array.isArray(v)) {
     const prefix = ctor !== 'Array' ? `${ctor ?? '[Array: null prototype]'}(${v.length}) ` : '';
     braces = [`${prefix}[`, ']'];
+    keys = keys.filter(k => !isIndex(k, v.length));
     if (v.length === 0 && keys.length === 0) return `${braces[0]}]`;
     formatter = formatArray;
     isArrayLike = true;
@@ -131,13 +159,16 @@ function formatRaw(ctx, v, recurseTimes) {
     if (v instanceof String) keys = keys.filter(k => !isIndex(k, v.length));
     if (keys.length === 0) return base;
     braces = ['{', '}'];
+  } else if (ctor === 'Object' && isArguments(v)) {
+    braces = ['[Arguments] {', '}'];
+    if (keys.length === 0) return `${braces[0]}}`;
   } else {
     const prefix = ctor === null ? '[Object: null prototype] ' : ctor !== 'Object' ? `${ctor} ` : '';
     braces = [`${prefix}{`, '}'];
     if (keys.length === 0) return `${braces[0]}}`;
   }
 
-  if (recurseTimes > DEPTH) {
+  if (recurseTimes > ctx.depth) {
     return `[${isArrayLike ? 'Array' : ctor ?? 'Object'}]`;
   }
   recurseTimes += 1;
@@ -145,8 +176,7 @@ function formatRaw(ctx, v, recurseTimes) {
   ctx.currentDepth = recurseTimes;
   let output = formatter === formatObjectEntries ? formatObjectEntries(ctx, v, recurseTimes, keys) : formatter(ctx, v, recurseTimes);
   if (formatter !== formatObjectEntries) {
-    const extra = isArrayLike ? keys.filter(k => !isIndex(k, v.length)) : keys;
-    for (const k of extra) output.push(formatProperty(ctx, v, recurseTimes, k, false));
+    for (const k of keys) output.push(formatProperty(ctx, v, recurseTimes, k, false));
   }
   ctx.seen.pop();
 
@@ -181,31 +211,40 @@ function formatArray(ctx, v, recurseTimes) {
   const flushHoles = () => {
     if (holes > 0) { out.push(`<${holes} empty item${holes > 1 ? 's' : ''}>`); shown++; holes = 0; }
   };
-  for (; i < len && shown < MAX_ARRAY; i++) {
+  const max = ctx.maxArrayLength;
+  for (; i < len && shown < max; i++) {
     if (!Object.prototype.hasOwnProperty.call(v, i)) { holes++; continue; }
     flushHoles();
-    if (shown >= MAX_ARRAY) break;
+    if (shown >= max) break;
     out.push(formatProperty(ctx, v, recurseTimes, i, true));
     shown++;
   }
-  if (holes > 0 && shown < MAX_ARRAY) flushHoles();
+  if (holes > 0 && shown < max) flushHoles();
   const remaining = len - i + holes;
-  if (remaining > 0) out.push(`... ${remaining} more item${remaining > 1 ? 's' : ''}`);
+  if (remaining > 0) out.push(remainingText(remaining));
   return out;
 }
 
+const remainingText = (n) => `... ${n} more item${n > 1 ? 's' : ''}`;
+
+/** Map・Set の中身（配列と同じく maxArrayLength まで。残りは「... n more items」） */
 function formatMap(ctx, v, recurseTimes) {
-  const out = [];
-  ctx.indentationLvl += 2;
-  for (const [k, val] of v) out.push(`${formatValue(ctx, k, recurseTimes)} => ${formatValue(ctx, val, recurseTimes)}`);
-  ctx.indentationLvl -= 2;
-  return out;
+  return formatEntries(ctx, v, ([k, val]) => `${formatValue(ctx, k, recurseTimes)} => ${formatValue(ctx, val, recurseTimes)}`);
 }
 
 function formatSet(ctx, v, recurseTimes) {
+  return formatEntries(ctx, v, (val) => formatValue(ctx, val, recurseTimes));
+}
+
+function formatEntries(ctx, v, one) {
+  const max = Math.min(Math.max(0, ctx.maxArrayLength), v.size);
   const out = [];
   ctx.indentationLvl += 2;
-  for (const val of v) out.push(formatValue(ctx, val, recurseTimes));
+  for (const e of v) {
+    if (out.length >= max) break;
+    out.push(one(e));
+  }
+  if (v.size > max) out.push(remainingText(v.size - max));
   ctx.indentationLvl -= 2;
   return out;
 }
@@ -228,32 +267,36 @@ function formatProperty(ctx, obj, recurseTimes, key, arrayItem) {
   let name;
   if (typeof key === 'symbol') name = `[${key.toString()}]`;
   else if (key === '__proto__') name = "['__proto__']";
+  else if (desc.enumerable === false) name = `[${key}]`;
   else if (IDENT.test(key)) name = key;
   else name = quote(key);
   return `${name}: ${str}`;
 }
 
-/** 長い配列の要素を、列にそろえて並べる（Node の groupArrayElements） */
+/**
+ * 長い配列の要素を、列にそろえて並べる（Node の groupArrayElements）。
+ * 幅は端末の幅（全角は 2）。showHidden の [length] なども要素と同じに並べる。「... n more items」は外して最後に足す
+ */
 function groupArrayElements(ctx, output, value) {
   let totalLength = 0;
   let maxLength = 0;
   let outputLength = output.length;
-  if (/^\.\.\. \d+ more item/.test(output[outputLength - 1]) && value.length > MAX_ARRAY) outputLength--;
+  if (ctx.maxArrayLength < output.length) outputLength--;
   const separatorSpace = 2;
   const dataLen = new Array(outputLength);
   for (let i = 0; i < outputLength; i++) {
-    const len = output[i].length;
+    const len = stringWidth(output[i]);
     dataLen[i] = len;
     totalLength += len + separatorSpace;
     if (maxLength < len) maxLength = len;
   }
   const actualMax = maxLength + separatorSpace;
-  if (actualMax * 3 + ctx.indentationLvl < BREAK && (totalLength / actualMax > 5 || maxLength <= 6)) {
+  if (actualMax * 3 + ctx.indentationLvl < ctx.breakLength && (totalLength / actualMax > 5 || maxLength <= 6)) {
     const averageBias = Math.sqrt(actualMax - totalLength / output.length);
     const biasedMax = Math.max(actualMax - 3 - averageBias, 1);
     const columns = Math.min(
       Math.round(Math.sqrt(2.5 * biasedMax * outputLength) / biasedMax),
-      Math.floor((BREAK - ctx.indentationLvl) / actualMax),
+      Math.floor((ctx.breakLength - ctx.indentationLvl) / actualMax),
       3 * 4,
       15,
     );
@@ -274,13 +317,14 @@ function groupArrayElements(ctx, output, value) {
       let str = '';
       let j = i;
       for (; j < max - 1; j++) {
+        const padding = maxLineLength[j - i] + output[j].length - dataLen[j];
         const cell = `${output[j]}, `;
-        str += padStart ? cell.padStart(maxLineLength[j - i], ' ') : cell.padEnd(maxLineLength[j - i], ' ');
+        str += padStart ? cell.padStart(padding, ' ') : cell.padEnd(padding, ' ');
       }
-      str += padStart ? output[j].padStart(maxLineLength[j - i] - separatorSpace, ' ') : output[j];
+      str += padStart ? output[j].padStart(maxLineLength[j - i] + output[j].length - dataLen[j] - separatorSpace, ' ') : output[j];
       tmp.push(str);
     }
-    if (outputLength < output.length) tmp.push(output[outputLength]);
+    if (ctx.maxArrayLength < output.length) tmp.push(output[outputLength]);
     output = tmp;
   }
   return output;
@@ -291,7 +335,7 @@ function reduceToSingleString(ctx, output, base, braces, isArrayLike, recurseTim
   if (isArrayLike && entries > 6) output = groupArrayElements(ctx, output, value);
   if (ctx.currentDepth - recurseTimes < 3 && entries === output.length) {
     const start = output.length + ctx.indentationLvl + braces[0].length + base.length + 10;
-    if (isBelowBreakLength(output, start, base)) {
+    if (isBelowBreakLength(output, start, base, ctx.breakLength)) {
       const joined = output.join(', ');
       if (!joined.includes('\n')) return `${base ? `${base} ` : ''}${braces[0]} ${joined} ${braces[1]}`;
     }
@@ -300,12 +344,12 @@ function reduceToSingleString(ctx, output, base, braces, isArrayLike, recurseTim
   return `${base ? `${base} ` : ''}${braces[0]}${indentation}  ${output.join(`,${indentation}  `)}${indentation}${braces[1]}`;
 }
 
-function isBelowBreakLength(output, start, base) {
+function isBelowBreakLength(output, start, base, breakLength) {
   let totalLength = output.length + start;
-  if (totalLength + output.length > BREAK) return false;
+  if (totalLength + output.length > breakLength) return false;
   for (const s of output) {
     totalLength += s.length;
-    if (totalLength > BREAK) return false;
+    if (totalLength > breakLength) return false;
   }
   return base === '' || !base.includes('\n');
 }
@@ -344,7 +388,8 @@ export function format(args, opts = {}) {
         case 'i': rep = typeof arg === 'bigint' ? `${arg}n` : typeof arg === 'symbol' ? 'NaN' : formatPrimitive(parseInt(arg)); break;
         case 'f': rep = typeof arg === 'symbol' ? 'NaN' : formatPrimitive(parseFloat(arg)); break;
         case 'j': try { rep = JSON.stringify(arg); } catch { rep = '[Circular]'; } break;
-        case 'o': case 'O': rep = inspect(arg, opts); break;
+        case 'o': rep = inspect(arg, { ...opts, showHidden: true, depth: 4 }); break;
+        case 'O': rep = inspect(arg, opts); break;
         default: rep = '';   // %c
       }
       str += first.slice(last, i - 1) + rep;
@@ -359,4 +404,90 @@ export function format(args, opts = {}) {
     join = ' ';
   }
   return str;
+}
+
+/** 全角（端末で 2 文字分）の文字か（Node の isFullWidthCodePoint） */
+const isFullWidth = (c) => c >= 0x1100 && (c <= 0x115f || c === 0x2329 || c === 0x232a
+  || (c >= 0x2e80 && c <= 0x3247 && c !== 0x303f) || (c >= 0x3250 && c <= 0x4dbf) || (c >= 0x4e00 && c <= 0xa4c6)
+  || (c >= 0xa960 && c <= 0xa97c) || (c >= 0xac00 && c <= 0xd7a3) || (c >= 0xf900 && c <= 0xfaff)
+  || (c >= 0xfe10 && c <= 0xfe19) || (c >= 0xfe30 && c <= 0xfe6b) || (c >= 0xff01 && c <= 0xff60)
+  || (c >= 0xffe0 && c <= 0xffe6) || (c >= 0x1b000 && c <= 0x1b001) || (c >= 0x1f200 && c <= 0x1f251)
+  || (c >= 0x1f300 && c <= 0x1f64f) || (c >= 0x20000 && c <= 0x3fffd));
+
+/** 幅のない文字か（Node の isZeroWidthCodePoint） */
+const isZeroWidth = (c) => c <= 0x1f || (c >= 0x7f && c <= 0x9f) || (c >= 0x300 && c <= 0x36f) || (c >= 0x200b && c <= 0x200f)
+  || (c >= 0x20d0 && c <= 0x20ff) || (c >= 0xfe00 && c <= 0xfe0f) || (c >= 0xfe20 && c <= 0xfe2f) || (c >= 0xe0100 && c <= 0xe01ef);
+
+/** 端末で並べたときの文字列の幅（Node の getStringWidth。全角は 2） */
+export function stringWidth(s) {
+  let width = 0;
+  for (const ch of s.normalize('NFC')) {
+    const c = ch.codePointAt(0);
+    if (isFullWidth(c)) width += 2;
+    else if (!isZeroWidth(c)) width++;
+  }
+  return width;
+}
+
+/** 表を罫線で書く（Node の internal/cli_table。左にそろえる） */
+function renderTable(head, columns) {
+  const widths = head.map(stringWidth);
+  const longest = Math.max(...columns.map(c => c.length));
+  const rows = [];
+  for (let i = 0; i < head.length; i++) {
+    for (let j = 0; j < longest; j++) {
+      rows[j] ??= [];
+      const cell = rows[j][i] = Object.prototype.hasOwnProperty.call(columns[i], j) ? columns[i][j] : '';
+      widths[i] = Math.max(widths[i], stringWidth(cell));
+    }
+  }
+  const row = (r) => `│ ${r.map((cell, i) => cell + ' '.repeat(widths[i] - stringWidth(cell))).join(' │ ')} │`;
+  const divider = widths.map(w => '─'.repeat(w + 2));
+  return [`┌${divider.join('┬')}┐`, row(head), `├${divider.join('┼')}┤`, ...rows.map(row), `└${divider.join('┴')}┘`].join('\n');
+}
+
+/**
+ * console.table の書き方（Node の Console の table）。表にできない値（プリミティブ）なら null（呼ぶ側が console.log と同じに書く）
+ * @param {any} data
+ * @param {string[]|undefined} properties 列にする名前（省けば、すべての行の名前）
+ * @param {object} [opts] inspect に渡す
+ */
+export function formatTable(data, properties, opts = {}) {
+  if (data === null || (typeof data !== 'object' && typeof data !== 'function')) return null;
+  const cell = (v) => inspect(v, {
+    ...opts, maxArrayLength: 3, breakLength: Infinity,
+    depth: v !== null && typeof v === 'object' && !Array.isArray(v) && Object.keys(v).length > 2 ? -1 : 0,
+  });
+  const indexes = (n) => Array.from({ length: n }, (_, i) => cell(i));
+  if (data instanceof Map) {
+    const keys = [];
+    const values = [];
+    for (const [k, v] of data) { keys.push(cell(k)); values.push(cell(v)); }
+    return renderTable(['(iteration index)', 'Key', 'Values'], [indexes(keys.length), keys, values]);
+  }
+  if (data instanceof Set) {
+    const values = [...data].map(cell);
+    return renderTable(['(iteration index)', 'Values'], [indexes(values.length), values]);
+  }
+  const map = Object.create(null);
+  let hasPrimitives = false;
+  const primitives = [];
+  const rowNames = Object.keys(data);
+  rowNames.forEach((name, i) => {
+    const item = data[name];
+    const primitive = item === null || (typeof item !== 'function' && typeof item !== 'object');
+    if (properties === undefined && primitive) {
+      hasPrimitives = true;
+      primitives[i] = cell(item);
+      return;
+    }
+    for (const key of properties ?? Object.keys(item)) {
+      map[key] ??= [];
+      map[key][i] = (primitive && properties) || !Object.prototype.hasOwnProperty.call(item, key) ? '' : cell(item[key]);
+    }
+  });
+  const head = ['(index)', ...Object.keys(map)];
+  const columns = [rowNames, ...Object.values(map)];
+  if (hasPrimitives) { head.push('Values'); columns.push(primitives); }
+  return renderTable(head, columns);
 }

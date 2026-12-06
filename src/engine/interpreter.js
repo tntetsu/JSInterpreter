@@ -20,7 +20,7 @@
  */
 import { drive, ReturnSignal, BreakSignal, ContinueSignal } from '../core/index.js';
 import { Env, TDZ } from './environment.js';
-import { format, inspect } from './inspect.js';
+import { format, formatTable, inspect } from './inspect.js';
 import { JSUnsupportedError, runtimeError, attachLoc, setThrowLoc } from './errors.js';
 
 /**
@@ -274,8 +274,7 @@ export class Interpreter {
     const def = (name, value) => Object.defineProperty(g, name, { value, writable: true, configurable: true, enumerable: false });
     for (const k of HOST_GLOBALS) def(k, globalThis[k]);
     def('globalThis', g);
-    const out = (level) => (...args) => { this.emit(level, format(args, { fnInfo: functionInfo })); };
-    def('console', { log: out('log'), info: out('info'), debug: out('debug'), warn: out('warn'), error: out('error') });
+    def('console', this.makeConsole());
     // process.stdout.write だけを用意する（違いの一覧の D-003。田中さんの選択 (a)）
     const write = (chunk) => {
       if (chunk === null) throw new TypeError('May not write null values to stream');
@@ -289,8 +288,53 @@ export class Interpreter {
     return g;
   }
 
-  /** 出力を残す（記録するときは Recorder にも。write は改行で区切る） */
+  /**
+   * console（Node の Console と同じ書き方）。table・count・group の見出しは log、assert は warn、dir は log として残す。
+   * group の字下げ（2 文字ずつ）は、console のすべての出力の各行に付く（process.stdout.write には付かない）
+   */
+  makeConsole() {
+    const opts = { fnInfo: functionInfo };
+    const out = (level) => (...args) => { this.emit(level, format(args, opts)); };
+    const log = out('log');
+    const counts = new Map();
+    let indent = '';
+    this.groupIndent = () => indent;
+    const group = (...data) => { if (data.length > 0) log(...data); indent += '  '; };
+    return {
+      log, info: out('info'), debug: out('debug'), warn: out('warn'), error: out('error'),
+      dirxml: (...data) => log(...data),
+      dir: (value, options) => {
+        const o = isObject(options) ? options : {};
+        this.emit('log', inspect(value, { ...opts, depth: o.depth, showHidden: o.showHidden === true }));
+      },
+      table: (data, properties) => {
+        const text = formatTable(data, properties, opts);
+        if (text === null) log(data);
+        else log(text);
+      },
+      assert: (expression, ...args) => {
+        if (expression) return;
+        if (args.length > 0 && typeof args[0] === 'string') args[0] = `Assertion failed: ${args[0]}`;
+        else args.unshift('Assertion failed');
+        out('warn')(...args);
+      },
+      count: (label = 'default') => {
+        label = `${label}`;
+        const n = (counts.get(label) ?? 0) + 1;
+        counts.set(label, n);
+        log(`${label}: ${n}`);
+      },
+      countReset: (label = 'default') => { counts.delete(`${label}`); },
+      group,
+      groupCollapsed: group,
+      groupEnd: () => { indent = indent.slice(0, -2); },
+    };
+  }
+
+  /** 出力を残す（記録するときは Recorder にも。write は改行で区切る。console の出力には group の字下げを付ける） */
   emit(level, text) {
+    const indent = level === 'write' ? '' : this.groupIndent();
+    if (indent !== '') text = indent + text.replaceAll('\n', `\n${indent}`);
     this.output.push({ level, text });
     if (!this.rec) return;
     if (level === 'write') this.rec.write(text);

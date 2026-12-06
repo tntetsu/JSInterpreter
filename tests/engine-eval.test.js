@@ -230,6 +230,37 @@ compareTest('組み込み：console の種類・process.stdout.write（違いの
   same('console.log(Math.max(1, 3), parseInt("12px"), isNaN("x"), Number("0x10"), JSON.stringify([1, "a"]), encodeURIComponent("あ"));');
 });
 
+compareTest('console の残り（P2-103）：table・dir・group・assert・count・%o・arguments・関数に付けたプロパティ', (same) => {
+  // table：行と列・名前を選ぶ・入れ子は浅く・Map と Set・表にできない値・全角の幅
+  same('console.table([{ a: 1, b: "x" }, { a: 2, c: true }]); console.table([[1, 2], [3]]); console.table({ r: { x: 1 } });');
+  same('console.table(5); console.table("s"); console.table(null); console.table([1, "a"]); console.table([{ a: 1 }], ["a", "z"]); console.table([]);');
+  same('console.table(new Map([[1, 2]])); console.table(new Set(["a", { b: 1 }]));');
+  same('console.table([{ 名前: "太郎", 点: 90 }, { 名前: "はなこ", 点: 85 }]); console.table({ a: [1, 2, 3, 4], b: { x: { y: 1 } }, c: { p: 1, q: 2, r: 3 } });');
+  same('console.table([{ a: { b: { c: 1 } } }]); console.table([[1, [2, [3]]]]);');
+  same('class P { constructor() { this.x = 1; } } console.table([new P(), new P()]); console.table([1, { a: 1 }]); console.table([{ a: 1 }, "z"], ["a"]);');
+  // dir：深さ・showHidden。2 つ目の引数がオブジェクトでなければ無視する
+  same('console.dir({ a: { b: { c: { d: 1 } } } }); console.dir({ a: { b: { c: { d: 1 } } } }, { depth: 0 }); console.dir("s"); console.dir(1, 2);');
+  same('console.dir([1, [2, [3, [4, [5]]]]], { depth: null }); console.dir({ a: 1 }, { showHidden: true }); console.dir([1], { showHidden: true }); console.dir({ a: { b: 1 } }, { depth: Infinity });');
+  // group：字下げは console のすべての出力の各行に付き、process.stdout.write には付かない。多すぎる groupEnd は何もしない
+  same('console.group("G"); console.log("a\\nb"); console.group(); console.warn("w"); console.groupEnd(); console.groupCollapsed("C", 1); console.error({ a: 1 }); console.groupEnd(); console.groupEnd(); console.groupEnd(); console.log("c");');
+  same('console.group("x", { a: 1 }); process.stdout.write("w\\n"); console.info([1, 2]); console.table([1]); console.dir({ a: 1 }); console.assert(false, "z"); console.count(); console.groupEnd(); console.log("end");');
+  // assert：最初の引数が文字列なら「Assertion failed: 」を前に付けて書式に使う。そうでなければ前に足す
+  same('console.assert(true, "no"); console.assert(false); console.assert(false, "msg %d", 5, "more"); console.assert(0, { a: 1 }); console.assert(false, 3); console.assert(null, [1]); console.assert();');
+  // count：名前は文字列にする（undefined は default）。countReset で数え直す
+  same('console.count(); console.count(); console.count("x"); console.countReset(); console.count(); console.count(undefined); console.count(null); console.count({});');
+  same('console.count("a"); console.countReset("a"); console.count("a"); const o = { toString() { return "T"; } }; console.count(o); console.count(o);');
+  // %o は showHidden・深さ 4。%O はふつうの書き方
+  same('console.log("%o", [1, 2]); console.log("%o", { a: 1, b: [1] }); console.log("%o", () => 1); console.log("%o", "str", 5); console.log("%o", new Map([[1, 2]]), new Set([1]));');
+  same('console.log("%o", class A {}); console.log("%o", class B { m() {} static s = 1; }); function h() { "use strict"; } console.log("%o", h);');
+  same('console.log("%o", { a: { b: { c: { d: { e: { f: 1 } } } } } }); console.log("%O", { a: { b: { c: { d: 1 } } } }); console.log("%o", Object.create(null), "x", "tail %o");');
+  // arguments：[Arguments] { \'0\': … }（strict でない形・strict の形とも）。関数の prototype のオブジェクトは Object
+  same('function f() { return arguments; } console.log(f(1, 2), f(), [f(1)], { a: f("x") });');
+  same('function g() { "use strict"; return arguments; } console.log(g(3), g()); console.log("%o", g(1));');
+  same('function p() {} console.log(p.prototype, Object.getPrototypeOf(new p()) === p.prototype, new p());');
+  // 関数・クラスに付けたプロパティ
+  same('function h() {} h.x = 1; h.y = { z: 2 }; console.log(h); console.log([h]); const af = () => 1; af.p = "q"; console.log(af, { af }); class C { static s = 1; } console.log(C);');
+});
+
 test('process.stdout.write に文字列でない値を渡すと、本物（この Node）と同じ TypeError', () => {
   for (const [arg, src] of [[5, '5'], [null, 'null'], [true, 'true']]) {
     let real;

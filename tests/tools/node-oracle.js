@@ -26,12 +26,11 @@ export const MAX_PAUSES = 20000;
 
 const PRELUDE = `
 const vm = require('node:vm');
-const { format } = require('node:util');
 const { writeSync } = require('node:fs');
 const input = JSON.parse(require('node:fs').readFileSync(0, 'utf8'));
 const logs = [];
-for (const level of ['log', 'info', 'debug', 'warn', 'error']) console[level] = (...a) => { logs.push({ level, text: format(...a) }); };
-process.stdout.write = (chunk) => { logs.push({ level: 'write', text: String(chunk) }); return true; };
+// 出力を受け取る関数は node: の名前のスクリプトに置く（状態を読むとき、1 歩ずつの流れが入らない。setBlackboxPatterns）
+new vm.Script(${JSON.stringify(`(${captureConsole.toString()})`)}, { filename: 'node:jsl-capture' }).runInThisContext()(logs);
 const done = (extra) => { writeSync(1, JSON.stringify({ logs, ...extra })); process.exit(0); };
 // スクリプトの後の非同期の続き（Promise・await・setTimeout）も待つ。そこで捕まえなかった例外も、例外として返す
 const finish = (extra) => {
@@ -45,6 +44,36 @@ function describe(e) {
     : { name: null, message: String(e), line: null };
 }
 `;
+
+/**
+ * 本物の console の出力を受け取る（子プロセスの中で動かす）。
+ * console は本物のまま動かし、書き出す所（Console の kWriteToConsole。group の字下げを付けた後）で 1 回ずつ受け取る。
+ * 種類（level）は、呼んだ log・info・debug・warn・error（table・count・group は log、assert は warn を通る）。
+ * どれも通らないもの（dir）は、標準出力なら log、標準エラーなら error。process.stdout.write は level 'write'
+ */
+function captureConsole(logs) {
+  const sym = (name) => Object.getOwnPropertySymbols(console).find(s => s.description === name);
+  console[sym('kColorMode')] = false;
+  let level = null;
+  let capturing = null;
+  for (const l of ['log', 'info', 'debug', 'warn', 'error']) {
+    const orig = console[l];
+    console[l] = (...a) => { const outer = level; level = level ?? l; try { return orig(...a); } finally { level = outer; } };
+  }
+  const kWrite = sym('kWriteToConsole');
+  const writeToConsole = console[kWrite];
+  console[kWrite] = function (stream, string) {
+    capturing = level ?? (stream.description === 'kUseStdout' ? 'log' : 'error');
+    try { return writeToConsole.call(this, stream, string); } finally { capturing = null; }
+  };
+  const capture = (chunk) => {
+    if (capturing) logs.push({ level: capturing, text: String(chunk).replace(/\n$/, '') });
+    else logs.push({ level: 'write', text: String(chunk) });
+    return true;
+  };
+  process.stdout.write = capture;
+  process.stderr.write = capture;
+}
 
 // 道具の名前が、利用者のプログラムのいちばん外の名前（スクリプトのスコープ）と混ざらないように、関数で包む
 const OUTPUT_RUNNER = `(function () {${PRELUDE}

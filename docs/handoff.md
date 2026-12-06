@@ -2,7 +2,7 @@
 
 この文書は、今の作業の状態だけを書く（過去の分は `docs/handoff-history.md` に移す。80 行まで）。
 
-## 0. 最新（2026-12-06。ループで P2-101（クラス）・P2-102（strict でないモードの残り）を済ませた。次は P2-103〜）
+## 0. 最新（2026-12-06。ループで P2-101（クラス）・P2-102（strict でないモードの残り）・P2-103（console の残り）を済ませた。次は P2-104〜）
 
 ### 今の状態
 
@@ -20,6 +20,14 @@
   本物は Annex B で写す宣言の所で止まるので、比べる道具の `stopPoints` に足した（`annexBDeclarations`）。`debugger.js` の写しは arguments の getter を呼ばない。
   テストは `tests/engine-eval.test.js` の P2-102 の 4 つ、例は `tests/cases/17_sloppy_details.js`・`18_strict_details.js`
 - `npm run compare`：新しい JS 版は、残りが D-013（async 2 本）と D-006（意図した違い）。まだ一覧にない違いは 0
+- **P2-103（console の残り）済み**（ループ）：`interpreter.js` の `makeConsole`（`table`・`dir`・`dirxml`・`group`／`groupCollapsed`／`groupEnd`・`assert`・`count`／`countReset`。
+  group の字下げは `emit` が console の出力の各行に付ける。`process.stdout.write` には付けない）。`inspect.js` に設定（`depth`・`showHidden`・`maxArrayLength`・`breakLength`）・`%o`（showHidden・深さ 4）・
+  `[Arguments] {`・`formatTable`（Node の cli_table。全角の幅は `stringWidth`）。Node と同じく、関数の `prototype` のオブジェクトは `Object`（`constructorName` に instanceof の確かめ）、
+  長い配列の並べ方は幅（全角 2）で数え、Map・Set にも `maxArrayLength` が効く。**本物（Node 22）の arguments は `[Arguments] { '0': 1 }`**（項目の題の `[Arguments] [ 1 ]` は古い Node の形。本物に合わせた）。
+  **比べる道具の本物の側を変えた**：`node-oracle.js` の `captureConsole`（console を差し替えず、Console の `kWriteToConsole` で字下げの後の文字列を受け取る。`node:jsl-capture` の名前で読み飛ばしの対象にし、状態を読む 1 歩ずつの流れを切らない）。
+  テストは `tests/engine-inspect.test.js`（新規。`util.inspect`・`util.format` と直接比べる）と `tests/engine-eval.test.js` の P2-103、例は `tests/cases/19_console.js`（今の JS 版は console.table がなく、分ける道具の D-007 に入る）
+- P2-103 で見つけた残り（項目にしない）：strict でない関数を `%o` で書くと、本物は `[arguments]: null, [caller]: null` も出す（関数の自分のプロパティ。P2-106 の範囲）。
+  `countReset` に無い名前を渡すと本物は警告（プロセス番号つき）を出すが、新しい JS 版は何も出さない。`console.table` の 2 つ目の引数が配列でないときの TypeError、Map・Set の反復子、`console.trace`・`time` は作っていない
 - 見つけた残り（項目にしない）：静的な初期化の中の最後の宣言の後に止まる所がないとき、本物は記録しない（新しい JS 版も同じになった）。`extends null` の `inspect` は確かめていない。
   P2-102 で：関数の中でホストの組み込みが投げた例外（`arguments.callee` など）を外で捕まえると、変数の状態の変化の深さが本物と違う（P2-102 の前から。`function f(a = 1) { return arguments.callee; } try { f(); } catch (e) {}` で `0:e` が出ない）。
   組み込みと同じ名前の `var`（`var console;` など）はグローバルのオブジェクトに写さず、本物と違って `undefined` で隠す。strict でない arguments は Proxy なので、P2-103 の `[Arguments]` の書き方は `Object.prototype.toString` で見分ける。
@@ -30,7 +38,7 @@
 ### 次にやること
 
 1. **田中さんに選んでもらう**：D-014（`console.log` に例外を渡したときの書き方。(a) 今の `[TypeError: …]`、(b) 1 行目と利用者の場所だけ）
-2. 後半の項目 P2-103〜108 は [progress.md](progress.md)。ループの起動は田中さんの依頼で（`node scripts/loop.mjs --items N`）
+2. 後半の項目 P2-104〜108 は [progress.md](progress.md)。ループの起動は田中さんの依頼で（`node scripts/loop.mjs --items N`）
 3. Phase 3（ジェネレーター）・Phase 4（async／await）は設計を人のセッションで（ADR-102 の決定 3・6）
 4. 田中さんが選んだもの（2026-12-06）：D-003・D-012 は新しい JS 版で本物に合わせた（D-012 の残りも P2-102 で済み）
 
