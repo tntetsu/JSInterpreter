@@ -874,3 +874,36 @@ test('P2-016：場所の違う private の名前（`a #b`）は、本物と同�
   assert.deepEqual(ja('x = 1;\n@dec class A {}'), ['「@」（デコレーター）は、まだ JavaScript（Node 22）では書けません', 2, 1]);
   assert.deepEqual(ja('a #b'), ['ここで「#b」は書けません', 1, 3]);
 });
+
+test('P2-021：閉じていない正規表現は、本物と同じ「/」の行の Invalid regular expression: missing /。前の誤りが先・閉じた正規表現は通す', () => {
+  const sameAsNode = (src) => {
+    const real = nodeCheck(src);
+    let mine = null;
+    try { parse(src); } catch (e) { mine = { line: e.loc.line, message: e.messageEn }; assert.ok(e instanceof JSSyntaxError, `${src}\n${e}`); }
+    assert.deepEqual(mine, real, JSON.stringify(src));
+  };
+  for (const src of [
+    // Lezer が行の終わり・「\」の前で切って RegExp と読むもの
+    'x = /a\n/;', 'x = /a', 'x = /a\\', 'x = /a\\\n/;', 'x = /a\r/;', 'x = /a /;', '/a\n/', 'f(/a\n)', 'if (a) /a\n', '`${/a\n}`', 'x = /a/;\ny = /b\n',
+    'x = 1;\n/a\\/', 'f(1,\n/a', 'x = /a\n/b/;', 'x = /a/ / /b\n', 'x = /a\\u', 'a\\u0062 = /c\n', 'x = /\\', 'x = /a #', '/a\nlet x; let x;', 'x = /a\n + "\\x"',
+    // Lezer が読めずに「/」の所を誤りにするもの（[ ] の中の改行・「/」だけ）
+    'x = /[a\n]/;', 'x = /[/;\n', '/\n', '/', 'x = /\n', 'x = /',
+  ]) {
+    assert.equal(nodeCheck(src)?.message, 'Invalid regular expression: missing /', `本物の文面：${src}`);
+    sameAsNode(src);
+  }
+  // 前の誤りが先
+  for (const src of ['x = 1 +;\ny = /b\n', 'x = /a/ +;\ny=/b\n', 'x = "\\x" + /a\n', 'x = # /a\n', 'let x; let x; /a\n']) {
+    assert.notEqual(nodeCheck(src)?.message, 'Invalid regular expression: missing /', `本物の文面：${src}`);
+    sameAsNode(src);
+  }
+  for (const src of ['x = /a/;\n/* c */', 'x = a / b / c', 'x = /[/]/;', 'x = /a\\/b/;', 'x = 1 // c /\n', 'x = `${a}` / 2;', 'x = (1) /a\n', 'x = 1 / 2\n/b']) {
+    assert.equal(nodeCheck(src), null, `本物は通す：${src}`);
+    assert.doesNotThrow(() => parse(src), src);
+  }
+  // 中身の誤った閉じた正規表現が先なら、そちらの行（文面は今のまま）
+  assert.equal(nodeCheck('x = /(/;\ny = /b\n').line, 1);
+  assert.throws(() => parse('x = /(/;\ny = /b\n'), (e) => e.loc.line === 1 && e.messageEn !== 'Invalid regular expression: missing /');
+  const ja = (src) => { try { parse(src); } catch (e) { return [e.message, e.loc.line, e.loc.column]; } return null; };
+  assert.deepEqual(ja('x = 1;\ny = /a\n/;'), ['正規表現が閉じていません（「/」で始めた正規表現は、同じ行のうちに「/」で閉じます）', 2, 5]);
+});

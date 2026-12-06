@@ -837,6 +837,44 @@ function stringEscape(text) {
   return found;
 }
 
+/** 正規表現の始まりの「/」から、本物（V8）と同じく閉じる「/」を探す（`\` の次の字と `[ ]` の中の「/」は飛ばす）。行の終わり・ソースの終わりまでになければ true */
+function regExpUnclosed(text, from) {
+  let inClass = false;
+  for (let i = from + 1; ; i++) {
+    const c = text[i];
+    if (c === undefined || c === '\n') return true;
+    if (c === '\\') { i++; if (text[i] === undefined || text[i] === '\n') return true; } else if (c === '[') inClass = true;
+    else if (c === ']') inClass = false;
+    else if (c === '/' && !inClass) return false;
+  }
+}
+
+/**
+ * P2-021：閉じていない正規表現（`x = /a\n/;`）。本物は始まりの「/」の行で `Invalid regular expression: missing /`。
+ * Lezer は、閉じていない正規表現を行の終わり・「\」の前で切って RegExp と読むか（`/a`）、読めずに「/」の所を誤りにする（`/[a\n]/`）ので、両方を見る。
+ * 最初のものの { cut, at, en, ja } か null（書けない文字と同じく、前から読んで先に出会う誤りを出す）
+ */
+function unclosedRegExp(text) {
+  let found = null;
+  parser.parse(text).iterate({
+    enter(n) {
+      if (found !== null) return false;
+      const start = n.name === 'RegExp' || (n.name === '⚠' && text[n.from] === '/' && text[n.from + 1] !== '/' && text[n.from + 1] !== '*');
+      if (!start) return;
+      if (regExpUnclosed(text, n.from)) found = { cut: n.from, at: n.from, en: 'Invalid regular expression: missing /', ja: '正規表現が閉じていません（「/」で始めた正規表現は、同じ行のうちに「/」で閉じます）' };
+      // 閉じていても中身の正しくない正規表現（`/(/`）が先にあれば、本物はそこで止まるので、その後は見ない（その誤りは組み直すときに出る）
+      else if (n.name === 'RegExp' && !regExpValid(text.slice(n.from, n.to))) found = false;
+    },
+  });
+  return found || null;
+}
+
+/** 閉じた正規表現の字句（`/a/g`）が、ホストの RegExp で作れるか */
+function regExpValid(t) {
+  const end = t.lastIndexOf('/');
+  try { new RegExp(t.slice(1, end), t.slice(end + 1)); return true; } catch { return false; }
+}
+
 /** テンプレートの文字の所（${ } の外）の [from, to] の並び。閉じていなくてもよい */
 function templateTexts(n) {
   const out = [];
@@ -1950,7 +1988,9 @@ export function parse(original) {
   const kw = !esc.bad ? escapedKeyword(esc.text, esc.runs) : null;
   // 文字列の中の誤ったエスケープ（P2-020）も、前から読んで先に出会う誤りを出す
   const str = stringEscape(esc.text);
-  const escBad = [esc.bad ?? kw, str].filter(Boolean).sort((a, b) => a.cut - b.cut)[0];
+  // 閉じていない正規表現（P2-021）も同じ
+  const re = unclosedRegExp(esc.text);
+  const escBad = [esc.bad ?? kw, str, re].filter(Boolean).sort((a, b) => a.cut - b.cut)[0];
   if (at === null && !escBad) return parseSource(esc.text);
   // 名前のすぐ後の「\」（`a\x`）は、本物が名前ごと 1 つの書けない字句と読む（`x = 1 a\x` は、Unexpected identifier より先にこれを出す）
   let atCut = at;
