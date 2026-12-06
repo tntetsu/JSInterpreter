@@ -109,8 +109,8 @@ function patternNames(p, out = []) {
   return out;
 }
 
-/** 文の中の var の名前（関数の中には入らない）。strict でなければ、ブロックの中の関数の宣言の名前も（Annex B） */
-function varNames(stmts, strict, out = []) {
+/** 文の中の var の名前（関数の中には入らない） */
+function varNames(stmts, out = []) {
   const walk = (n, topLevel) => {
     if (!n || typeof n !== 'object') return;
     if (Array.isArray(n)) { for (const x of n) walk(x, topLevel); return; }
@@ -119,16 +119,92 @@ function varNames(stmts, strict, out = []) {
         if (n.kind === 'var') for (const d of n.declarations) patternNames(d.id, out);
         for (const d of n.declarations) walk(d.init, false);
         return;
-      case 'FunctionDeclaration':
-        if (!topLevel && !strict) out.push(n.id.name);
-        return;
-      case 'FunctionExpression': case 'ArrowFunctionExpression': case 'ClassDeclaration': case 'ClassExpression':
+      case 'FunctionDeclaration': case 'FunctionExpression': case 'ArrowFunctionExpression': case 'ClassDeclaration': case 'ClassExpression':
         return;
     }
-    for (const k in n) if (k !== 'loc' && k !== 'end' && k !== 'range' && k !== 'type') walk(n[k], false);
+    for (const k in n) if (k !== 'loc' && k !== 'end' && k !== 'range' && k !== 'type') walk(n[k]);
   };
-  for (const s of stmts) walk(s, true);
+  for (const s of stmts) walk(s);
   return out;
+}
+
+/**
+ * ブロックの中の関数の宣言のうち、関数（グローバル）のスコープにも var として名前を作るもの（strict でないモードの Annex B.3.3）。
+ * var に置き換えると重なる名前（外のブロック・for の let／const／class・関数の宣言、関数のいちばん外の let／const／class）と、
+ * 引数の名前は作らない。巻き上げ（hoist）は、返した宣言を ANNEX_B_FUNCTIONS に入れ、宣言を評価した所で、ブロックの値を var の側に写す
+ */
+const ANNEX_B_FUNCTIONS = new WeakSet();
+function annexBFunctions(stmts, excluded) {
+  const out = [];
+  const block = (list, blocked) => {
+    const fns = list.map(declaredFunction).filter(Boolean);
+    const own = [...lexicalNames(list), ...fns.map(fd => fd.id.name)];
+    for (const fd of fns) {
+      if (!blocked.has(fd.id.name) && !excluded.has(fd.id.name)) out.push(fd);
+    }
+    const inner = new Set([...blocked, ...own]);
+    for (const s of list) if (!declaredFunction(s)) walk(s, inner);
+  };
+  const walk = (n, blocked) => {
+    if (!n || typeof n !== 'object') return;
+    if (Array.isArray(n)) { for (const x of n) walk(x, blocked); return; }
+    switch (n.type) {
+      case 'FunctionDeclaration': case 'FunctionExpression': case 'ArrowFunctionExpression': case 'ClassDeclaration': case 'ClassExpression':
+        return;
+      case 'BlockStatement': block(n.body, blocked); return;
+      case 'IfStatement':   // if (x) function f() {} は、ブロックに包んだのと同じ（Annex B.3.4）
+        walk(n.test, blocked);
+        for (const c of [n.consequent, n.alternate]) {
+          if (c?.type === 'FunctionDeclaration') block([c], blocked);
+          else walk(c, blocked);
+        }
+        return;
+      case 'SwitchStatement': block(n.cases.flatMap(c => c.consequent), blocked); return;
+      case 'ForStatement': case 'ForInStatement': case 'ForOfStatement': {
+        const head = n.type === 'ForStatement' ? n.init : n.left;
+        if (head?.type === 'VariableDeclaration' && head.kind !== 'var') {
+          blocked = new Set([...blocked, ...lexicalNames([head])]);
+        }
+        walk(n.body, blocked);
+        return;
+      }
+    }
+    for (const k in n) if (k !== 'loc' && k !== 'end' && k !== 'range' && k !== 'type') walk(n[k], blocked);
+  };
+  // いちばん外の関数の宣言は var と同じ扱い（ここでは中に入るだけ）
+  for (const s of stmts) if (!declaredFunction(s)) walk(s, new Set());
+  return out;
+}
+
+/**
+ * プログラム全体で、Annex B で var の側に写す関数の宣言（strict でない所だけ）。
+ * 本物（V8）は、写す宣言の所で止まる（写す代入がある）ので、比べる道具（tests/tools/state-changes.js の stopPoints）が使う
+ * @param {object} ast parse.js の ESTree
+ * @returns {Set<object>} FunctionDeclaration のノード
+ */
+export function annexBDeclarations(ast) {
+  const out = new Set();
+  const scan = (stmts, excluded) => { for (const fd of annexBFunctions(stmts, new Set([...excluded, ...lexicalNames(stmts)]))) out.add(fd); };
+  const visit = (n, strict) => {
+    if (!n || typeof n !== 'object') return;
+    if (Array.isArray(n)) { for (const x of n) visit(x, strict); return; }
+    if (n.type === 'ClassDeclaration' || n.type === 'ClassExpression') strict = true;
+    if (/Function/.test(n.type) && n.body.type === 'BlockStatement') {
+      strict ||= hasUseStrict(n.body.body);
+      if (!strict) scan(n.body.body, n.params.flatMap(p => patternNames(p)));
+    }
+    for (const k in n) if (k !== 'loc' && k !== 'end' && k !== 'range' && k !== 'type') visit(n[k], strict);
+  };
+  const strict = hasUseStrict(ast.body);
+  if (!strict) scan(ast.body, []);
+  visit(ast.body, strict);
+  return out;
+}
+
+/** ラベルを外した関数の宣言（lbl: function f() {} も、strict でないモードでは関数の宣言。なければ null） */
+function declaredFunction(s) {
+  while (s.type === 'LabeledStatement') s = s.body;
+  return s.type === 'FunctionDeclaration' ? s : null;
 }
 
 /** 文の並びの let・const・class の名前 */
@@ -169,7 +245,26 @@ export class Interpreter {
   /** プログラムを最後まで動かす。捕まえなかった例外は、そのまま投げる */
   run() {
     this.hoist(this.ast.body, this.global, true);
+    this.mirrorGlobalVars();
     return drive(this.ev(this.ast, this.global));
+  }
+
+  /**
+   * いちばん外の var・関数の宣言の名前を、グローバルのオブジェクトからも読み書きできるようにする
+   * （本物はグローバルのオブジェクトのプロパティ。strict でない関数の this.x・globalThis.x で見える）。
+   * 値はグローバルのスコープに置いたまま（変数の写しに出す。ADR-102 の決定 8）、プロパティは読み書きを渡す getter／setter にする。
+   * 本物と同じく、delete では消えない（configurable: false）。組み込みと同じ名前（var console など）は今までどおり
+   */
+  mirrorGlobalVars() {
+    const scope = this.global;
+    for (const name of scope.bindings.keys()) {
+      if (scope.bindings.get(name) === TDZ || Object.prototype.hasOwnProperty.call(this.globalObject, name)) continue;
+      Object.defineProperty(this.globalObject, name, {
+        get: () => scope.bindings.get(name),
+        set: (v) => { scope.bindings.set(name, v); },
+        enumerable: true, configurable: false,
+      });
+    }
   }
 
   // ─── 組み込み ───────────────────────────────────────────────────────────────
@@ -236,13 +331,21 @@ export class Interpreter {
    * - 関数の宣言：関数（いちばん外・関数の本体・ブロックのどこでも、その並びのスコープに）
    * - let・const・class：まだ初期化していない印（TDZ）
    */
-  hoist(stmts, env, varScope) {
+  hoist(stmts, env, varScope, paramNames = []) {
     if (varScope) {
-      for (const name of varNames(stmts, env.strict)) if (!env.bindings.has(name)) env.define(name, undefined);
+      const names = varNames(stmts);
+      if (!env.strict) {
+        for (const fd of annexBFunctions(stmts, new Set([...paramNames, ...lexicalNames(stmts)]))) {
+          ANNEX_B_FUNCTIONS.add(fd);
+          names.push(fd.id.name);
+        }
+      }
+      for (const name of names) if (!env.bindings.has(name)) env.define(name, undefined);
     }
     for (const name of lexicalNames(stmts)) env.define(name, TDZ);
     for (const s of stmts) {
-      if (s.type === 'FunctionDeclaration') env.define(s.id.name, this.makeFunction(s, env, s.id.name));
+      const fd = declaredFunction(s);
+      if (fd) env.define(fd.id.name, this.makeFunction(fd, env, fd.id.name));
     }
   }
 
@@ -450,7 +553,11 @@ export class Interpreter {
     const { node } = info;
     const env = new Env(info.closure, 'function', { strict: info.strict, arrow: info.kind === 'arrow', thisValue });
     if (info.kind !== 'arrow') Object.assign(env, { home: info.home, newTarget, funcObj: f, ctorCtx });
-    if (info.kind !== 'arrow' && usesArguments(node)) env.define('arguments', makeArguments(args));
+    if (info.kind !== 'arrow' && usesArguments(node)) {
+      // 単純でない引数（既定値・分割・残り）を持つ関数は、strict でなくても strict の形（本物と同じ）
+      const simple = node.params.every(p => p.type === 'Identifier');
+      env.define('arguments', info.strict || !simple ? makeArguments(args) : makeSloppyArguments(args, f, env, node.params));
+    }
     this.rec?.pushFrame({ name: info.name || '(anonymous)', loc: (callNode ?? node).loc, args: args.map(a => this.rec.clone(a)) }, env);
     this.callDepth++;
     try {
@@ -981,6 +1088,56 @@ function makeArguments(args) {
   return (function () { return arguments; }).apply(undefined, args);   // eslint-disable-line prefer-rest-params
 }
 
+/**
+ * strict でないモードの arguments（本物の「結び付いた」形。ECMAScript の CreateMappedArgumentsObject）
+ * - callee は呼ばれた関数（strict の形は読むと TypeError）
+ * - 引数がすべて単純な名前のときだけ使う（呼ぶ側が確かめる）。渡された番号の要素と引数の変数が結び付く（片方に入れると、もう片方も変わる）。
+ *   同じ名前の引数は、後ろのものだけが結び付く。delete・書けない／getter の定義で、その番号の結び付きは切れる
+ * - 結び付いた番号の値は引数の変数（スコープ）の側に持ち、Proxy で読み書きを渡す（変数の写しはスコープを見るので、いつも今の値になる）
+ * - Object.prototype.toString は "[object Arguments]"（Proxy なので、Symbol.toStringTag を答える）
+ */
+function makeSloppyArguments(args, callee, env, params) {
+  const target = {};
+  args.forEach((v, i) => { target[i] = v; });
+  const hidden = (value) => ({ value, writable: true, enumerable: false, configurable: true });
+  Object.defineProperty(target, 'length', hidden(args.length));
+  Object.defineProperty(target, 'callee', hidden(callee));
+  Object.defineProperty(target, Symbol.iterator, hidden(Array.prototype.values));
+  const mapped = new Map();   // 番号の文字列 → 引数の名前
+  for (let i = Math.min(params.length, args.length) - 1; i >= 0; i--) {
+    if (![...mapped.values()].includes(params[i].name)) mapped.set(String(i), params[i].name);
+  }
+  const handler = {
+    // 書き込み（set）は既定の動きのまま：値のプロパティは defineProperty（下）を通るので、引数の変数にも入る
+    get(t, k, r) {
+      if (mapped.has(k)) return env.bindings.get(mapped.get(k));
+      if (k === Symbol.toStringTag && !(k in t)) return 'Arguments';
+      return Reflect.get(t, k, r);
+    },
+    getOwnPropertyDescriptor(t, k) {
+      const d = Reflect.getOwnPropertyDescriptor(t, k);
+      if (d && mapped.has(k)) d.value = env.bindings.get(mapped.get(k));
+      return d;
+    },
+    defineProperty(t, k, desc) {
+      if (!mapped.has(k)) return Reflect.defineProperty(t, k, desc);
+      const d = { ...desc };
+      const accessor = 'get' in d || 'set' in d;
+      if (!accessor && !('value' in d) && d.writable === false) d.value = env.bindings.get(mapped.get(k));
+      if (!Reflect.defineProperty(t, k, d)) return false;
+      if (!accessor && 'value' in d) env.bindings.set(mapped.get(k), d.value);
+      if (accessor || d.writable === false) mapped.delete(k);
+      return true;
+    },
+    deleteProperty(t, k) {
+      if (!Reflect.deleteProperty(t, k)) return false;
+      mapped.delete(k);
+      return true;
+    },
+  };
+  return new Proxy(target, handler);
+}
+
 /** 例外の文面の中のオブジェクトの書き方（V8 の #<Object> など） */
 function objectLabel(obj) {
   if (Array.isArray(obj)) return 'object \'[object Array]\'';
@@ -1030,11 +1187,8 @@ const HANDLERS = {
   },
 
   * FunctionDeclaration(n, env) {
-    // 巻き上げで作った。strict でないモードのブロックの中の宣言は、ここで var のスコープにも入れる（Annex B）
-    if (!env.strict && env.kind === 'block') {
-      const outer = env.varScope();
-      if (outer.bindings.has(n.id.name)) outer.bindings.set(n.id.name, env.bindings.get(n.id.name));
-    }
+    // 巻き上げで作った。strict でないモードのブロックの中の宣言は、ここで var のスコープにも写す（Annex B。annexBNames）
+    if (ANNEX_B_FUNCTIONS.has(n) && !env.strict) env.varScope().bindings.set(n.id.name, env.bindings.get(n.id.name));
     return undefined;
   },
 
@@ -1046,7 +1200,7 @@ const HANDLERS = {
       const { node, args } = this.pendingCall;
       this.pendingCall = null;
       yield this.bindParams(node, args, env);
-      this.hoist(n.body, env, true);
+      this.hoist(n.body, env, true, node.params.flatMap(p => patternNames(p)));
     } else {
       scope = new Env(env, 'block');
       this.hoist(n.body, scope, false);
@@ -1056,8 +1210,15 @@ const HANDLERS = {
   },
 
   * IfStatement(n, env) {
-    if (yield this.ev(n.test, env)) yield this.ev(n.consequent, env);
-    else if (n.alternate) yield this.ev(n.alternate, env);
+    const branch = (yield this.ev(n.test, env)) ? n.consequent : n.alternate;
+    if (branch?.type === 'FunctionDeclaration') {
+      // if (x) function f() {}（strict でないモード）：ブロックに包んだのと同じ（Annex B.3.4）
+      const scope = new Env(env, 'block');
+      this.hoist([branch], scope, false);
+      yield this.ev(branch, scope);
+    } else if (branch) {
+      yield this.ev(branch, env);
+    }
     return undefined;
   },
 

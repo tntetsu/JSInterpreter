@@ -38,7 +38,8 @@ export const snapshotClone = createCloner((val, clone, seen) => {
     for (let i = 0; i < val.length; i++) if (i in val) c[i] = copyProperty(val, i, clone);
     return c;
   }
-  if (Object.prototype.toString.call(val) !== '[object Object]') return undefined;
+  const tag = Object.prototype.toString.call(val);
+  if (tag !== '[object Object]' && tag !== '[object Arguments]') return undefined;   // arguments も、getter を呼ばずに写す
   const c = Object.create(Object.getPrototypeOf(val));
   seen.set(val, c);
   for (const k of Object.keys(val)) c[k] = copyProperty(val, k, clone);

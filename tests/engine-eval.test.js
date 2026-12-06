@@ -329,6 +329,92 @@ compareTest('クラス（P2-101）：宣言と式・constructor・extends と su
   same("class A extends null { m() { return super.x; } }\nA.prototype.m.call({});");
 });
 
+compareTest('strict でないモードの残り（P2-102）：arguments と引数の結び付き', (same) => {
+  same('function f(a, b) { arguments[0] = 10; b = 20; return [a, arguments[1], arguments.length]; } console.log(f(1, 2));');
+  same('function f(a, b) { b = 5; return [arguments.length, arguments[1], b]; } console.log(f(1));');
+  same('function f(a, b) { arguments.length = 5; return [arguments.length, Object.keys(arguments), JSON.stringify(arguments)]; } console.log(f(1, 2));');
+  same('function f(a) { const x = [...arguments]; a = 9; return [x, Array.from(arguments), arguments[0]]; } console.log(f(4, 5));');
+  same('function f(a) { delete arguments[0]; arguments[0] = 7; return [a, arguments[0]]; } console.log(f(3));');
+  same('function f(a) { Object.defineProperty(arguments, "0", { value: 8, writable: false }); a = 1; return [a, arguments[0]]; } console.log(f(0));');
+  same('function f(a) { Object.defineProperty(arguments, "0", { get() { return "g"; } }); a = 2; return [a, arguments[0]]; } console.log(f(0));');
+  same('function f(a) { Object.defineProperty(arguments, "0", { enumerable: false }); a = 4; return [arguments[0], Object.keys(arguments)]; } console.log(f(0));');
+  same('function f(a) { Object.defineProperty(arguments, "0", { writable: false }); a = 6; return [a, arguments[0]]; } console.log(f(5));');
+  same('function f(a) { Object.freeze(arguments); a = 3; return [a, arguments[0]]; } console.log(f(0));');
+  same('function f(a) { arguments[3] = 1; a = "x"; return [arguments.length, arguments[0], arguments[3]]; } console.log(f("a"));');
+  same('function f(a) { a = 5; return Object.getOwnPropertyDescriptor(arguments, "0").value; } console.log(f(1));');
+  same('function f(a) { return Object.getOwnPropertyDescriptor(arguments, "1"); } console.log(f(1));');
+  same('function f(a, a) { arguments[0] = "zero"; arguments[1] = "one"; return a; } console.log(f(1, 2));');
+  same('function f(a) { return arguments.callee === f; } console.log(f(), Object.prototype.toString.call((function (x) { return arguments; })(1)));');
+  same('function f(n) { return n <= 1 ? 1 : n * arguments.callee(n - 1); } console.log(f(5));');
+  same('function f(a) { arguments.callee = 1; return arguments.callee; } console.log(f());');
+  same('function f(a) { const o = Object.create(arguments); o[0] = 2; return [a, arguments[0]]; } console.log(f(1));');
+  same('function f(a) { Object.defineProperty(arguments, "0", { set(v) {} }); a = 2; return [a, Object.getOwnPropertyDescriptor(arguments, "0").set !== undefined]; } console.log(f(1));');
+  // 単純でない引数・strict のモードは、結び付かない（callee を読むと TypeError）
+  same('function f(a = 1) { arguments[0] = 99; return a; } console.log(f(1));');
+  same('function f({ a }) { arguments[0] = null; return a; } console.log(f({ a: 1 }));');
+  same('function f(a = 1) {\n  return arguments.callee;\n}\nf();');
+  same('"use strict";\nfunction f(a) { arguments[0] = 2; a = 3; return [a, arguments[0]]; }\nconsole.log(f(1));');
+  same('"use strict";\nfunction f() {\n  return arguments.callee;\n}\nf();');
+  same('function f(a) { "use strict"; arguments[0] = 2; return a; } console.log(f(1));');
+  same('"use strict";\nfunction f(a, a) {}');
+  same('function f(a, a) { "use strict"; }');
+});
+
+compareTest('strict でないモードの残り（P2-102）：ブロックの中の関数の宣言（Annex B）', (same) => {
+  same('console.log(typeof inner); { function inner() { return 1; } } console.log(inner());');
+  same('if (false) { function never() {} } console.log(typeof never);');
+  same('function f(g) { { function g() {} } return typeof g; } console.log(f(1));');
+  same('function f() { let g = 1; { function g() {} } return g; } console.log(f());');
+  same('function f() { { let g = 1; { function g() {} } } return typeof g; } console.log(f());');
+  same('function f() { for (let g of [1]) { function g() {} } return typeof g; } console.log(f());');
+  same('function f() { for (let g = 0; g < 1; g++) { function g() {} } return typeof g; } console.log(f());');
+  same('function f(x) { switch (x) { case 1: function s() { return "s"; } } return typeof s; } console.log(f(1), f(2));');
+  same('function f() { { function h() { return 1; } } { function h() { return 2; } } return h(); } console.log(f());');
+  same('function f() { var k = "var"; { function k() {} } return typeof k; } console.log(f());');
+  same('function f() { console.log(typeof q); if (true) { function q() {} } return typeof q; } console.log(f());');
+  same('function f() { { function w() {} { function w() {} } } return typeof w; } console.log(f());');
+  same('function f() { { function g() {} g = 5; console.log(g); } return typeof g; } console.log(f());');
+  same('const f = () => { { function z() {} } return typeof z; }; console.log(f());');
+  same('try { throw 1; } catch (c) { { function c() {} } } console.log(typeof c);');
+  same('let top = 1; { function top() {} } console.log(top);');
+  same('if (true) function bare() { return 1; }\nconsole.log(typeof bare);');
+  same('function f() { if (false) ; else function q() {} return typeof q; } console.log(f());');
+  same('lbl: function labelled() {}\nconsole.log(typeof labelled);');
+  same('{ lbl: function inBlock() {} } console.log(typeof inBlock);');
+  same('"use strict";\n{ function inner() {} console.log(typeof inner); }\nconsole.log(typeof inner);');
+  same('function f() { "use strict"; { function g() {} } return typeof g; } console.log(f());');
+  same('class A { static m() { { function g() {} } return typeof g; } } console.log(A.m());');
+});
+
+compareTest('strict でないモードの残り（P2-102）：this を書いたグローバルの関数（いちばん外の var・関数は、グローバルのオブジェクトから見える）', (same) => {
+  same('var answer = 42; function f() { return this.answer; } console.log(f(), globalThis.answer, typeof this.f);');
+  same('function setThis() { this.created = "yes"; } setThis(); console.log(created);');
+  same('function counter() { this.n = (this.n || 0) + 1; return this.n; } counter(); counter(); console.log(n);');
+  same('var gv = 1; console.log(delete gv, gv); globalThis.gv = 7; console.log(gv); gv = 8; console.log(this.gv);');
+  same('let lx = 1; const cx = 2; class K {} console.log(this.lx, this.cx, this.K, "lx" in globalThis);');
+  same('var v1; console.log("v1" in globalThis, Object.keys(globalThis).includes("v1"));');
+  same('{ function blockFn() {} } console.log(typeof globalThis.blockFn);');
+  same('"use strict";\nvar answer = 42;\nfunction f() { return this; }\nconsole.log(f(), globalThis.answer);');
+  same('var console2 = 1; function f() { return this.console2 + 1; } console.log(f.call(undefined));');
+});
+
+test('strict でないモードの残り（P2-102）：ブロックの中の関数の宣言（Annex B）で、本物と同じ所で止まり、変数の状態の変化が同じ', () => {
+  const diffs = [];
+  const same = (src) => {
+    const names = topLevelNames(src);
+    const real = nodeStates(src, names.globals).changes;
+    const mine = stateChanges(runNext(src).trace, names, stopPoints(parse(src)));
+    if (JSON.stringify(mine) !== JSON.stringify(real)) diffs.push(`${src}\n  mine: ${mine.join(' ')}\n  real: ${real.join(' ')}`);
+  };
+  same('{\n  function inner() {}\n}\nvar after = 1;\n');
+  same("'use strict';\n{\n  function inner() {}\n}\nvar after = 1;\n");
+  same('let inner = 0;\n{\n  function inner() {}\n}\nvar after = 1;\n');
+  same('function f() {\n  {\n    function g() {}\n  }\n  return 1;\n}\nf();\n');
+  same('if (true) function bare() {}\nvar after = 1;\n');
+  same('function f(a, b) {\n  arguments[0] = 10;\n  b = 20;\n  return a;\n}\nf(1, 2);\n');
+  assert.deepEqual(diffs, [], diffs.join('\n\n'));
+});
+
 test('クラス（P2-101）：変数の状態の変化の深さが本物と同じ（書かない constructor・フィールドの初期化・静的な初期化は、本物と同じく 1 段深い関数）', () => {
   const diffs = [];
   const same = (src) => {

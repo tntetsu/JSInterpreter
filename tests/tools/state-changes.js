@@ -4,6 +4,7 @@
  * 形は本物の側と同じ「深さ:変数名=値」（深さは関数の呼び出しの深さ。いちばん外が 0）。値の書き方は repr.js。
  * 記録する時点は、本物（node:inspector の stepInto）が止まる所に合わせる（stopPoints）：
  *   文の始まり（ブロック・関数とクラスの宣言を除く）、for の条件と更新の式、while・do…while の条件の enter、
+ *   strict でないモードで、ブロックの中の関数の宣言を var の側に写す所（Annex B。本物は写す代入で止まる。中かっこのない if の中は止まらない）、
  *   フレームの最初と最後のイベント（本物は関数の閉じかっこでも止まる）、トレースの最後。
  * その時点で、いまのフレームの変数を見て、そのフレームで前に記録した値から変わったものを出す
  * （1 つの文の途中の値（交換の途中など）は記録しない。本物も文の途中では止まらない）。
@@ -11,6 +12,7 @@
  * いちばん外では、ブロックの変数と、プログラムが宣言したグローバルの名前（組み込みは除く）。
  */
 import { repr } from './repr.js';
+import { annexBDeclarations } from '../../src/engine/interpreter.js';
 
 const NOT_STOPS = new Set(['BlockStatement', 'FunctionDeclaration', 'ClassDeclaration', 'EmptyStatement']);
 
@@ -18,11 +20,16 @@ const NOT_STOPS = new Set(['BlockStatement', 'FunctionDeclaration', 'ClassDeclar
 export function stopPoints(ast) {
   const stops = new Set();
   const at = (n) => n && stops.add(`${n.type}@${n.loc.line}:${n.loc.column}`);
+  const annexB = annexBDeclarations(ast);
   const walk = (n) => {
     if (!n || typeof n !== 'object') return;
     if (Array.isArray(n)) { n.forEach(walk); return; }
     if (typeof n.type !== 'string') return;
     if ((/Statement$/.test(n.type) || n.type === 'VariableDeclaration') && !NOT_STOPS.has(n.type)) at(n);
+    if (annexB.has(n)) at(n);
+    if (n.type === 'IfStatement') {   // if (x) function f() {} は、写しても本物は止まらない
+      for (const c of [n.consequent, n.alternate]) if (c?.type === 'FunctionDeclaration') annexB.delete(c);
+    }
     if (n.type === 'ForStatement') { at(n.test); at(n.update); }
     if (n.type === 'WhileStatement' || n.type === 'DoWhileStatement') at(n.test);
     for (const k of Object.keys(n)) if (k !== 'loc' && k !== 'end' && k !== 'range') walk(n[k]);
