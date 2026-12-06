@@ -49,3 +49,8 @@ Phase 0 の 30 件（`scripts/spike/syntax-errors.mjs`）のうち、本物（No
 - [x] P2-106 関数の文字列：`String(f)`・`f.toString()`・テンプレートの中の関数が、本物と同じく関数のソースになる（今はホストの評価器の関数のソース）。`Object.getOwnPropertyNames(f)` に余計な名前を出さない — 例が本物と同じ（試した回数: 0）
 - [x] P2-107 残りの構文：タグ付きテンプレート（`String.raw` を含む）・`new.target`（関数）・`label: function`・カンマの中の名前の推論など、D-013 の残り（クラス・ジェネレーター・async を除く）— 例が本物と同じ（試した回数: 0）
 - [x] P2-108 例外の文面の残り：入れ子の分割代入の V8 の文面（`const [{ c }, ...[{}]] = [{ c: 1 }, null]` は `Cannot read properties of null`、`const { a: [b] } = { a: null }` は `{(intermediate value)}` を使う文面）・呼び出しの文面（`callPrinter`。`(intermediate value)` の出し方）— 例が本物と同じ（試した回数: 0）
+
+## Phase 2（後半の続き）：ループが見つけたパーサーの誤り（2026-12-06。人のセッションが作った）
+
+- [ ] P2-109 後置の `++`・`--` の後の呼び出し（`x++();`・`x--();`）を、本物と同じ `Unexpected token '('` の構文エラーにする（`(x++)();`・`++x();` は本物も構文エラーにしない。ADR-101）— 例（後置の後の `(`・`` ` ``・`.`・`[` も試す）が本物と同じ行・文面（`tests/engine-parse.test.js` の `nodeCheck`）（試した回数: 0）
+- [ ] P2-110 クラスの `static` の後で改行した要素（`class K { static\n m() {} }` は本物では静的なメソッド。今はプロトタイプのメソッド）を本物と同じにする。`static\n = 1`（`static` という名前のフィールド）・`static\n x = 1`・`static\n {}`・`static\n async m() {}`・`static\n *g() {}` も — AST が acorn と同じで、動かした結果が本物と同じ（試した回数: 0）
