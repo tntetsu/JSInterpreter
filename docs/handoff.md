@@ -33,11 +33,13 @@
   `GeneratorFunction`。呼ぶと Function と同じく JSUnsupportedError で、行は呼んだ所）。`inspect.js` を Node の `getPrefix`・`getFunctionBase`・`addPrototypeProperties` に合わせた
   （toStringTag の `Object [Generator] {}`・`[GeneratorFunction: g]`・showHidden でプロトタイプの関数でない名前・null プロトタイプの名前）。例は `tests/engine-inspect.test.js`・`tests/engine-eval.test.js` の「P3-003」。
   残り（項目にしていない）：null プロトタイプの Map・Set（`instanceof` で見分けるので Object と書く）。利用者の async 関数は Phase 4 まで `[Function: f]`（本物は `[AsyncFunction: f]`）
-- ループ：仕様 [loops/README.md](loops/README.md)・指示 [loops/prompt.md](loops/prompt.md)・[loops/inbox.md](loops/inbox.md)（「まだ」はない）。起動は田中さんの依頼で、人のセッションが `node scripts/loop.mjs --items N` を裏で流す
+- **P3-004（本物との比べ方）は人に返した**（ループ。[inbox](loops/inbox.md) の P3-004）：今の JS 版が `function*`・`yield` を扱わない違いに番号がない。直し（比べる道具と新しい例 22_generators.js）は `.loop/P3-004.patch` に残し、作業ツリーは戻した。
+  新しい JS 版は出力・例外・変数の状態の変化まで本物と同じ。本物は yield の後に呼んだ側で止まらない（ブレークポイントで補う）・配列のスプレッドと分割代入ではジェネレーターの中で止まらない・`for…of` の毎回の見出しで止まる（道具の抜け）
+- ループ：仕様 [loops/README.md](loops/README.md)・指示 [loops/prompt.md](loops/prompt.md)・[loops/inbox.md](loops/inbox.md)（「まだ」は P3-004）。起動は田中さんの依頼で、人のセッションが `node scripts/loop.mjs --items N` を裏で流す
 
 ### 次にやること
 
-1. ループ（P3-001〜005）の結果を見て、人に返ったもの（inbox）を片付ける。push は田中さんの許可を取ってから
+1. ループ（P3-001〜005）の結果を見て、人に返ったもの（inbox の P3-004：今の JS 版のジェネレーターの違いの番号）を片付ける。**ループは P3-004 で止まり、P3-005（humanStep）はまだ回していない**。push は田中さんの許可を取ってから
 2. P3 が済んだら、Phase 3 の終わりの条件（本物との比較が通る）を確かめ、開発計画の表を直す
 3. Phase 2 の「残り（項目にしない）」から項目を作るか、違いの一覧に番号を足すか（今の JS 版の `arguments`・`BigInt`・Map の写し・関数の文字列・`static` の改行）は人のセッションで
 4. Phase 4（async／await）は、別の ADR で（ADR-102 の決定 6。async 関数も流れにするか）
