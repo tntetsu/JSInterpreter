@@ -1111,3 +1111,26 @@ test('P2-109：後置の ++・-- の後の (・.・[・?.・テンプレート�
   const [d] = parse('let a = x++ \n[0]').body;
   assert.deepEqual(d.range, [0, 11]);
 });
+
+test('P2-110：クラスの static の後で改行しても、次の要素を静的にする（AST が acorn と同じ。誤りの行と文面は本物と同じ）', () => {
+  for (const src of [
+    'class K { static\n m() {} }', 'class K { static\n = 1 }', 'class K { static\n x = 1 }', 'class K { static\n {} }', 'class K { static\n async m() {} }', 'class K { static\n *g() {} }',
+    'class K { static\n get x() {} }', 'class K { static\n set x(v) {} }', 'class K { static\n #p = 1 }', 'class K { static\n [a]() {} }', 'class K { static\n "s"() {} }', 'class K { static\n 1() {} }',
+    'class K { static\n x }', 'class K { static\n ; }', 'class K { static\n }', 'class K { static\n () {} }', 'class K { static async\n m() {} }', 'class K { static\n\n\n m() {} }',
+    'class K { static\r\n m() {} }', 'class K { static\u2028 m() {} }', 'class K { static // c\n m() {} }', 'class K { static /* a\n */ m() {} }', 'class K { static /* a */\n /* b */ m() {} }',
+    'class K { static\n static\n m() {} }', 'class K { static\n static }', 'class K { static\n constructor() {} }', 'class K { static\n async\n m() {} }', 'class K { static\n x\n y }',
+    'class K { static\n await = 1 }', 'class K { st\\u0061tic\n m() {} }', 'class A { x = class { static\n m() {} } }', 'x = class { static\n m() {} }; class B { static\n y = 1; static\n z }',
+  ]) {
+    assert.equal(nodeCheck(src), null, `本物は通す：${JSON.stringify(src)}`);
+    same(src);
+  }
+  // 静的なメソッドの誤り（静的でなければ誤りでない・違う文面になるもの）
+  for (const src of ['class A extends Object { static\n constructor() { super(); } }', 'class K { static\n m() { await 1; } }', 'class K { static\n m() {}\n x = 1 +; }']) {
+    const real = nodeCheck(src);
+    assert.ok(real, `本物は誤りにする：${JSON.stringify(src)}`);
+    assert.throws(() => parse(src), (e) => e instanceof JSSyntaxError && e.loc.line === real.line && e.messageEn === real.message && e.message !== e.messageEn, JSON.stringify(src));
+  }
+  // 要素の位置は static から
+  const [m] = parse('class K { static\n m() {} }').body[0].body.body;
+  assert.deepEqual([m.range, m.static, m.kind], [[10, 24], true, 'method']);
+});

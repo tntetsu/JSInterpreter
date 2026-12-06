@@ -84,6 +84,8 @@ const NOT_CODE = new Set(['String', 'TemplateString', 'LineComment', 'BlockComme
  * identEscapes が名前を `let` に置き換えるので、parse がその位置をここに入れ、letAsName などが名前として扱う（parse は同期なので、呼び出しの間だけ使う）
  */
 let escapedLets = new Set();
+/** P2-110：エスケープで書いた `static`（`st\u0061tic`）の位置。本物は修飾と読まず、名前と読む（改行の後に要素を続けない） */
+let escapedStatics = new Set();
 
 /** let を宣言のキーワードとして読める所（文の始まり・for の見出し） */
 const DECL = new Set(['VariableDeclaration', 'ForSpec', 'ForInSpec', 'ForOfSpec']);
@@ -196,6 +198,9 @@ function parseWithCovers(source, p = parser) {
     const tail = p === parser ? postfixTail(tree, src, err?.from ?? Infinity) : null;
     if (tail?.semi === null) return { tree, src, named, covers, targets, forLefts, err: { from: tail.next, postfix: true, argEnd: tail.argEnd, templateEnd: tail.templateEnd } };
     if (tail) { src = tail.src; continue; }
+    // P2-110：クラスの `static` の後の改行は、要素を終えない。間を空白にして、次の要素の修飾として読み直す
+    const st = p === parser ? staticBreak(tree, src, err?.from ?? Infinity) : null;
+    if (st !== null) { src = st; continue; }
     if (!err) return { tree, src, named, covers, targets, forLefts };
     const eq = err.firstChild;
     let lhs = null;
@@ -268,6 +273,32 @@ function postfixTail(tree, src, limit) {
     at = end;
   }
   return { semi: at, src: src.slice(0, at) + ';' + src.slice(at + 1) };
+}
+
+/**
+ * P2-110：クラスの中の、`static` だけの要素（Lezer が改行の所で「;」を補って、`static` という名前のフィールドにしたもの）のうち、limit より前の最初のもの。
+ * 本物（V8）は `static` の後に改行があっても要素を続ける（`static\n m() {}` は静的なメソッド。`static\n x = 1` は静的なフィールド）。
+ * 次の要素がない・「;」なら、本物も `static` という名前のフィールド。`static\n = 1`・`static\n {}`・`static\n () {}` は Lezer も 1 つの要素に読む。
+ * 間（空白・コメント）をすべて空白にしたソース（同じ長さ。行・列は変わらない）を返す。なければ null
+ */
+const COMMENT = new Set(['LineComment', 'BlockComment']);
+function staticBreak(tree, src, limit) {
+  let found = null;
+  tree.iterate({
+    enter(n) {
+      if (found !== null || n.from >= limit) return false;
+      if (n.name !== 'PropertyDeclaration') return;
+      // コメントは、Lezer が要素の中にも、要素の間にも置く
+      const skip = c => { while (c && COMMENT.has(c.name)) c = c.nextSibling; return c; };
+      const key = n.node.firstChild;
+      const next = skip(n.node.nextSibling);
+      if (key?.name === 'PropertyDefinition' && !skip(key.nextSibling) && src.slice(key.from, key.to) === 'static' && !escapedStatics.has(key.from)
+        && next && next.name !== ';' && next.name !== '}' && next.from < limit && NEWLINE.test(src.slice(key.to, next.from))) found = [key.to, next.from];
+    },
+  });
+  if (found === null) return null;
+  const [from, to] = found;
+  return src.slice(0, from) + ' '.repeat(to - from) + src.slice(to);
 }
 
 /**
@@ -2264,6 +2295,7 @@ export function parse(original) {
     return parseScript(original);
   } finally {
     escapedLets = new Set();
+    escapedStatics = new Set();
   }
 }
 
@@ -2274,6 +2306,7 @@ function parseScript(original) {
   // 名前の中の \u は、読み解いた名前に置き換えて読む（P2-013）。誤ったエスケープ・エスケープで書いたキーワードは、書けない文字と同じく前から読んで先に出会う誤りを出す
   const esc = identEscapes(source);
   escapedLets = new Set(esc.runs.filter(r => r.name === 'let').map(r => r.from));
+  escapedStatics = new Set(esc.runs.filter(r => r.name === 'static').map(r => r.from));
   const kw = !esc.bad ? escapedKeyword(esc.text, esc.runs) : null;
   // 文字列の中の誤ったエスケープ（P2-020）も、前から読んで先に出会う誤りを出す
   const str = stringEscape(esc.text);

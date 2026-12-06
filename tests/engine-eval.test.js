@@ -527,6 +527,14 @@ compareTest('残りの構文（P2-107）：タグ付きテンプレート・Stri
   same('let i = 0;\ndebugger;\ni++;\nif (i) debugger;\nconsole.log(i);');
 });
 
+compareTest('クラスの static の後の改行（P2-110）：次の要素は静的なまま。次の要素がない・「;」・「=」なら static という名前のフィールド', (same) => {
+  same("class K {\n  static\n  m() { return 'm'; }\n  static\n  x = 1;\n  static\n  = 2;\n  static\n  get y() { return 3; }\n  static\n  async a() { return 4; }\n  static // c\n  z = 5;\n  static /* a\n */ [`k`]() { return 6; }\n  static\n  #p = 7;\n  static\n  q() { return K.#p; }\n}\n" +
+    "console.log(K.m(), K.x, K.prototype.m, K.y, typeof K.a, K.z, K.k(), K.q(), Object.keys(new K()), new K().static);");
+  same('class L {\n  static\n}\nclass M { static\n ; x = 1 }\nclass N { static\n {} static\n static\n s() {} }\nconsole.log(Object.keys(new L()), Object.keys(new M()), Object.keys(N), N.static, typeof new N().s);');
+  same('class E { st\\u0061tic\n m() {} }\nconsole.log(Object.keys(new E()), typeof E.m, typeof E.prototype.m);');
+  same('class C { static\n constructor() { return 1; } }\nconsole.log(C.constructor === C, new C() instanceof C);');
+});
+
 test('残りの構文（P2-107）：タグが関数でないときの日本語の説明と場所。変数の状態の変化が本物と同じ', () => {
   try {
     new JSDebugger('const n = 3;\nn`x${1}`;\n');
