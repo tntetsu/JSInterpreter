@@ -1018,3 +1018,55 @@ test('P2-024：エスケープで書いた let・宣言していない private �
   // 構文エラーのない with は、まだ扱わない
   assert.throws(() => parse('with (a) {}'), JSUnsupportedError);
 });
+
+// Phase 0 の 30 件（初学者のよくある構文の誤り。もとは scripts/spike/syntax-errors.mjs）。P2-010
+const BEGINNER_CASES = [
+  ['閉じかっこ忘れ（呼び出し）', 'console.log("a";\nlet x = 1;'],
+  ['閉じかっこ忘れ（if）', 'let x = 1;\nif (x > 0 {\n  x = 2;\n}'],
+  ['波かっこ忘れ（末尾）', 'function f() {\n  return 1;\n\nf();'],
+  ['波かっこが多い', 'let x = 1;\n}\n'],
+  ['文字列が閉じていない', 'let s = "abc;\nconsole.log(s);'],
+  ['let の後に名前がない', 'let = 5;'],
+  ['予約語を名前に', 'let class = 1;'],
+  ['= を 2 回', 'let x = = 1;'],
+  ['演算子の後に何もない', 'let x = 1 +;\n'],
+  ['for の ; を , に', 'for (let i = 0, i < 3, i++) {\n}'],
+  ['else の前に ;', 'if (a) {\n} ;else {\n}'],
+  ['関数の引数の , 忘れ', 'function f(a b) {\n  return a;\n}'],
+  ['配列の , 忘れ', 'let a = [1 2, 3];'],
+  ['オブジェクトの : 忘れ', 'let o = { a 1 };'],
+  ['const に値なし', 'const x;\nx = 1;'],
+  ['同じ名前の let を 2 回', 'let x = 1;\nlet x = 2;'],
+  ['ループの外の break', 'let x = 1;\nbreak;'],
+  ['関数の外の return', 'let x = 1;\nreturn x;'],
+  ['数に代入', 'let x = 1;\n1 = x;'],
+  ['++ を式に', 'let x = 1;\n(x + 1)++;'],
+  ['アロー関数の { 忘れ', 'const f = (a) => \n  let y = a;\n'],
+  ['テンプレートが閉じていない', 'let s = `abc${1};\n'],
+  ['?? と || を混ぜる', 'let x = a ?? b || c;'],
+  ['-x ** 2', 'let x = -2 ** 2;'],
+  ['分割代入の左辺に呼び出し', '[f()] = [1];'],
+  ['不正な文字', 'let x = 1 # 2;'],
+  ['全角の空白', 'let　x = 1;'],
+  ['全角のかっこ', 'console.log（"a"）;'],
+  ['await を async の外で', 'function f() { await g(); }'],
+  ['yield を generator の外で', 'function f() { yield 1; }'],
+];
+
+test('P2-010：Phase 0 の 30 件（初学者のよくある構文の誤り）は、30 件すべてで本物と誤りの有無・行・文面が同じ', () => {
+  assert.equal(BEGINNER_CASES.length, 30);
+  let errors = 0;
+  for (const [name, src] of BEGINNER_CASES) {
+    const real = nodeCheck(src);
+    let mine = null;
+    try { parse(src); } catch (e) {
+      assert.ok(e instanceof JSSyntaxError, `${name}：構文エラーとして止める`);
+      assert.ok(e.message.length > 0 && e.message !== e.messageEn, `${name}：日本語の説明がある`);
+      mine = { line: e.loc.line, message: e.messageEn };
+    }
+    assert.deepEqual(mine, real, `${name}：${JSON.stringify(src)}`);
+    if (real) errors++;
+  }
+  // 本物が通す 2 件（let = 5 は let という名前への代入、全角の空白は空白）のほかは、すべて誤り
+  assert.equal(errors, 28);
+});
