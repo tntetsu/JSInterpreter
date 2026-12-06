@@ -2,7 +2,7 @@
 
 この文書は、今の作業の状態だけを書く（過去の分は `docs/handoff-history.md` に移す。80 行まで）。
 
-## 0. 最新（2026-12-06。Phase 3 の骨組みを作った。残りは進捗の P3-001〜005（ループ）。共通コアのタグと、c7b4c1d の後のコミットは push の許可待ち）
+## 0. 最新（2026-12-06。Phase 3 の骨組みを作り push した。残りの P3-001〜005 をループで回している）
 
 ### 今の状態
 
@@ -18,14 +18,15 @@
 - **共通コアの誤りを直した**（田中さんの了承）：駆動役の `isGenerator` が `next` と `throw` を持つ物を評価器の処理と取り違え、ジェネレーターの物や利用者の `{ next() {}, throw() {} }` を返すと止まった（Phase 2 から）。
   `../JSInterpreter-core`（feature/interp-core）の e4655a2 で「本物のジェネレーターか」にし（ADR-019 の追記）、**ローカルのタグ `multilang-core-2026.12.06`** を付けて、ここにマージした（80c5f0e）。台帳 XR-033（done。台帳のコミット 0e5d6d7）
 - 確認：わざと壊す確認（mutation）は 79 通りすべてを見つけた（1 回目に見逃した「動いているジェネレーターの next() を止めない」は、ジェネレーターの中で捕まえて続ける例 self2 を足して見つけるようにした）
-- **push していない**：feature/interp-core の e4655a2 とタグ `multilang-core-2026.12.06`、feature/js-lezer の c7b4c1d の後のコミット、台帳（agentic-coding-notes）の 0e5d6d7
+- **push した**（田中さんの許可。2026-12-06）：feature/interp-core の e4655a2 とタグ `multilang-core-2026.12.06`、feature/js-lezer の 3b17497 まで、台帳の 0e5d6d7
+- **ループの 9 回目の起動**（`--items 5`。P3-001〜005）を田中さんの依頼で起動した。結果は記録 0035〜と inbox を見る
 - 見つけた残り（P3-002 に入れた）：`Reflect.construct(ジェネレーター関数)` の文面がホストの評価器のソースになる。`incompatible receiver` の受け手が関数のときの書き方
 - ループ：仕様 [loops/README.md](loops/README.md)・指示 [loops/prompt.md](loops/prompt.md)・[loops/inbox.md](loops/inbox.md)（「まだ」はない）。起動は田中さんの依頼で、人のセッションが `node scripts/loop.mjs --items N` を裏で流す
 
 ### 次にやること
 
-1. push（共通コアのブランチとタグ・この作業ブランチ・台帳）は、田中さんの許可を取ってから
-2. 進捗の P3-001〜005（`yield*`・約束の残り・表示・本物との比べ方・停止点）をループに回す（起動は田中さんの依頼で）
+1. ループ（P3-001〜005）の結果を見て、人に返ったもの（inbox）を片付ける。push は田中さんの許可を取ってから
+2. P3 が済んだら、Phase 3 の終わりの条件（本物との比較が通る）を確かめ、開発計画の表を直す
 3. Phase 2 の「残り（項目にしない）」から項目を作るか、違いの一覧に番号を足すか（今の JS 版の `arguments`・`BigInt`・Map の写し・関数の文字列・`static` の改行）は人のセッションで
 4. Phase 4（async／await）は、別の ADR で（ADR-102 の決定 6。async 関数も流れにするか）
 5. ほかの言語が共通コアのタグを上げるときは、何もしなくてよい（値を包んで持つので XR-033 の誤りは出ない）
