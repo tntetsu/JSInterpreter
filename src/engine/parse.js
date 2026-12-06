@@ -79,6 +79,12 @@ function nextToken(src, p) {
 /** let の語が、コードでない所（文字列・コメント・正規表現）か、プロパティの名前・ラベルの中にあるか */
 const NOT_CODE = new Set(['String', 'TemplateString', 'LineComment', 'BlockComment', 'RegExp', 'PropertyName', 'PropertyDefinition', 'Label']);
 
+/**
+ * P2-024：エスケープで書いた `let`（`l\u0065t`）の位置。本物（V8）は、エスケープで書いた let をいつも名前と読む（`l\u0065t x = 1` は x で止める）。
+ * identEscapes が名前を `let` に置き換えるので、parse がその位置をここに入れ、letAsName などが名前として扱う（parse は同期なので、呼び出しの間だけ使う）
+ */
+let escapedLets = new Set();
+
 /** let を宣言のキーワードとして読める所（文の始まり・for の見出し） */
 const DECL = new Set(['VariableDeclaration', 'ForSpec', 'ForInSpec', 'ForOfSpec']);
 
@@ -110,7 +116,7 @@ function letAsName(source) {
       const before = /([\w$]+|\S)\s*$/.exec(head)?.[1];
       // P2-009：1 つの文の所（if・ループ・with・ラベルの後）と、中身が式のアロー関数（`=>` の後）の let は名前（本物（V8）と同じ）。
       // 宣言を書いた形（`if (a) let x`）は、singleStatement が本物と同じ文面で止める
-      if (n.name === 'let' && DECL.has(n.parent?.name) && before !== 'extends' && !/=>\s*$/.test(head) && !inSlot(n.parent)) {
+      if (n.name === 'let' && !escapedLets.has(m.index) && DECL.has(n.parent?.name) && before !== 'extends' && !/=>\s*$/.test(head) && !inSlot(n.parent)) {
         const p = nextToken(src, m.index + 3);
         const word = /^[A-Za-z_$\u0080-\uffff][\w$\u0080-\uffff]*/.exec(src.slice(p))?.[0];
         if ((word && word !== 'in' && word !== 'instanceof') || src[p] === '[' || src[p] === '{') continue;
@@ -251,7 +257,7 @@ function forOfLeftWord(spec, left, src) {
   if (left.name === 'VariableName' && src.slice(left.from, left.to) === 'async') {
     return { at: left.from, ja: 'for-of の左には、かっこで囲まない async は書けません（名前を変えるか、(async) と書きます）', en: "The left-hand side of a for-of loop may not be 'async'." };
   }
-  if (/^let(?![\p{ID_Continue}$\u200c\u200d])/u.test(src.slice(left.from))) {
+  if (/^let(?![\p{ID_Continue}$\u200c\u200d])/u.test(src.slice(left.from)) && !escapedLets.has(left.from)) {
     return { at: left.from, ja: 'for-of の左には、let で始まる式は書けません（let は宣言と読まれます。名前を変えるか、かっこで囲みます）', en: "The left-hand side of a for-of loop may not start with 'let'." };
   }
   return null;
@@ -554,8 +560,13 @@ function illegalJump(tree, src, upTo = Infinity) {
 const AWAIT_EN = 'await is only valid in async functions and the top level bodies of modules';
 const AWAIT_JA = 'await は、async の付いた関数の中でだけ使えます（関数に async を付けます）';
 const STRICT_WORD_EN = 'Unexpected strict mode reserved word';
+const AWAIT_NAME_JA = 'async の関数の中では、await を名前に使えません（await はキーワードです。名前を変えます）';
 const YIELD_STRICT_JA = 'strict モードでは、yield を名前に使えません';
 const LET_STRICT_JA = 'strict モードでは、let を名前に使えません';
+/** strict のコードの名前の let の [日本語, 英語]。エスケープで書いたもの（`l\u0065t`）は、本物がキーワードのエスケープとして止める（P2-024） */
+const letStrict = at => (escapedLets.has(at)
+  ? ['キーワード「let」は、「\\u」のエスケープを使って書けません（strict モードでは、let を名前にも使えません）', 'Keyword must not contain escaped characters']
+  : [LET_STRICT_JA, STRICT_WORD_EN]);
 const NEWLINE = /[\n\r\u2028\u2029]/;
 
 /**
@@ -601,7 +612,12 @@ function contextWords(tree, src, upTo = Infinity, names = null) {
     const children = (c, pick = () => c) => { for (let k = n.firstChild; k; k = k.nextSibling) walk(k, pick(k)); };
     const fn = body => ({ async: !!n.getChild('async'), generator: !!n.getChild('Star'), strict: strictBody(ctx, body), awaitName: false });
     switch (n.name) {
-      case 'FunctionDeclaration': case 'FunctionExpression': return children(fn(n.getChild('Block')));
+      case 'FunctionDeclaration': {
+        // 宣言の名前は、外の async に従う（`async function f() { function await() {} }` は誤り、`async function await() {}` は通す）
+        const inner = fn(n.getChild('Block'));
+        return children(inner, k => (k.name === 'VariableDefinition' ? { ...inner, async: ctx.async } : inner));
+      }
+      case 'FunctionExpression': return children(fn(n.getChild('Block')));
       case 'MethodDeclaration': case 'Property': {
         if (!n.getChild('ParamList')) {
           // 省略したプロパティ（`{yield}`）
@@ -616,6 +632,9 @@ function contextWords(tree, src, upTo = Infinity, names = null) {
         const body = n.lastChild;
         const async = n.firstChild.name === 'async';
         const inner = { async, generator: false, strict: strictBody(ctx, body), awaitName: !async && body.name !== 'Block' && ctx.async };
+        // P2-024：async のアロー関数の引数の await（`async (await) => 1`）
+        const param = async ? n.getChild('ParamList')?.getChildren('VariableDefinition').find(k => src.slice(k.from, k.to) === 'await') : null;
+        if (param) report(param.from, AWAIT_NAME_JA, "'await' is not a valid identifier name in an async function");
         return children(ctx, k => (k.name === 'ParamList' ? ctx : inner));
       }
       case 'ClassDeclaration': case 'ClassExpression': return children({ ...ctx, strict: true });
@@ -635,14 +654,24 @@ function contextWords(tree, src, upTo = Infinity, names = null) {
         return children(ctx);
       case 'VariableName':
         // strict のコードの名前の let（Lezer は、名前の後の誤りの前の空白を、名前のノードに入れることがある。`"use strict"; f = x => let y` は、本物が y より先に let で止める。誤りのない木では Converter も同じ所で止める）
-        if (ctx.strict && /^let(?![\w$\u0080-\uffff])/.test(src.slice(n.from, n.to))) return report(n.from, LET_STRICT_JA, STRICT_WORD_EN);
+        if (ctx.strict && /^let(?![\w$\u0080-\uffff])/.test(src.slice(n.from, n.to))) return report(n.from, ...letStrict(n.from));
         if (ctx.generator) return;
       // fall through
       case 'VariableDefinition': case 'Label':
+        if (n.name === 'VariableDefinition' && ctx.async && !ctx.awaitName && src.slice(n.from, n.to) === 'await') return awaitBinding(n);
         if (ctx.strict && src.slice(n.from, n.to) === 'yield') report(n.from, YIELD_STRICT_JA, STRICT_WORD_EN);
         return;
       default: return children(ctx);
     }
+  }
+  /**
+   * P2-024：async の関数・static ブロックの中で、宣言する名前に書いた await（`var await`・`var \u0061wait`・`function await() {}`・`catch (await)`）。
+   * 本物（V8）は `Unexpected reserved word`。配列の形・「名前: 」の後・アロー関数のかっこの中は、本物が await を演算子と読み、次の字で止める（`var [await] = 1` は `]`）
+   */
+  function awaitBinding(n) {
+    const p = n.parent;
+    if (p.name === 'ArrayPattern' || (p.name === 'PatternProperty' && n.prevSibling?.name === ':') || (p.name === 'ParamList' && p.parent?.name === 'ArrowFunction')) asName(nextToken(src, n.to));
+    else report(n.from, AWAIT_NAME_JA, 'Unexpected reserved word');
   }
   walk(tree.topNode, { async: false, generator: false, strict: treeUseStrict(tree.topNode.firstChild, src), awaitName: false });
   return found;
@@ -729,6 +758,40 @@ function superWord(tree, src, upTo = Infinity) {
 }
 
 /**
+ * P2-024：宣言していない private の名前（`o.#a`・`#a in o`）。本物（V8）は `Private field '#a' must be declared in an enclosing class`（使った所の行）。
+ * 本物が気づく所（order）：クラスの外で使ったものは、使った所。クラスの中で使ったものは、いちばん外のクラスの終わり
+ * （後に宣言した名前・外のクラスで宣言した名前も使えるので、クラスを読み終えてから、まだ見つからない最初のものを出す）。
+ * order が upTo より前の、order がいちばん前のもの { at, order, ja, en } か null
+ */
+function privateName(tree, src, upTo = Infinity) {
+  let found = null;
+  const report = (use, order) => { if (order < upTo && (found === null || order < found.order)) found = { at: use.at, order, ...privateMessage(use.name) }; };
+  /** n の中の、まだ見つからない使い方 [{ at, name }]。inClass：クラスの中か */
+  function scan(n, inClass) {
+    const out = [];
+    for (let k = n.firstChild; k; k = k.nextSibling) {
+      if (k.name === 'PrivatePropertyName') out.push({ at: k.from, name: src.slice(k.from, k.to) });
+      else if (k.name === 'ClassBody') {
+        const declared = new Set();
+        for (let m = k.firstChild; m; m = m.nextSibling) { const d = m.getChild('PrivatePropertyDefinition'); if (d) declared.add(src.slice(d.from, d.to)); }
+        const left = scan(k, true).filter(u => !declared.has(u.name));
+        if (inClass) out.push(...left);
+        else if (left.length) report(left.reduce((a, b) => (b.at < a.at ? b : a)), k.to - 1);
+      } else out.push(...scan(k, inClass));
+    }
+    return out;
+  }
+  for (const use of scan(tree.topNode, false)) report(use, use.at);
+  return found;
+}
+
+/** 宣言していない private の名前の文面 */
+const privateMessage = name => ({
+  ja: `private の名前「${name}」は、それを宣言したクラスの中でだけ使えます（クラスの中に「${name}」を宣言します）`,
+  en: `Private field '${name}' must be declared in an enclosing class`,
+});
+
+/**
  * P2-011：引数の並びの空の所（`f(1,,2)`・`f(1, /* c *\/ ,2)`。本物は 2 つ目の「,」で `Unexpected token ','`）。2 つ目の「,」の位置。なければ null。
  * Lezer は誤りにせず、組み直すときに落ちる
  */
@@ -812,7 +875,7 @@ function singleStatement(tree, src, upTo = Infinity) {
       if (body.type.is('Statement')) slot(body, kind === 'label' ? 'label' : 'other', strict);
       return;
     }
-    if (/^let(?![\w$\u0080-￿])/.test(src.slice(s.from))) {
+    if (/^let(?![\w$\u0080-￿])/.test(src.slice(s.from)) && !escapedLets.has(s.from)) {
       const p = nextToken(src, s.from + 3);
       const word = /^[\p{ID_Start}$_][\p{ID_Continue}$‌‍]*/u.exec(src.slice(p))?.[0];
       const sameLine = !NEWLINE.test(src.slice(s.from + 3, p));
@@ -1433,7 +1496,7 @@ class Converter {
   ident(n) {
     const name = this.text(n);
     // 回避 8：名前の let（置き換えた所）。strict のコードでは使えない
-    if (name === 'let' && this.strict) throw this.syntax('strict モードでは、let を名前に使えません', n.from, 'Unexpected strict mode reserved word');
+    if (name === 'let' && this.strict) throw this.syntax(letStrict(n.from)[0], n.from, letStrict(n.from)[1]);
     return this.node('Identifier', n.from, n.to, { name });
   }
 
@@ -2006,8 +2069,10 @@ function parseSource(source) {
     // 誤りより前の、for-of の左辺の async・let（`for (let.x of a) +;` は、本物が let で止める）
     const ofWord = forOfLeftWords(tree, source, esc?.at ?? sup?.at ?? word?.at ?? jump?.at ?? redecl?.at ?? limit);
     const stop = ofWord?.at ?? esc?.at ?? sup?.at ?? word?.at ?? jump?.at ?? redecl?.at ?? limit;
+    // 誤りより前に本物が気づく、宣言していない private の名前（`o.#a; 1 +;` は、本物が #a で止める）
+    const priv = privateName(tree, source, stop);
     for (const [from] of [...targets].sort((a, b) => a[0] - b[0])) {
-      if (from >= stop) break;
+      if (from >= (priv?.order ?? stop)) break;
       if (forLefts.has(from)) { conv.forLeft({ name: 'VariableName', from }); continue; }
       const op = ASSIGN_OP.exec(source.slice(nextToken(source, targets.get(from))))[0];
       conv.assignTarget({ name: 'VariableName', from }, op);
@@ -2017,6 +2082,7 @@ function parseSource(source) {
     tree.iterate({ to: stop, enter(n) { if (open !== null) return false; if (n.name === 'String' && source[n.from] !== '`') { const t = source.slice(n.from, n.to); if (t.length < 2 || t.at(-1) !== t[0]) open = n.from; } } });
     const pm = positions(source);
     if (open !== null) throw Object.assign(new JSSyntaxError('文字列が閉じていません（同じ行のうちに、引用符で閉じます）', pm.loc(open), 'Invalid or unexpected token'), { openString: open });
+    if (priv !== null) throw new JSSyntaxError(priv.ja, pm.loc(priv.at), priv.en);
     if (ofWord !== null) throw new JSSyntaxError(ofWord.ja, pm.loc(ofWord.at), ofWord.en);
     if (esc !== null) throw new JSSyntaxError(esc.ja, pm.loc(esc.at), esc.en);
     if (sup !== null) throw new JSSyntaxError(sup.ja, pm.loc(sup.at), sup.en);
@@ -2043,11 +2109,15 @@ function parseSource(source) {
   const word = contextWords(tree, source, jump?.at ?? redecl?.at ?? single?.at);
   const sup = superWord(tree, source, word?.at ?? jump?.at ?? redecl?.at ?? single?.at);
   const pm = positions(source);
-  const earlyErr = sup ? new JSSyntaxError(sup.ja, pm.loc(sup.at), sup.en)
+  // 宣言していない private の名前は、本物が気づく所（order）で比べる。クラスの外のものは使った所、クラスの中のものはクラスの終わり
+  const priv = privateName(tree, source, sup?.at ?? word?.at ?? jump?.at ?? redecl?.at ?? single?.at);
+  const earlyErr = priv ? new JSSyntaxError(priv.ja, pm.loc(priv.at), priv.en)
+    : sup ? new JSSyntaxError(sup.ja, pm.loc(sup.at), sup.en)
     : word ? new JSSyntaxError(word.ja, pm.loc(word.at), word.en)
     : jump ? new JSSyntaxError(jump.ja, pm.loc(jump.at), jump.en)
     : redecl ? redeclaredError(redecl, pm)
     : single && new JSSyntaxError(single.ja, pm.loc(single.at), single.en);
+  const earlyLoc = priv ? pm.loc(priv.order) : earlyErr?.loc;
   let program;
   try {
     const conv = new Converter(source, tree, covers, targets, forLefts);
@@ -2055,7 +2125,9 @@ function parseSource(source) {
     program = conv.program();
   } catch (e) {
     const before = (a, b) => a.line < b.line || (a.line === b.line && a.column < b.column);
-    if (earlyErr && e instanceof JSSyntaxError && !before(e.cut ?? e.loc, earlyErr.loc)) throw earlyErr;
+    if (earlyErr && e instanceof JSSyntaxError && !before(e.cut ?? e.loc, earlyLoc)) throw earlyErr;
+    // まだ扱わない文（with など）より、本物が出す構文エラーが先（P2-024。`with (a) function f() {}`）
+    if (earlyErr && e instanceof JSUnsupportedError) throw earlyErr;
     throw e;
   }
   if (earlyErr) throw earlyErr;
@@ -2124,10 +2196,20 @@ const CUT = new Set(['Unexpected end of input']);
  * その字より前を、字の所で切って読んで確かめる（引数の後の書けない文字（`f(1 #`）は、本物も missing ) after argument list）
  */
 export function parse(original) {
+  try {
+    return parseScript(original);
+  } finally {
+    escapedLets = new Set();
+  }
+}
+
+/** parse の本体 */
+function parseScript(original) {
   const source = lineBreaks(original);
   const at = invalidChar(source);
   // 名前の中の \u は、読み解いた名前に置き換えて読む（P2-013）。誤ったエスケープ・エスケープで書いたキーワードは、書けない文字と同じく前から読んで先に出会う誤りを出す
   const esc = identEscapes(source);
+  escapedLets = new Set(esc.runs.filter(r => r.name === 'let').map(r => r.from));
   const kw = !esc.bad ? escapedKeyword(esc.text, esc.runs) : null;
   // 文字列の中の誤ったエスケープ（P2-020）も、前から読んで先に出会う誤りを出す
   const str = stringEscape(esc.text);

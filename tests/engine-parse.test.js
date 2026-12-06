@@ -975,3 +975,46 @@ test('P2-023：for の左辺の分割の形・アロー関数のかっこの引�
   assert.deepEqual(ja('for (\n  async of a);')?.slice(1), [2, 3]);
   assert.deepEqual(ja('x = (a,\n  1) => 1;')?.slice(1), [2, 3]);
 });
+
+test('P2-024：エスケープで書いた let・宣言していない private の名前・async の中の宣言の await・with の中の関数の宣言は、本物と同じ文面（行）。書ける形は通す', () => {
+  const sameAsNode = (src) => {
+    const real = nodeCheck(src);
+    let mine = null;
+    try { parse(src); } catch (e) { mine = { line: e.loc.line, message: e.messageEn }; assert.ok(e instanceof JSSyntaxError, `${src}\n${e}`); }
+    assert.deepEqual(mine, real, JSON.stringify(src));
+  };
+  const L = 'l\\u0065t', A = '\\u0061wait';
+  for (const src of [
+    // エスケープで書いた let は、いつも名前（本物は次の字で止める。strict ではキーワードのエスケープ）
+    `${L} x = 1;`, `a;\n${L} x, y;`, `${L} {a} = 1;`, `for (${L} x of a);`, `for (${L} x = 0;;);`, `if (a) ${L} x;`, `${L} yield = 1;`,
+    `"use strict"; ${L} = 1;`, `class A { m() { ${L} = 1; } }`,
+    // 宣言していない private の名前（クラスの外は使った所で、クラスの中はクラスの終わりで、本物が気づく）
+    'o.#a;', 'x = 1;\no.#a;', '#a in o;', 'o?.#a', 'class A { m(){ o.#b; } }', 'class A { m(){ #b in o; } }', 'o.#b;\no.#a;', 'o.#a;\nclass A { #a }',
+    'class A { m() { o.#a } }\nclass B { #a }', 'class A { m(){ o.#x; class B { n(){ o.#y } } } }', 'class A { m(){ class B { n(){ o.#y } } o.#x; } }',
+    'class A extends B { [o.#c]() {} }', 'o.#a; 1 +;', 'class A { m(){ o.#b } }\n1 +;', 'class A { m(){ o.#b } \n 1 +; }', 'class A { #a; m() { o.#b; } }\nx = 1 +;',
+    'o.#a;\nwith (a) {}', 'with (a) {}\no.#a;', 'x = 1 +;\no.#a;',
+    // async の関数・static ブロックの中の、宣言する名前の await（エスケープで書いても同じ）
+    `async function f() { var ${A}; }`, `async function f() { let ${A}; }`, `async () => { var ${A}; }`, `async function f() { var x, ${A}; }`,
+    'async function f() { var await = 1; }', 'async function f() { const await = 1; }', 'class A { static { var await; } }', 'async function f() { class await {} }',
+    'async function f() { try {} catch (await) {} }', 'async function f() { var {await} = 1; }', 'async function f(await) {}', 'async function f() { for (var await of a); }',
+    'async function f() { var\nawait; }', 'async function f() { function await() {} }', '(async function await() {})', 'async (await) => 1',
+    'async function f() { var {a: await} = 1; }', 'async function f() { var [await] = 1; }', 'async function f() { (await) => 1; }',
+    // with の中身の関数の宣言（with をまだ扱わないことより、本物の構文エラーが先）
+    'with (a) function f() {}', 'with (a)\n  function f() {}', 'with (a) let x = 1;', 'with (a) class A {}',
+    // 本物が通す
+    `${L}\nx = 1;`, `x = ${L};`, `${L} = 1;`, `${L};`, `${L} [a] = 1;`, `${L}\n[a] = 1;`, `for (${L} in a);`, `for (${L}[0] of a);`, `var ${L} = 1;`,
+    'class A { #a; m(){ o.#a; } }', 'class A { #a; static m(o) { return #a in o && o?.#a; } }', 'class A { m() { o.#b } #b = 1; }', 'class A { #a; m() { class B { n() { o.#a } } } }',
+    'class A { get #g() {} static #s() {} m() { this.#g; A.#s(); } }',
+    `var ${A};`, 'async function await() {}', 'async function f() { (x) => { var await; } }', 'async function f() { function g() { var await; } }', 'var await; function await() {}',
+  ]) sameAsNode(src);
+  // エスケープで書いた let の名前の AST は acorn と同じ
+  for (const src of [`${L}[a] = 1;`, `x = ${L};`, `for (${L} in a);`, `${L}\nx = 1;`]) same(src);
+  const ja = (src) => { try { parse(src); } catch (e) { return [e.message, e.loc.line, e.loc.column]; } return null; };
+  assert.deepEqual(ja('x = 1;\n  o.#a;'), ['private の名前「#a」は、それを宣言したクラスの中でだけ使えます（クラスの中に「#a」を宣言します）', 2, 5]);
+  assert.deepEqual(ja('async function f() {\n  var await;\n}'), ['async の関数の中では、await を名前に使えません（await はキーワードです。名前を変えます）', 2, 7]);
+  assert.deepEqual(ja(`"use strict";\n${L} = 1;`)?.slice(1), [2, 1]);
+  assert.match(ja(`"use strict"; ${L} = 1;`)[0], /エスケープ/);
+  assert.deepEqual(ja('async (\n  await) => 1')?.slice(1), [2, 3]);
+  // 構文エラーのない with は、まだ扱わない
+  assert.throws(() => parse('with (a) {}'), JSUnsupportedError);
+});
