@@ -26,6 +26,50 @@ const FN_TO_STRING = Function.prototype.toString;
 const FN_CALL = Function.prototype.call;
 const FN_APPLY = Function.prototype.apply;
 
+/** getter を呼ばずに、プロトタイプの鎖をたどってデータのプロパティを読む（V8 の GetDataProperty。getter なら undefined） */
+function dataProperty(o, key) {
+  for (let p = o; p !== null; p = Object.getPrototypeOf(p)) {
+    const d = Object.getOwnPropertyDescriptor(p, key);
+    if (d) return 'value' in d ? d.value : undefined;
+  }
+  return undefined;
+}
+
+/** 関数のソースの文字列（利用者の関数は表から、組み込みはホストの toString） */
+function functionText(f) {
+  return SOURCES.get(f) ?? FN_TO_STRING.call(f);
+}
+
+/**
+ * 例外の文面に値を書く V8 の書き方（Object::NoSideEffectsToString。incompatible receiver・Reflect.construct の「is not a constructor」）。
+ * - 関数はソース。128 文字より長いと、始めの 111 文字・「...<omitted>...」・終わりの 2 文字
+ * - Error は「名前: 文面」（データのプロパティで、文字列のものだけ。片方が空ならもう片方だけ）。toString が Object.prototype.toString の物は「#<constructor の名前>」。ほかは「[object 種類]」
+ * - プリミティブは String と同じ（Symbol は Symbol(説明)）
+ */
+export function noSideEffectsToString(v) {
+  if (typeof v === 'function') {
+    const s = functionText(v);
+    return s.length > 128 ? `${s.slice(0, 111)}...<omitted>...${s.slice(-2)}` : s;
+  }
+  if (!isObj(v)) return typeof v === 'symbol' ? v.toString() : String(v);
+  const toString = dataProperty(v, 'toString');
+  if (v instanceof Error || toString === Error.prototype.toString) {
+    const name = dataProperty(v, 'name');
+    const message = dataProperty(v, 'message');
+    const n = typeof name === 'string' ? name : '';   // 文字列でない名前・文面は、空と同じ
+    const m = typeof message === 'string' ? message : '';
+    return n === '' ? m : m === '' ? n : `${n}: ${m}`;
+  }
+  if (toString === Object.prototype.toString) {
+    const ctor = dataProperty(v, 'constructor');
+    if (typeof ctor === 'function') {
+      const name = dataProperty(ctor, 'name');
+      if (typeof name === 'string' && name !== '') return `#<${name}>`;
+    }
+  }
+  return Object.prototype.toString.call(v);
+}
+
 /** 利用者の関数のソースの文字列を覚える（makeFunction・evalClass が呼ぶ） */
 export function setSource(f, text) {
   SOURCES.set(f, text);

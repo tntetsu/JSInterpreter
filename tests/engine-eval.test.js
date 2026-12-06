@@ -959,6 +959,89 @@ compareTest('yield*（P3-001。ADR-104 の決定 2）：内側を 1 つずつ進
   same('const o = { *m() { yield* [1, 2]; } };\nclass K { *[Symbol.iterator]() { yield* o.m(); yield 3; } }\nconsole.log([...new K()]);');
 });
 
+compareTest('P3-002（ADR-104 の決定 3 の残り）：finally の中の yield・throw() を受けて続ける・終わった後の throw()・for…of を抜けたときの return()・投げ入れた例外の行', (same) => {
+  // finally の中の yield（return() の後も、finally の yield で止まる。finally の return は return() の値を変える）
+  same('function* g() { try { yield 1; } finally { yield 2; console.log("after"); } }\nconst it = g(); it.next();\nconsole.log(it.return(9), it.next(), it.next());');
+  same('function* g() { try { yield 1; } finally { yield 2; } }\nconsole.log([...g()]);');
+  same('function* g() { try { yield 1; } finally { yield 2; } }\nconst it = g(); it.next();\nconsole.log(it.return(9));\ntry { it.throw("t"); } catch (e) { console.log("c", e); }\nconsole.log(it.next());');
+  same('function* g() { try { yield 1; } finally { console.log("f"); return 5; } }\nconst it = g(); it.next();\nconsole.log(it.throw("x"), it.next());');
+  same('function* g() { try { yield 1; } finally { try { yield 2; } finally { console.log("inner f"); } } }\nconst it = g(); it.next(); console.log(it.return(1), it.return(2), it.next());');
+  same('function* g() { try { try { yield 1; } finally { console.log("f1"); yield 2; } } finally { console.log("f2"); } }\nconst it = g(); it.next(); console.log(it.return(1), it.next(), it.next());');
+  // throw() を catch で受けて続ける
+  same('function* g() { let i = 0; while (i < 3) { try { yield i++; } catch (e) { console.log("caught", e); } } return "done"; }\nconst it = g(); console.log(it.next(), it.throw("a"), it.next(), it.throw("b"), it.next());');
+  same('function* g() { try { yield 1; } catch (e) { console.log("c", e); } yield 2; }\nconst it = g(); it.next(); console.log(it.throw(new Error("E").message), it.next());');
+  same('function* g() { try { yield 1; } catch (e) { throw new RangeError("re-" + e); } }\nconst it = g(); it.next();\nit.throw("x");');
+  // 始まる前・終わった後の throw()（捕まえなかった例外の行は、始まる前はジェネレーター関数、終わった後は throw() を呼んだ所）
+  same('function* g() { yield 1; }\nconst it = g(); [...it];\ntry { it.throw(new TypeError("late")); } catch (e) { console.log(e.name, e.message); }\nconsole.log(it.return(4), it.next());');
+  same('function* g() { yield 1; }\nconst it = g(); it.next(); it.next();\nit.throw(new Error("late"));');
+  same('function* g() {\n  yield 1;\n}\nconst it = g();\nit.throw(new Error("early"));');
+  same('function* g() {\n  yield 1;\n}\nconst it = g();\nit.throw(5);');
+  const early = 'const e = new Error("made early");\n';
+  for (const t of [
+    'function* g() {\n  yield 1;\n}\nconst it = g(); it.next();\nit.throw(e);',
+    'function* g() {\n  yield 1;\n}\nconst it = g(); it.next(); it.next();\nit.throw(e);',
+    'function* g() {\n  yield 1;\n}\nconst it = g();\nconsole.log(1);\nit.throw(e);',
+    'const o = {\n  *m() { yield 1; }\n};\nconst it = o.m();\nit.throw(e);',
+    'function* g() {\n  yield* [1, 2];\n}\nconst it = g(); it.next();\nit.throw(e);',
+    'function* g() {\n  yield* h();\n}\nfunction* h() {\n  yield 1;\n}\nconst it = g(); it.next();\nit.throw(e);',
+    'function* g() {\n  const x = 1;\n  yield x;\n}\nconst it = g(); it.next();\nconst r = [it].map(\n  (q) => q.throw(e));',
+    'function* g() {\n  try {\n    yield 1;\n  } finally {\n    console.log("f");\n  }\n}\nconst it = g(); it.next();\nit.throw(e);',
+    'function* g() {\n  try { yield 1; } catch {}\n}\nconst it = g(); it.next();\nit.throw(e);\nit.throw(e);',
+  ]) same(early + t);
+  // for…of を break・return・continue・例外で抜けたときの return()（例外で抜けたときは、return() の例外より元の例外）
+  const fin = 'function* g() { try { yield 1; yield 2; } finally { console.log("closed"); } }\n';
+  for (const t of [
+    'function f() { for (const x of g()) { return x; } }\nconsole.log(f());',
+    'try { for (const x of g()) { throw new Error("out"); } } catch (e) { console.log(e.message); }',
+    'outer: for (const a of [1, 2]) { for (const x of g()) { continue outer; } }\nconsole.log("end");',
+    'for (const x of g()) { throw new Error("uncaught"); }',
+    'const [a] = g(); console.log(a);',
+    'const it = g();\nfor (const x of it) break;\nconsole.log(it.next());',
+  ]) same(fin + t);
+  same('function* g() { try { yield 1; } finally { throw new Error("from finally"); } }\ntry { for (const x of g()) break; } catch (e) { console.log(e.message); }');
+  same('function* g() { try { yield 1; } finally { throw new Error("from finally"); } }\ntry { for (const x of g()) throw new Error("body"); } catch (e) { console.log(e.message); }');
+  same('function* g() { try { yield 1; yield 2; } finally { console.log("closed"); yield 99; } }\nfor (const x of g()) { console.log(x); break; }\nconsole.log("after");');
+  same('function* inner() { try { yield 1; } finally { console.log("inner closed"); } }\nfunction* outer() { for (const x of inner()) { yield x; } }\nconst o = outer(); o.next();\nconsole.log(o.return(3));');
+  // 利用者の反復子の return()：関数でない・結果がオブジェクトでないと TypeError。例外で抜けたときは見ない
+  const it = (r) => `const o = { [Symbol.iterator]() { return { next() { return { value: 1 }; }, ${r} }; } };\n`;
+  for (const t of [
+    it('return() { return 5; }') + 'for (const x of o) break;',
+    it('return() { return 5; }') + 'try { for (const x of o) throw "body"; } catch (e) { console.log(e); }',
+    it('return: 5') + 'for (const x of o) break;',
+    it('return: "s"') + 'for (const x of o) break;',
+    it('return: {}') + 'for (const x of o) break;',
+    it('return: 5') + 'try { for (const x of o) throw "body"; } catch (e) { console.log(e); }',
+    it('get return() { throw "getter"; }') + 'try { for (const x of o) throw "body"; } catch (e) { console.log(e); }',
+    it('get return() { throw "getter"; }') + 'try { for (const x of o) break; } catch (e) { console.log(e); }',
+    it('return() { throw "rt"; }') + 'try { for (const x of o) break; } catch (e) { console.log(e); }',
+    it('return() { return 5; }') + 'const [a] = o; console.log(a);',
+    it('return() { return 5; }') + 'try { const [a = (() => { throw "d"; })()] = o; } catch (e) { console.log(e.message); }',
+    it('return() { return 5; }') + 'try { const [{ x }] = [null][Symbol.iterator] ? o : 0; } catch (e) { console.log(e.name); }',
+    it('return() { console.log("ret"); return {}; }') + 'try { const [{ x } = null] = o; } catch (e) { console.log(e.name); }\nconst [p] = o; console.log(p);',
+    it('return: null') + 'for (const x of o) break; console.log("ok");',
+    it('return() { return "s"; }') + 'function f() { for (const x of o) return 1; }\nf();',
+    it('return() { return 5; }') + 'function* h() { for (const x of o) yield x; }\nconst q = h(); q.next();\nq.return(1);',
+  ]) same(t);
+  // incompatible receiver の受け手（関数はソース。長いと途中を省く。Error・Date などは V8 と同じ書き方）
+  same('const n = (function* () {})().next;\nfunction foo(a) { return a + 1; }\ntry { n.call(foo); } catch (e) { console.log(e.message); }\nn.call(function (x) {\n  return x;\n});');
+  const long = 'function longName(a) {\n' + Array.from({ length: 12 }, (_, i) => `  const v${i} = a + ${i} * 1000;\n`).join('') + '  return a;\n}\n';
+  same(long + 'const n = (function* () {})().next;\ntry { n.call(longName); } catch (e) { console.log(e.message); }');
+  same('const n = (function* () {})().return;\ntry { n.call(() => 1); } catch (e) { console.log(e.message); }\ntry { n.call(class A {}); } catch (e) { console.log(e.message); }\ntry { n.call(Math.max); } catch (e) { console.log(e.message); }');
+  same('const n = (function* () {})().throw;\nfor (const r of [Symbol("s"), 1n, Object.create(null), new (class Foo {})(), function* q() {}, new Error("e"), new Date(0), /re/g, { [Symbol.toStringTag]: "T" },\n  Object.create(Array.prototype), new Map(), (function () { return arguments; })(), Math, JSON, globalThis, new Number(1), new String("s"),\n  Object.create(null, { constructor: { value: { name: "X" } } }), Object.assign(new Error("m"), { name: "" }), Object.assign(new Error(""), { name: "N" }), { toString: Error.prototype.toString, message: "tm" },\n  Object.create({ constructor: function () {} }), Object.create({ get toString() { return 1; } }), Object.create({ get constructor() { return Map; } }),\n  Object.assign(new Error("m"), { name: 5 }), Object.assign(Object.create(Error.prototype), { message: "nm" }), Object.create(Error.prototype)]) {\n  try { n.call(r); } catch (e) { console.log(e.message); }\n}');
+  same('const n = (function* () {})().next;\nclass Q { constructor() { this.a = 1; } method() { return 2; } }\nfor (const f of [Q, n, Symbol.prototype.toString, function () {}.bind()]) { try { n.call(f); } catch (e) { console.log(e.message); } }\nconsole.log(String(n), `${n}`, n.toString());');
+  // Reflect.construct・extends に new で呼べない利用者の関数（本物と同じく、関数のソースで書く）
+  same('function* g() {}\ntry { Reflect.construct(g, []); } catch (e) { console.log(e.name, e.message); }\nfunction F() {}\ntry { Reflect.construct(F, [], g); } catch (e) { console.log(e.name, e.message); }\nReflect.construct(g, []);');
+  same('const o = { *m() {}, n() {}, get g() { return 1; } };\nconst a = (x) => x;\nfor (const f of [o.m, o.n, Object.getOwnPropertyDescriptor(o, "g").get, a]) { try { Reflect.construct(f, []); } catch (e) { console.log(e.message); } }\ntry { new o.m(); } catch (e) { console.log(e.name, e.message); }');
+  same(long.replace('function longName', 'function* longName') + 'try { Reflect.construct(longName, []); } catch (e) { console.log(e.message); }\ntry { class A extends longName {} } catch (e) { console.log(e.message); }');
+  same('function* g() {}\ntry { class A extends g {} } catch (e) { console.log(e.message); }\ntry { class B extends (() => 1) {} } catch (e) { console.log(e.message); }\ntry { Reflect.construct(g.bind(null), []); } catch (e) { console.log(e.message); }\nconsole.log(Reflect.construct(function F() { this.x = 1; }, []).x);\nclass K {}\nconsole.log(Reflect.construct(Object, [], K) instanceof K, Reflect.construct(K, [], function () {}) instanceof K);');
+  // ジェネレーターのメソッド（計算したキー・static・private・super）
+  same('const k = "dyn";\nconst o = { *[k + 1](a) { yield a; }, *[Symbol.iterator]() { yield 7; } };\nconsole.log([...o.dyn1(3)], [...o], o.dyn1.name);');
+  same('class A { static *[`s${1}`]() { yield "s"; } *#p() { yield "p"; } run() { return [...this.#p()]; } static *gen() { yield* A.s1(); } }\nconsole.log([...A.s1()], new A().run(), [...A.gen()]);');
+  same('class B { *m() { yield super.toString === Object.prototype.toString; } }\nconsole.log([...new B().m()]);');
+  same('const o = { *m() { yield 1; } };\nconsole.log(o.m.name, o.m.length, typeof o.m.prototype, Object.getPrototypeOf(o.m()) === o.m.prototype, o.m.hasOwnProperty("caller"));');
+  same('class C { *m() {} }\ntry { new (new C().m)(); } catch (e) { console.log(e.name, e.message); }');
+});
+
 /** トレースの流れの欄を短く書く（id:状態、つながっている流れ） */
 const flowSummary = (ev) => ev.flows && ev.flows.map(f => `${f.id}:${f.name}:${f.state}${f.joinedTo ? `^${f.joinedTo}@${f.base}` : ''}${f.vars ? '+vars' : ''}`).join(' ');
 

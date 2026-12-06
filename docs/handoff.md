@@ -23,7 +23,12 @@
 - **P3-001（`yield*`）は済み**（ループ）：`interpreter.js` の `yieldDelegate`（内側の結果の物を包み直さずに raw の合図 `YieldSignal(…, true)` で外へ渡す・next は始めに 1 回読む・throw／return を内側へ）。
   本物と同じ文面（`yield* (intermediate value) is not iterable` と値の型の書き方・`Iterator result … is not an object`・`The iterator does not provide a 'throw' method.`）。例は `tests/engine-eval.test.js` の「yield*」、流れのテストに内側が外側につながる確かめ。
   残り：内側も外側も止まっているとき、**外側の流れの止まった行（`loc`）が内側の yield の行になる**（共通コアの `switchFlow` が最後のイベントの行を使い、yield* は外側でイベントを書かない。Phase 5 の画面の前に人のセッションで決める）。`tests/cases` の yield* の例は P3-004 で足す（変数の状態の比べ方がまだ）
-- 見つけた残り（P3-002 に入れた）：`Reflect.construct(ジェネレーター関数)` の文面がホストの評価器のソースになる。`incompatible receiver` の受け手が関数のときの書き方
+- **P3-002（決定 3 の約束の残り）は済み**（ループ）：`closeIterator`（ECMAScript の IteratorClose。例外で抜けたら return() の誤りを捨てて元の例外、ふつうに抜けたら `number 5 is not a function`・`Iterator result 5 is not an object`）。
+  投げ入れた例外の行（yield の行・始まる前はジェネレーター関数の行・終わった後は throw() を呼んだ行）。`host-errors.js` の `noSideEffectsToString`（V8 の値の書き方。関数はソースで 128 字を超えると `...<omitted>...`）を
+  incompatible receiver・`Reflect.construct`（`checkReflectConstruct`）・`class extends 関数` に使う。自前の next／return／throw の文字列は `[native code]`。constructor をジェネレーター・アクセサー・async にする構文エラー。
+  例は `tests/engine-eval.test.js`・`tests/engine-parse.test.js` の「P3-002」。
+  残り（項目にしていない）：**ジェネレーターの中の名前の yield**（`const yield = 1`・`function* g(yield)`・`yield = 1`・`(yield) => 1`・`yield\n* 2`）を本物は構文エラーにするが、新しいエンジンは通す。
+  **Lezer の誤りより前の** `*constructor` の誤り（`class A { *constructor() {}\n y = 2 +; }` は本物が constructor の行、新しいエンジンは後の行。parse.js の早い誤りの順の仕組みに入れる）
 - ループ：仕様 [loops/README.md](loops/README.md)・指示 [loops/prompt.md](loops/prompt.md)・[loops/inbox.md](loops/inbox.md)（「まだ」はない）。起動は田中さんの依頼で、人のセッションが `node scripts/loop.mjs --items N` を裏で流す
 
 ### 次にやること

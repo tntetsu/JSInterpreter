@@ -1134,3 +1134,21 @@ test('P2-110：クラスの static の後で改行しても、次の要素を静
   const [m] = parse('class K { static\n m() {} }').body[0].body.body;
   assert.deepEqual([m.range, m.static, m.kind], [[10, 24], true, 'method']);
 });
+
+test('P3-002：クラスの constructor は、ジェネレーター・getter／setter・async にできない（本物と同じ文面・行）。ジェネレーターのメソッドの書き方の誤りも本物と同じ', () => {
+  for (const src of [
+    'class A {\n  *constructor() {}\n}', 'class A {\n  get constructor() {}\n}', 'class A {\n  set "constructor"(v) {}\n}', 'class A {\n  async constructor() {}\n}',
+    'const o = {\n  get *x() {}\n};', 'const o = {\n  *get x() {}\n};', 'class A {\n  static get *x() {}\n}', 'class A {\n  *static x() {}\n}', 'class A {\n  set *x(v) {}\n}',
+    'const o = {\n  *x\n};', 'const o = {\n  *x: 1\n};', 'class A {\n  *x = 1\n}', 'const o = {\n  * () {}\n};', 'class A {\n  x = 1;\n  y = 2 +;\n  *constructor() {}\n}',
+  ]) {
+    const real = nodeCheck(src);
+    assert.ok(real, `本物は誤りにする：${JSON.stringify(src)}`);
+    assert.throws(() => parse(src), (e) => e instanceof JSSyntaxError && e.loc.line === real.line && e.messageEn === real.message && e.message !== e.messageEn, JSON.stringify(src));
+  }
+  // static・計算したキー・オブジェクトの中の constructor は、ジェネレーター・アクセサーにできる
+  for (const src of ['class A {\n  static *constructor() {}\n  static get constructor() {}\n  *["constructor"]() {}\n}', 'const o = { *constructor() {}, get constructor() {} };',
+    'const o = { *[k]() {} };', 'class A { static *[k]() {} *#p() {} }', 'const o = { *get() {}, *set() {}, *static() {} };', 'class A { static *static() {} *get() {} }']) {
+    assert.equal(nodeCheck(src), null, `本物は通す：${JSON.stringify(src)}`);
+    same(src);
+  }
+});

@@ -11,8 +11,9 @@
  * - `yield*` は評価器（interpreter.js の yieldDelegate）が内側の取り出し役を 1 つずつ進め、内側の結果の物を raw の合図で外へ渡す
  */
 import { Trampoline, PAUSE, ReturnSignal } from '../core/index.js';
-import { runtimeError } from './errors.js';
+import { runtimeError, setThrowLoc } from './errors.js';
 import { inspect } from './inspect.js';
+import { noSideEffectsToString, setSource } from './host-errors.js';
 
 /**
  * `yield v` の合図（評価器の Trampoline に渡す）。
@@ -48,6 +49,7 @@ export function makeGeneratorPrototype(interp) {
   };
   for (const k of Object.keys(methods)) {
     Object.defineProperty(proto, k, { value: methods[k], writable: true, enumerable: false, configurable: true });
+    setSource(methods[k], `function ${k}() { [native code] }`);   // 本物と同じく組み込みの関数の文字列（評価器のソースを見せない）
   }
   Object.defineProperty(proto, Symbol.toStringTag, { value: 'Generator', writable: false, enumerable: false, configurable: true });
   return proto;
@@ -61,8 +63,9 @@ export function makeGeneratorPrototype(interp) {
  * @param {any[]} args
  * @param {object|null} callNode 呼んだ所（組み込みから呼ばれたら null）
  * @param {() => Generator} body 本体を動かす評価器のジェネレーター
+ * @param {object|null} fnLoc ジェネレーター関数の場所（始まる前の throw(e) は、本物と同じくここで投げた例外になる）
  */
-export function createGenerator(interp, f, env, args, callNode, body) {
+export function createGenerator(interp, f, env, args, callNode, body, fnLoc = null) {
   const p = f.prototype;
   const gen = Object.create(p !== null && (typeof p === 'object' || typeof p === 'function') ? p : interp.generatorPrototype);
   const st = {
@@ -71,6 +74,7 @@ export function createGenerator(interp, f, env, args, callNode, body) {
     // 再開したときに使う、ジェネレーターの中で増えた深さ（呼び出しの深さ・AST の深さ）とラベル
     callDepth: 0, depth: 0, pendingLabels: null,
     flow: null,
+    fnLoc,
   };
   const rec = interp.rec;
   if (rec) {
@@ -94,16 +98,21 @@ export function createGenerator(interp, f, env, args, callNode, body) {
 function resume(interp, gen, mode, value) {
   const st = GENS.get(gen);
   if (!st) {
-    throw runtimeError(TypeError, `Method [Generator].prototype.${mode} called on incompatible receiver ${describeReceiver(gen)}`,
-      `ジェネレーターでない物（${describeReceiver(gen)}）の ${mode}() を呼びました`, null);
+    throw runtimeError(TypeError, `Method [Generator].prototype.${mode} called on incompatible receiver ${noSideEffectsToString(gen)}`,
+      `ジェネレーターでない物の ${mode}() を呼びました（next・return・throw は、ジェネレーター関数が返した物から呼びます）`, null);
   }
   if (st.state === 'executing') {
     throw runtimeError(TypeError, 'Generator is already running',
       'ジェネレーターが動いている間に、同じジェネレーターの next()・return()・throw() は呼べません', null);
   }
+  const unstarted = st.state === 'suspendedStart';
   if (st.state === 'suspendedStart' && mode !== 'next') st.state = 'completed';   // 始まる前の return・throw は、本体を動かさずに終わる
   if (st.state === 'completed') {
-    if (mode === 'throw') throw value;
+    if (mode === 'throw') {
+      // 本物と同じく、始まる前はジェネレーター関数の所、終わった後は throw() を呼んだ所で投げた例外（場所を消し、呼んだ所が付ける）
+      setThrowLoc(value, unstarted ? st.fnLoc : null);
+      throw value;
+    }
     return { value: mode === 'return' ? value : undefined, done: true };
   }
   const t = st.tramp;
@@ -149,12 +158,3 @@ function run(interp, st) {
   return r.op.raw ? r.op.value : { value: r.op.value, done: false };
 }
 
-/**
- * V8 の incompatible receiver の書き方（配列は [object Array]、ほかのオブジェクトは #<Object> など。プリミティブはその値）。
- * 関数は、本物はソース（長いと途中を省く）だが、まだ合わせていない
- */
-function describeReceiver(v) {
-  if (Array.isArray(v)) return '[object Array]';
-  if (v !== null && (typeof v === 'object' || typeof v === 'function')) return `#<${v.constructor?.name || 'Object'}>`;
-  return String(v);
-}

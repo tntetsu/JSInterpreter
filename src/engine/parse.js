@@ -1573,6 +1573,10 @@ class Converter {
     const { mods, key, computed, rest } = this.member(k);
     if (c.name === 'MethodDeclaration') {
       const isCtor = !computed && !mods.has('static') && (key.type === 'Identifier' ? key.name : key.value) === 'constructor'; // 文字列の名前 "constructor" も constructor
+      // constructor は、ジェネレーター・getter／setter・async にできない（本物と同じ文面。名前の所）
+      if (isCtor && mods.has('Star')) throw this.syntax('クラスの constructor は、ジェネレーター（*constructor）にできません', key.range[0], 'Class constructor may not be a generator');
+      if (isCtor && (mods.has('get') || mods.has('set'))) throw this.syntax('クラスの constructor は、get・set（アクセサー）にできません', key.range[0], 'Class constructor may not be an accessor');
+      if (isCtor && mods.has('async')) throw this.syntax('クラスの constructor は、async にできません', key.range[0], 'Class constructor may not be an async method');
       const kind = isCtor ? 'constructor' : mods.has('get') ? 'get' : mods.has('set') ? 'set' : 'method';
       return this.node('MethodDefinition', c.from, c.to, { static: mods.has('static'), computed, key, kind, value: this.method(mods, rest) });
     }

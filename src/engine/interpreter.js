@@ -24,7 +24,7 @@ import { drive, ReturnSignal, BreakSignal, ContinueSignal } from '../core/index.
 import { Env, TDZ } from './environment.js';
 import { format, formatTable, inspect } from './inspect.js';
 import { JSUnsupportedError, runtimeError, attachLoc, setThrowLoc } from './errors.js';
-import { binaryOp, unaryOp, toNumeric, jsonParse, hostErrorJa, hostApply, setSource, toPrimitive } from './host-errors.js';
+import { binaryOp, unaryOp, toNumeric, jsonParse, hostErrorJa, hostApply, setSource, toPrimitive, noSideEffectsToString } from './host-errors.js';
 import { makeGeneratorPrototype, createGenerator, YieldSignal } from './generators.js';
 
 /** ホストの組み込み・演算が投げた例外に、場所と日本語の説明を付ける（評価器・利用者が作った例外は変えない） */
@@ -527,10 +527,10 @@ export class Interpreter {
             yield this.bind(el, next(), env, mode, {});
           }
         } catch (e) {
-          if (!done && !isFatal(e)) closeIterator(it);
+          if (!done && !isFatal(e)) closeIterator(it, p.loc, e);
           throw e;
         }
-        if (!done) closeIterator(it);
+        if (!done) closeIterator(it, p.loc);
         return undefined;
       }
       case 'ObjectPattern': {
@@ -691,6 +691,19 @@ export class Interpreter {
     return drive(this.call(f, thisArg, args, null));
   }
 
+  /**
+   * Reflect.construct(target, args, newTarget) の、利用者の関数で new で呼べない物（アロー関数・メソッド・ジェネレーター関数）。
+   * ホストに任せると、文面がホストの評価器のソースになるので、本物と同じく利用者の関数のソースで書く（target を先に見る）
+   */
+  checkReflectConstruct(args, loc) {
+    for (const v of args.length > 2 ? [args[0], args[2]] : [args[0]]) {
+      if (FUNCS.has(v) && !this.isConstructorValue(v)) {
+        throw runtimeError(TypeError, `${noSideEffectsToString(v)} is not a constructor`,
+          'Reflect.construct に渡した関数は、new で呼び出せません（アロー関数・メソッド・ジェネレーター関数は new で呼べません）', loc);
+      }
+    }
+  }
+
   constructFromHost(f, args, newTarget = f) {
     return drive(this.construct(f, args, null, newTarget));
   }
@@ -705,6 +718,7 @@ export class Interpreter {
     if (!info) {
       try {
         if (f === JSON.parse) return jsonParse(args[0], args[1], callNode?.loc ?? null);
+        if (f === Reflect.construct) this.checkReflectConstruct(args, callNode?.loc ?? null);
         return hostApply(f, thisArg, args);   // f.toString()・String(f) は利用者の関数のソース（P2-106）
       } catch (e) {
         if (callNode && !isFatal(e)) hostFail(e, callNode.loc);
@@ -775,7 +789,7 @@ export class Interpreter {
       this.callDepth--;
       this.rec?.popFrame();
     }
-    return createGenerator(this, f, env, args, callNode, () => this.generatorBody(info, env, args, callNode));
+    return createGenerator(this, f, env, args, callNode, () => this.generatorBody(info, env, args, callNode), node.loc);
   }
 
   /** ジェネレーターの本体（generators.js の Trampoline が動かす。最初の next() で始まる） */
@@ -1027,7 +1041,9 @@ export class Interpreter {
         protoParent = null;
       } else {
         if (!this.isConstructorValue(sup)) {
-          const what = isObject(sup) ? objectLabel(sup).replace(/^object '(.*)'$/, '$1') : describeValue(sup);
+          // 関数（アロー関数・ジェネレーター関数など）は、本物と同じくソースで書く
+          const what = typeof sup === 'function' ? noSideEffectsToString(sup)
+            : isObject(sup) ? objectLabel(sup).replace(/^object '(.*)'$/, '$1') : describeValue(sup);
           throw runtimeError(TypeError, `Class extends value ${what} is not a constructor or null`,
             `extends の後には、クラス（new で呼び出せる関数）か null を書きます（${what} は違います）`, n.superClass.loc);
         }
@@ -1440,8 +1456,33 @@ function toPropertyKey(v) {
   return typeof v === 'symbol' ? v : String(v);
 }
 
-function closeIterator(it) {
-  if (typeof it.return === 'function') it.return();
+/**
+ * 繰り返しを途中で閉じる（ECMAScript の IteratorClose）。return() があれば呼ぶ。
+ * - 例外で抜けたとき（cause が return・break・continue の合図でない）：return() の誤り・投げた例外は捨て、元の例外を呼ぶ側が投げ直す
+ * - それ以外（break・return・分割代入の終わり）：return が関数でない・結果がオブジェクトでないと TypeError（本物と同じ文面）
+ * @param {object} it 取り出し役
+ * @param {object|null} loc 例外の場所（for…of・分割代入のパターン）
+ * @param {unknown} [cause] 抜けた理由の例外（ないときは、ふつうに抜けた）
+ */
+function closeIterator(it, loc, cause = undefined) {
+  const abrupt = cause !== undefined && !(cause instanceof ReturnSignal || cause instanceof BreakSignal || cause instanceof ContinueSignal);
+  let r;
+  try {
+    const m = it.return;
+    if (m === undefined || m === null) return;
+    if (typeof m !== 'function') {
+      throw runtimeError(TypeError, `${defaultSite(m)} is not a function`,
+        `取り出し役の return が関数ではないので、繰り返しを閉じられません（${jaValue(m)}）`, loc);
+    }
+    r = m.call(it);
+  } catch (e) {
+    if (abrupt && !isFatal(e)) return;
+    throw e;
+  }
+  if (!abrupt && !isObject(r)) {
+    throw runtimeError(TypeError, `Iterator result ${describeValue(r)} is not an object`,
+      `取り出し役の return() が返した値（${jaValue(r)}）がオブジェクトではありません（{ value, done } の形で返します）`, loc);
+  }
 }
 
 /** 引数の並びのオブジェクト（arguments。strict の形：引数の変数とは結び付かない） */
@@ -1547,7 +1588,13 @@ const HANDLERS = {
   * YieldExpression(n, env) {
     if (n.delegate) return yield this.yieldDelegate(n, env);
     const v = n.argument ? yield this.ev(n.argument, env) : undefined;
-    return yield new YieldSignal(v);
+    try {
+      return yield new YieldSignal(v);
+    } catch (e) {
+      // throw(e) で投げ入れた例外は、本物と同じくこの yield で投げた物（捕まえなかったときの行）
+      if (!(e instanceof ReturnSignal) && !isFatal(e)) setThrowLoc(e, n.loc);
+      throw e;
+    }
   },
 
   * BlockStatement(n, env) {
@@ -1634,10 +1681,10 @@ const HANDLERS = {
       try {
         cont = yield this.forTarget(n, r.value, env, labels);
       } catch (e) {
-        if (!isFatal(e)) closeIterator(it);
+        if (!isFatal(e)) closeIterator(it, n.loc, e);
         throw e;
       }
-      if (!cont) { closeIterator(it); break; }
+      if (!cont) { closeIterator(it, n.loc); break; }
     }
     return undefined;
   },
