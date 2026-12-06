@@ -239,24 +239,33 @@ function forLhs(tree, src, err) {
 /** P2-005：値のない const（`for (const x of a)` の名前は、宣言の直下でないので当たらない） */
 const CONST_INIT_JA = 'const で宣言する名前には、「=」で値を入れます（const の変数には、後から値を入れられません）';
 const CONST_INIT_EN = 'Missing initializer in const declaration';
+/** P2-017：値のない分割の宣言（`let [a];`。`for (const [a] of b)` の形は、宣言の直下でないので当たらない） */
+const DESTRUCT_INIT_JA = '分割の形（[ ] や { }）で宣言するときは、「=」で分ける元の値を入れます（例：let [a, b] = 配列;）';
+const DESTRUCT_INIT_EN = 'Missing initializer in destructuring declaration';
 
 /**
- * P2-005：Lezer が誤りにした所（upTo）より前の、値のない const の名前の位置（なければ null）。
- * 本物は、const の名前の次が `=` でなければ、そこで止める（`const x 1` も Missing initializer in const declaration）
+ * P2-005・P2-017：Lezer が誤りにした所（upTo）より前の、値のない const の名前・値のない分割の形（なければ null）。
+ * 本物は、const の名前・分割の形の次が `=` でなければ、そこで止める（`const x 1` も Missing initializer in const declaration）。
+ * at は誤りを出す所（名前・形の始まり）、cut はそこまでに出会うほかの誤りを先に出す境（分割の形は、形の中の誤り（`let a; let [a]`）が先）
  */
 function constWithoutInit(tree, src, upTo) {
-  let at = null;
+  let found = null;
   tree.iterate({
     to: upTo,
     enter(n) {
-      if (at !== null) return false;
-      if (n.name !== 'VariableDeclaration' || n.node.firstChild?.name !== 'const') return;
+      if (found !== null) return false;
+      if (n.name !== 'VariableDeclaration') return;
+      const isConst = n.node.firstChild?.name === 'const';
       for (let c = n.node.firstChild; c; c = c.nextSibling) {
-        if (c.name === 'VariableDefinition' && c.to <= upTo && !/^=(?![=>])/.test(src.slice(nextToken(src, c.to)))) { at = c.from; break; }
+        const pattern = c.name === 'ArrayPattern' || c.name === 'ObjectPattern';
+        if (!(pattern || (isConst && c.name === 'VariableDefinition')) || c.to > upTo) continue;
+        if (/^=(?![=>])/.test(src.slice(nextToken(src, c.to)))) continue;
+        found = pattern ? { at: c.from, cut: c.to, ja: DESTRUCT_INIT_JA, en: DESTRUCT_INIT_EN } : { at: c.from, cut: c.from, ja: CONST_INIT_JA, en: CONST_INIT_EN };
+        break;
       }
     },
   });
-  return at;
+  return found;
 }
 
 /** P2-006：同じ名前の宣言 */
@@ -1058,6 +1067,8 @@ class Converter {
       }
       const init = g[1]?.name === 'Equals' ? this.expr(g[2]) : null;
       if (kind === 'const' && !init && id.type === 'Identifier') throw this.syntax(CONST_INIT_JA, g[0].from, CONST_INIT_EN);
+      // 本物は形を読み終えてから止めるので、形の中の誤り（`let a; let [a];`）が先（cut）
+      if (!init && id.type !== 'Identifier') throw Object.assign(this.syntax(DESTRUCT_INIT_JA, g[0].from, DESTRUCT_INIT_EN), { cut: this.pm.loc(g[0].to) });
       const last = g[g.length - 1];
       return this.node('VariableDeclarator', g[0].from, last.to, { id, init });
     });
@@ -1759,7 +1770,7 @@ function parseSource(source) {
     // 誤りより前の、1 つの文の所の宣言（`if (a) let x = 1` は、Lezer が x で誤りにするが、本物は let で止める）
     const single = singleStatement(tree, source, err.from);
     const noInit = constWithoutInit(tree, source, single?.at ?? err.from);
-    const limit = noInit ?? single?.at ?? err.from;
+    const limit = noInit?.cut ?? single?.at ?? err.from;
     // 誤りより前の、同じ名前の宣言（for の「;」を「,」と書き間違えた `for (let i = 0, i < 3, i++)` は、本物がここで止める）
     const redecl = redeclared(tree, source, limit);
     // 誤りより前の、使えない所の break・continue・return（`return\n1 +;` は、本物が return で止める）
@@ -1787,7 +1798,7 @@ function parseSource(source) {
     if (word !== null) throw new JSSyntaxError(word.ja, pm.loc(word.at), word.en);
     if (jump !== null) throw new JSSyntaxError(jump.ja, pm.loc(jump.at), jump.en);
     if (redecl !== null) throw new JSSyntaxError(redeclaredJa(redecl.name), pm.loc(redecl.at), redeclaredEn(redecl.name));
-    if (noInit !== null) throw new JSSyntaxError(CONST_INIT_JA, pm.loc(noInit), CONST_INIT_EN);
+    if (noInit !== null) throw new JSSyntaxError(noInit.ja, pm.loc(noInit.at), noInit.en);
     if (single !== null) throw new JSSyntaxError(single.ja, pm.loc(single.at), single.en);
     if (err.hole) throw new JSSyntaxError('引数の並びに、空の所があります（「,」と「,」の間に引数を書くか、「,」を 1 つ消します）', pm.loc(err.from), "Unexpected token ','");
     const arrow = malformedArrow(err);
@@ -1815,7 +1826,7 @@ function parseSource(source) {
     program = new Converter(source, tree, covers, targets, forLefts).program();
   } catch (e) {
     const before = (a, b) => a.line < b.line || (a.line === b.line && a.column < b.column);
-    if (earlyErr && e instanceof JSSyntaxError && !before(e.loc, earlyErr.loc)) throw earlyErr;
+    if (earlyErr && e instanceof JSSyntaxError && !before(e.cut ?? e.loc, earlyErr.loc)) throw earlyErr;
     throw e;
   }
   if (earlyErr) throw earlyErr;

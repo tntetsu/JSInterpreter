@@ -2,7 +2,7 @@
 
 この文書は、今の作業の状態だけを書く（過去の分は `docs/handoff-history.md` に移す。80 行まで）。
 
-## 0. 最新（2026-12-06。ループの 3 回目の起動で P2-005（値のない const）・P2-006（同じ名前の宣言）・P2-007（使えない所の break など）・P2-008（await・yield）・P2-009（1 つの文の所の宣言）、4 回目の起動で P2-011（引数の並びの残り）・P2-012（テンプレートの中の誤り）、その後 P2-013（名前の中の \u）・P2-014（for の左辺）・P2-015（閉じていない /*・行の区切り）、5 回目の起動で P2-016（`#b`・デコレーター）を済ませた）
+## 0. 最新（2026-12-06。ループの 3 回目の起動で P2-005（値のない const）・P2-006（同じ名前の宣言）・P2-007（使えない所の break など）・P2-008（await・yield）・P2-009（1 つの文の所の宣言）、4 回目の起動で P2-011（引数の並びの残り）・P2-012（テンプレートの中の誤り）、その後 P2-013（名前の中の \u）・P2-014（for の左辺）・P2-015（閉じていない /*・行の区切り）、5 回目の起動で P2-016（`#b`・デコレーター）・P2-017（値のない分割の宣言）を済ませた）
 
 ### 今の状態
 
@@ -31,7 +31,7 @@
     テンプレートの誤ったエスケープ（P2-012 で済み）。閉じていない `/*`・行の区切り（P2-015 で済み）。終わりが `\` のテンプレート（`` `a\ ``）は本物が行 0 を出す（V8 の癖。合わせない）
 - **ループ（3 回目の起動）で P2-005 を済ませた**：値のない const（`const x;`・`for (const x; ;)`・`const x 1`）を、本物と同じ名前の行の
   `Missing initializer in const declaration` にした（`src/engine/parse.js` の `varDecl`・`constWithoutInit`。Lezer が後で誤りにしたときも、その前の const を先に出す）
-  - 範囲外で見つけたもの（直していない）：値のない分割の宣言（`const {a};`・`let [a];`）は本物が `Missing initializer in destructuring declaration`。今は通す
+  - 範囲外で見つけたもの：値のない分割の宣言（`const {a};`・`let [a];`・`var [a];`・`for (let [a]; ;)`）は **P2-017 で済み**：形の始まりの行の `Missing initializer in destructuring declaration`（`constWithoutInit` が形も見る。形の中の誤り（`let a; let [a];`）を先に出すため、境 `cut` は形の終わり）
 - **ループ（3 回目の起動）で P2-006 を済ませた**：同じ名前の宣言（`let x; let x;`・`let` と `var`・`const` と `function`・引数と `let`・`for (let i = 0, i < 3, i++)`）を、
   本物と同じ 2 回目の名前の行の `Identifier 'x' has already been declared` にした（`src/engine/parse.js` の `redeclared`。Lezer の木で範囲を追う。誤りの前のものも先に出す）
   - 範囲外で見つけたもの（直していない）：引数どうしの重なり（`(a, a) => 1`・`function f(a = 1, a) {}`・strict の `function f(a, a)`）は本物が `Duplicate parameter name not allowed in this context`。今は通す

@@ -332,6 +332,36 @@ test('P2-005：値のない const は、本物と同じ Missing initializer in c
   assert.deepEqual(ja('const x 1'), [msg, 1, 7]);
 });
 
+test('P2-017：値のない分割の宣言は、本物と同じ Missing initializer in destructuring declaration（形の始まりの行）。for…of・for…in の形は通す', () => {
+  const sameAsNode = (src) => {
+    const real = nodeCheck(src);
+    let mine = null;
+    try { parse(src); } catch (e) { mine = { line: e.loc.line, message: e.messageEn }; assert.ok(e instanceof JSSyntaxError); }
+    assert.deepEqual(mine, real, JSON.stringify(src));
+  };
+  for (const src of [
+    'const {a};', 'let [a];', 'var [a];', 'var {a};', 'let {a}', 'const [a]\n;', 'let x = 1, [a];', 'let [a], x = 1;', 'let\n[a];', 'const {a}, x;',
+    'for (let [a]; ;) {}', 'for (var [a]; ;) {}', 'function f() { let [a]; }', 'let [a] = 1, {b};', 'const {a: [b]};', 'let [a]\nfoo()', 'let [a, a];',
+    // 形の次が = でない（Lezer が誤りにする所）
+    'let [a] 1', 'let {a} == 1', 'let [a] => 1',
+    // 先に出会う誤り：形の中の誤り・前の誤りが先、形の後の誤りより形
+    'let [a];\nx = 1 +;', 'x = 1 +;\nlet [a];', 'let [a];\nconst x;', 'const x;\nlet [a];', 'let [a];\nlet a;', 'let a;\nlet [a];', 'let a;\nlet [a]\nx = 1 +;',
+    'if (a) let [b];', 'let [a];\n#', 'let [a];\nbreak;', 'let [a];\n1 = 2;',
+  ]) {
+    assert.ok(nodeCheck(src), `本物は誤りにする：${src}`);
+    sameAsNode(src);
+  }
+  for (const src of ['for (const [a] of b) {}', 'for (let {a} in b) {}', 'for (var [a] of b) ;', 'let [a]\n= 1;', 'const {a} /* c */ = o;', 'let [a] = b, c;']) {
+    assert.equal(nodeCheck(src), null, `本物は通す：${src}`);
+    assert.doesNotThrow(() => parse(src), src);
+  }
+  // 日本語の説明と位置（形の始まり）
+  const ja = (src) => { try { parse(src); } catch (e) { return [e.message, e.loc.line, e.loc.column]; } return null; };
+  const msg = '分割の形（[ ] や { }）で宣言するときは、「=」で分ける元の値を入れます（例：let [a, b] = 配列;）';
+  assert.deepEqual(ja('let a = 1;\nlet b = 2, {x};'), [msg, 2, 12]);
+  assert.deepEqual(ja('let [a] 1'), [msg, 1, 5]);
+});
+
 test('P2-006：同じ名前の宣言は、本物と同じ Identifier \'x\' has already been declared（2 回目の名前の行）。var を 2 回・別のブロックは通す', () => {
   const sameAsNode = (src) => {
     const real = nodeCheck(src);
