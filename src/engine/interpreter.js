@@ -87,11 +87,11 @@ const UNSUPPORTED_GLOBALS = new Set([
 
 /** ホストからそのまま渡す組み込み */
 const HOST_GLOBALS = ['Object', 'Array', 'String', 'Number', 'Boolean', 'Symbol', 'BigInt', 'Math', 'JSON', 'Date', 'RegExp',
-  'Map', 'Set', 'WeakMap', 'WeakSet', 'Error', 'TypeError', 'RangeError', 'ReferenceError', 'SyntaxError', 'EvalError', 'URIError',
+  'Map', 'Set', 'WeakMap', 'WeakSet', 'Error', 'TypeError', 'RangeError', 'ReferenceError', 'SyntaxError', 'EvalError', 'URIError', 'AggregateError',
   'parseInt', 'parseFloat', 'isNaN', 'isFinite', 'encodeURIComponent', 'decodeURIComponent', 'encodeURI', 'decodeURI', 'Reflect',
   'NaN', 'Infinity', 'undefined'];
 
-const ERROR_CTORS = new Set([Error, TypeError, RangeError, ReferenceError, SyntaxError, EvalError, URIError]);
+const ERROR_CTORS = new Set([Error, TypeError, RangeError, ReferenceError, SyntaxError, EvalError, URIError, AggregateError]);
 
 /** 文の並びの先頭に "use strict" があるか（ESTree の directive） */
 const hasUseStrict = (body) => {
@@ -258,7 +258,7 @@ const describeValue = (v) => (typeof v === 'string' ? v : typeof v === 'symbol' 
  * 式が見つからないときに V8 が書く値（BuildDefaultCallSite。型の名前と、プリミティブなら値）。P2-108
  * 例：null →「object null」、1 →「number 1」、{} →「object」、undefined →「undefined」
  */
-const defaultSite = (v) => {
+export const defaultSite = (v) => {
   if (v === null) return 'object null';
   if (typeof v === 'string') return `string "${v}"`;
   if (typeof v === 'number' || typeof v === 'boolean') return `${typeof v} ${String(v)}`;
@@ -266,7 +266,7 @@ const defaultSite = (v) => {
 };
 
 /** 日本語の説明に書く値（関数・オブジェクトはソースを出さず、種類だけ） */
-const jaValue = (v) => {
+export const jaValue = (v) => {
   if (v === null || v === undefined || typeof v === 'number' || typeof v === 'boolean') return String(v);
   if (typeof v === 'string') return `"${v}"`;
   return { object: 'オブジェクト', function: '関数', bigint: 'BigInt の値', symbol: 'Symbol の値' }[typeof v];
@@ -347,6 +347,8 @@ export class Interpreter {
     this.timers = makeTimers(this, nodeReceived);
     /** 動かしたタイマーの数（関数がほとんど評価しない setInterval も、ステップ数の上限で止める。D-006） */
     this.timerRuns = 0;
+    /** いま呼んでいる組み込みを呼んだ所（組み込みの中で作る例外の行） */
+    this.hostCallLoc = null;
     this.globalObject = this.makeGlobalObject();
     this.global = new Env(null, 'global', { strict: hasUseStrict(ast.body), thisValue: this.globalObject });
   }
@@ -779,14 +781,19 @@ export class Interpreter {
   * call(f, thisArg, args, callNode, newTarget = undefined, ctorCtx = null) {
     const info = FUNCS.get(f);
     if (!info) {
+      const outerLoc = this.hostCallLoc;
       try {
         if (f === JSON.parse) return jsonParse(args[0], args[1], callNode?.loc ?? null);
         if (f === Reflect.construct) this.checkReflectConstruct(args, callNode?.loc ?? null);
+        // 組み込みを呼んだ所（Promise.all(1) のように、組み込みが作って拒否に使う例外の行。P4-002）
+        this.hostCallLoc = callNode?.loc ?? this.hostCallLoc;
         return hostApply(f, thisArg, args);   // f.toString()・String(f) は利用者の関数のソース（P2-106）
       } catch (e) {
         if (callNode && !isFatal(e)) hostFail(e, callNode.loc);
         if (callNode && e instanceof JSUnsupportedError) e.loc ??= callNode.loc;   // 組み込みがまだ扱わない（GeneratorFunction など）
         throw e;
+      } finally {
+        this.hostCallLoc = outerLoc;
       }
     }
     if (info.kind === 'class' && newTarget === undefined) {

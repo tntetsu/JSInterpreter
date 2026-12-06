@@ -2,7 +2,7 @@
 
 この文書は、今の作業の状態だけを書く（過去の分は `docs/handoff-history.md` に移す。80 行まで）。
 
-## 0. 最新（2026-12-06。ループの 11 回目：P4-001（タイマーと仮の時計）が済んだ。残りは P4-002〜007）
+## 0. 最新（2026-12-06。ループの 11 回目：P4-001（タイマーと仮の時計）・P4-002（Promise の残り）が済んだ。残りは P4-003〜007）
 
 ### 今の状態
 
@@ -26,6 +26,12 @@
   確認：`npm test`（node:test 207 本・jest 317 本）・`npm run compare`（まだ一覧にない違い 0）・`coverage:check`（行 99.9%）・わざと壊す確認（mutation。91 通りすべて）が通り、コミットした。push はしていない。
   わざと壊す確認は 4 つ並べると 20 分を超えて止められた（`JSL_MUTATION_JOBS=12` で流し直すと通った。ループの前景の上限 600 秒を超えて裏に回る。仕組みの見直しは人のセッションで）
 - ループ：仕様 [loops/README.md](loops/README.md)・指示 [loops/prompt.md](loops/prompt.md)・[loops/inbox.md](loops/inbox.md)（「まだ」はない）。起動は田中さんの依頼で、人のセッションが `node scripts/loop.mjs --items N` を裏で流す
+- **P4-002（ループ）**：`src/engine/async.js` に `finally`（`then` を Invoke で呼ぶ。本物と同じジョブの回数）・`Promise.all`・`allSettled`・`race`・`any`（ホストの `AggregateError`。`All promises were rejected`）・`withResolvers`、
+  静的なメソッドの this の誤り（`PromiseResolve called on non-object` など）、反復できない物（`number 1 is not iterable …`。取り出し役の誤りは IteratorClose の後に拒否）、
+  `class P extends Promise`（species は扱わず、`this.constructor.prototype` で作る）。resolve・reject は名前のない関数。`AggregateError` をグローバルに足した。
+  組み込みの中で作って拒否に使う例外の行は、組み込みを呼んだ行（`interpreter.js` の `hostCallLoc`）。本物と同じ例 25 本（`tests/engine-eval.test.js` の「Promise の残り」）。
+  `tests/cases/` には足していない（async の例を `npm run compare` で比べるのは P4-005）。確認：`npm test`（node:test 209 本・jest 317 本）・`npm run compare`（まだ一覧にない違い 0）・`coverage:check`（行 99.9%）は通った。
+  わざと壊す確認（mutation。91 通りすべて。`JSL_MUTATION_JOBS=12` でも 600 秒を超えて裏に回った）も通り、コミットした。push はしていない
 
 ### 次にやること
 

@@ -10,10 +10,10 @@
  *   v の決まった後のジョブで再開する（決定 4）。記録器が FlowRecorder なら、呼び出し 1 つを流れ「async: f()」にする（決定 5）
  */
 import { Trampoline, PAUSE } from '../core/index.js';
-import { runtimeError } from './errors.js';
+import { runtimeError, attachLoc } from './errors.js';
 import { setSource, noSideEffectsToString } from './host-errors.js';
 import { addFlow } from './generators.js';
-import { isFatal } from './interpreter.js';
+import { isFatal, defaultSite, jaValue } from './interpreter.js';
 
 /** `await v` の合図（async 関数の Trampoline に渡す） */
 export class AwaitSignal {
@@ -88,6 +88,8 @@ export function makePromise(interp) {
       done = true;
       settle(p, 'rejected', reason);
     };
+    // 本物と同じく、名前のない関数（console.log で [Function (anonymous)]）
+    for (const f of [resolve, reject]) Object.defineProperty(f, 'name', { value: '' });
     return { resolve, reject };
   }
 
@@ -128,18 +130,129 @@ export function makePromise(interp) {
     st.handled = true;
   }
 
-  function capability() {
-    const promise = newPromise(proto);
+  /** 作る Promise のプロトタイプ（species は扱わない。C が class P extends Promise なら P.prototype。P2 の決定 1） */
+  const protoOf = (C) => (isObject(C) && isObject(C.prototype) ? C.prototype : proto);
+
+  /** NewPromiseCapability（C のコンストラクターは呼ばず、プロトタイプだけを使う） */
+  function capability(C = Promise) {
+    const promise = newPromise(protoOf(C));
     return { promise, ...resolvingFunctions(promise) };
   }
 
-  /** PromiseResolve（C は自前の Promise だけを扱う） */
-  function promiseResolve(x) {
-    if (isPromise(x) && x.constructor === Promise) return x;
-    const c = capability();
+  /** PromiseResolve（C は自前の Promise かその派生クラス） */
+  function promiseResolve(x, C = Promise) {
+    if (isPromise(x) && x.constructor === C) return x;
+    const c = capability(C);
     c.resolve(x);
     return c.promise;
   }
+
+  /** 静的なメソッドの this（C）を確かめる：物でなければ本物と同じ文面で投げる */
+  const receiver = (C, name) => {
+    if (!isObject(C)) {
+      throw runtimeError(TypeError, `${name} called on non-object`, `${name} は Promise（またはその派生クラス）から呼びます`, null);
+    }
+    return C;
+  };
+  const constructorOf = (C) => {
+    if (typeof C !== 'function') {
+      throw runtimeError(TypeError, `${noSideEffectsToString(C)} is not a constructor`, 'Promise の静的なメソッドを、コンストラクターでない物から呼びました', null);
+    }
+    return C;
+  };
+
+  /** Invoke(v, "then", args)：then を読んで呼ぶ（利用者が書き換えた then も呼ぶ） */
+  const invokeThen = (v, ...args) => {
+    const then = v.then;
+    if (typeof then !== 'function') {
+      throw runtimeError(TypeError, `${noSideEffectsToString(then)} is not a function`, 'then が関数でない物に then を呼びました', null);
+    }
+    return Reflect.apply(then, v, args);
+  };
+
+  /**
+   * Promise.all・allSettled・race・any の共通の手順：C.resolve を読み、反復できる物から 1 つずつ取り出して each(取り出した値の Promise, 番号) を呼ぶ。
+   * 途中の例外は、取り出し役を閉じて（IteratorClose。閉じるときの例外は捨てる）、返す Promise の拒否にする（IfAbruptRejectPromise）
+   */
+  function combinator(thisArg, name, iterable, setup) {
+    const C = constructorOf(receiver(thisArg, name));
+    const cap = capability(C);
+    let iterator, done = true;
+    try {
+      const resolveFn = C.resolve;
+      if (typeof resolveFn !== 'function') {
+        throw runtimeError(TypeError, 'resolve is not a function', `${name} を呼んだクラスの resolve が関数ではありません`, null);
+      }
+      const method = iterable === null || iterable === undefined ? undefined : iterable[Symbol.iterator];
+      if (typeof method !== 'function') {
+        throw runtimeError(TypeError, `${defaultSite(iterable)} is not iterable (cannot read property Symbol(Symbol.iterator))`,
+          `${jaValue(iterable)} は繰り返せないので、${name}() に渡せません（配列などを渡します）`, null);
+      }
+      iterator = Reflect.apply(method, iterable, []);
+      if (!isObject(iterator)) {
+        throw runtimeError(TypeError, 'Result of the Symbol.iterator method is not an object', '[Symbol.iterator]() の結果がオブジェクトではありません', null);
+      }
+      const next = iterator.next;
+      done = false;
+      const { each, finish } = setup(cap);
+      let index = 0;
+      for (;;) {
+        done = true;
+        const r = Reflect.apply(next, iterator, []);
+        if (!isObject(r)) {
+          throw runtimeError(TypeError, `Iterator result ${noSideEffectsToString(r)} is not an object`, 'next() の結果がオブジェクトではありません', null);
+        }
+        if (r.done) break;
+        const value = r.value;
+        done = false;
+        each(Reflect.apply(resolveFn, C, [value]), index++);
+      }
+      finish();
+    } catch (e) {
+      if (isFatal(e)) throw e;
+      if (!done) {
+        try {
+          const ret = iterator.return;
+          if (ret !== undefined && ret !== null) Reflect.apply(ret, iterator, []);
+        } catch (e2) {
+          if (isFatal(e2)) throw e2;
+        }
+      }
+      cap.reject(attachLoc(e, interp.hostCallLoc));   // 評価器が作った例外は、組み込みを呼んだ行（本物と同じ）
+    }
+    return cap.promise;
+  }
+
+  /** 1 回だけ効く関数（all の要素の resolve など。allSettled では成功と失敗で 1 つの印を共にする） */
+  const once = (flag, f) => (x) => {
+    if (flag.called) return;
+    flag.called = true;
+    f(x);
+  };
+
+  /** all・allSettled・any：要素ごとの結果を values に入れ、残りが 0 になったら done(values の写し) */
+  const collect = (onEach, done) => (cap) => {
+    const values = [];
+    let remaining = 1;
+    const settleOne = (i, x) => {
+      values[i] = x;
+      if (--remaining === 0) done(cap, [...values]);
+    };
+    return {
+      each(next, i) {
+        values.push(undefined);
+        remaining++;
+        onEach(next, i, settleOne, cap);
+      },
+      finish() { if (--remaining === 0) done(cap, [...values]); },
+    };
+  };
+
+  /** SpeciesConstructor（Symbol.species は扱わない：this.constructor。ないときは Promise） */
+  const speciesOf = (p) => {
+    const C = p.constructor;
+    return C === undefined ? Promise : C;
+  };
 
   const notPromise = (method, v) => runtimeError(TypeError, `Method Promise.prototype.${method} called on incompatible receiver ${noSideEffectsToString(v)}`,
     `Promise でない物の ${method}() を呼びました`, null);
@@ -168,18 +281,57 @@ export function makePromise(interp) {
   const methods = {
     then(onFulfilled, onRejected) {
       if (!isPromise(this)) throw notPromise('then', this);
-      const c = capability();
+      const c = capability(speciesOf(this));
       performThen(this, onFulfilled, onRejected, c);
       return c.promise;
     },
-    catch(onRejected) { return this.then(undefined, onRejected); },
+    catch(onRejected) { return invokeThen(this, undefined, onRejected); },
+    /** finally：f の結果を待ってから、元の値・理由をそのまま通す（f が投げる・拒否されたら、それで置き換える） */
+    finally(onFinally) {
+      const C = speciesOf(receiver(this, 'Promise.prototype.finally'));
+      if (typeof onFinally !== 'function') return invokeThen(this, onFinally, onFinally);
+      const thenFinally = (value) => invokeThen(promiseResolve(onFinally(), C), () => value);
+      const catchFinally = (reason) => invokeThen(promiseResolve(onFinally(), C), () => { throw reason; });
+      return invokeThen(this, thenFinally, catchFinally);
+    },
   };
   const statics = {
-    resolve(x) { return promiseResolve(x); },
+    resolve(x) { return promiseResolve(x, receiver(this, 'PromiseResolve')); },
     reject(r) {
-      const c = capability();
+      const c = capability(constructorOf(receiver(this, 'PromiseReject')));
       c.reject(r);
       return c.promise;
+    },
+    all(iterable) {
+      return combinator(this, 'Promise.all', iterable, collect((next, i, settleOne, cap) => {
+        invokeThen(next, once({}, (x) => settleOne(i, x)), cap.reject);
+      }, (cap, values) => cap.resolve(values)));
+    },
+    allSettled(iterable) {
+      return combinator(this, 'Promise.allSettled', iterable, collect((next, i, settleOne) => {
+        const flag = {};
+        invokeThen(next, once(flag, (value) => settleOne(i, { status: 'fulfilled', value })),
+          once(flag, (reason) => settleOne(i, { status: 'rejected', reason })));
+      }, (cap, values) => cap.resolve(values)));
+    },
+    any(iterable) {
+      return combinator(this, 'Promise.any', iterable, collect((next, i, settleOne, cap) => {
+        invokeThen(next, cap.resolve, once({}, (reason) => settleOne(i, reason)));
+      }, (cap, errors) => {
+        const e = attachLoc(new AggregateError(errors, 'All promises were rejected'), null,
+          'Promise.any に渡した Promise がすべて拒否されました（理由は errors に入っています）');
+        cap.reject(e);
+      }));
+    },
+    race(iterable) {
+      return combinator(this, 'Promise.race', iterable, (cap) => ({
+        each(next) { invokeThen(next, cap.resolve, cap.reject); },
+        finish() {},
+      }));
+    },
+    withResolvers() {
+      const c = capability(constructorOf(receiver(this, 'Promise.withResolvers')));
+      return { promise: c.promise, resolve: c.resolve, reject: c.reject };
     },
   };
   const define = (obj, table) => {

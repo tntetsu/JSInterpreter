@@ -1235,6 +1235,60 @@ compareTest('タイマーと仮の時計（ADR-105 の決定 2・3。P4-001）�
   ]) same(t);
 });
 
+compareTest('Promise の残り（ADR-105 の決定 1。P4-002）：finally・all・allSettled・race・any・withResolvers・反復できない物・派生クラス', (same) => {
+  for (const t of [
+    // finally：値・理由を通す、投げる・拒否で置き換える、then の回数（順）が本物と同じ
+    'Promise.resolve(1).finally(() => 5).then(v => console.log("fin", v));\nPromise.reject(2).finally(() => {}).catch(e => console.log("fin rej", e));\n'
+      + 'Promise.reject(1).finally(() => { throw 9; }).catch(e => console.log("thrown", e));\nPromise.resolve(1).finally(() => Promise.reject(8)).catch(e => console.log("replaced", e));\n'
+      + 'Promise.resolve().then(() => console.log("a1")).then(() => console.log("a2")).then(() => console.log("a3")).then(() => console.log("a4")).then(() => console.log("a5"));\n'
+      + 'Promise.resolve(0).finally(() => console.log("f")).then(() => console.log("fdone"));',
+    'Promise.resolve(3).finally().then(v => console.log(v));\nPromise.resolve(4).finally(5).then(v => console.log(v));\nPromise.resolve(1).finally(function () { console.log(arguments.length, this === globalThis); });',
+    'Promise.resolve(1).finally(() => new Promise(r => setTimeout(() => { console.log("waited"); r(); }, 5))).then(v => console.log("after", v));',
+    'Promise.prototype.finally.call({ then(a, b) { console.log("then called", typeof a, typeof b); return "r"; } }, () => {});\nconsole.log(Promise.prototype.finally.call({ then() { return 7; } }, 1));',
+    'try { Promise.prototype.finally.call(1); } catch (e) { console.log(e.message); }\ntry { Promise.prototype.catch.call(1); } catch (e) { console.log(e.message); }',
+    // all・allSettled・race・any・withResolvers
+    'Promise.all([1, Promise.resolve(2), new Promise(r => setTimeout(r, 5, 3))]).then(v => console.log("all", v));\nPromise.all([]).then(v => console.log("empty", v));\n'
+      + 'Promise.all([1, Promise.reject(new Error("x")), 3]).catch(e => console.log("all rej", e.message));\nPromise.all("ab").then(v => console.log(v));',
+    'Promise.allSettled([1, Promise.reject(2), Promise.resolve(3)]).then(v => console.log(v));\nPromise.allSettled([]).then(v => console.log(v));',
+    'Promise.race([new Promise(r => setTimeout(r, 10, "slow")), "fast"]).then(v => console.log("race", v));\nPromise.race([Promise.reject(1), 2]).catch(e => console.log("race rej", e));\n'
+      + 'Promise.race([]).then(() => console.log("never"));\nconsole.log("end");',
+    'Promise.any([Promise.reject(1), Promise.resolve(2), 3]).then(v => console.log("any", v));\nPromise.any([]).catch(e => console.log(e.name, e.message, e.errors, e instanceof AggregateError, e instanceof Error));\n'
+      + 'Promise.any([Promise.reject(1), Promise.reject(new Error("2"))]).catch(e => console.log(e.message, e.errors.length, Object.keys(e)));',
+    'Promise.any([Promise.reject(new Error("e1"))]);',
+    'const w = Promise.withResolvers();\nw.promise.then(v => console.log("wr", v, Object.keys(w)));\nw.resolve(7);\nw.resolve(8);\nconsole.log(w.resolve, w.resolve.length, typeof w.reject);',
+    'function* g() { yield 1; yield Promise.resolve(2); }\nPromise.all(g()).then(v => console.log(v));\nPromise.all(new Set([3, 4])).then(v => console.log(v));\nPromise.all(new Map([[1, 2]])).then(v => console.log(v));',
+    // 順：本物と同じ回数のジョブ
+    'Promise.all([1, 2]).then(() => console.log("all"));\nPromise.allSettled([1]).then(() => console.log("settled"));\nPromise.race([1]).then(() => console.log("race"));\n'
+      + 'Promise.any([1]).then(() => console.log("any"));\nPromise.resolve().then(() => console.log("m1")).then(() => console.log("m2")).then(() => console.log("m3"));',
+    // 反復できない物・取り出し役の誤り・this の誤り
+    'const x = 5;\nPromise.all(x).catch(e => console.log(e.name, e.message));\nPromise.all(undefined).catch(e => console.log(e.message));\nPromise.allSettled({}).catch(e => console.log(e.message));\n'
+      + 'Promise.race(null).catch(e => console.log(e.message));\nPromise.any(true).catch(e => console.log(e.message));\nPromise.all(Symbol("s")).catch(e => console.log(e.message));\nPromise.all(() => 1).catch(e => console.log(e.message));',
+    'Promise.all({ [Symbol.iterator]() { return 1; } }).catch(e => console.log(e.message));\nPromise.all({ [Symbol.iterator]() { return { next() { return 1; } }; } }).catch(e => console.log(e.message));\n'
+      + 'Promise.all({ [Symbol.iterator]() { return { next() { throw new Error("nx"); }, return() { console.log("not closed"); } }; } }).catch(e => console.log(e.message));',
+    'const it = { i: 0, [Symbol.iterator]() { return this; }, next() { return { done: this.i++ > 1, value: this.i }; }, return() { console.log("closed"); return {}; } };\n'
+      + 'const old = Promise.resolve;\nPromise.resolve = function (v) { if (v === 2) throw new Error("resolve threw"); return old.call(this, v); };\nPromise.all(it).catch(e => console.log(e.message));\nPromise.resolve = old;',
+    'Promise.all(1);',
+    'const tryIt = (f) => { try { f(); } catch (e) { console.log(e.name, e.message); } };\ntryIt(() => Promise.resolve.call(1, 2));\ntryIt(() => { const { resolve } = Promise; resolve(1); });\n'
+      + 'tryIt(() => Promise.reject.call(1, 2));\ntryIt(() => Promise.all.call(1, []));\ntryIt(() => Promise.race.call(1, []));\ntryIt(() => Promise.any.call(1, []));\n'
+      + 'tryIt(() => Promise.allSettled.call(1, []));\ntryIt(() => Promise.withResolvers.call(1));\ntryIt(() => Promise.all.call({}, []));',
+    'Promise.all.call({ resolve: 1 }, []).catch(e => console.log(e.message));',
+    'class C extends Promise {}\nC.resolve = 1;\nC.all([]).catch(e => console.log(e.message));\nclass D extends Promise {}\nD.resolve = function () { throw new Error("rs"); };\n'
+      + 'D.race({ [Symbol.iterator]() { return { next() { return { done: false, value: 1 }; }, return() { console.log("ret"); throw new Error("ignored"); } }; } }).catch(e => console.log(e.message));',
+    'console.log(Promise.all.length, Promise.allSettled.length, Promise.race.length, Promise.any.length, Promise.withResolvers.length, Promise.prototype.finally.length, Promise.any.name, String(Promise.all));',
+    'const p = Promise.resolve(1);\np.then = function (a, b) { console.log("own then"); return Promise.prototype.then.call(this, a, b); };\nPromise.all([p]).then(v => console.log(v));\np.finally(() => console.log("fin"));\np.catch(() => {});',
+    // class P extends Promise（species は扱わないが、作る物のプロトタイプは P）
+    'class P extends Promise {}\nconst pp = P.resolve(3);\nconsole.log(pp instanceof P, pp.then(() => {}) instanceof P, P.all([]) instanceof P, pp.finally(() => {}) instanceof P, P.reject(1).catch(() => {}) instanceof P);\n'
+      + 'console.log(P.resolve(pp) === pp, Promise.resolve(pp) === pp, P.withResolvers().promise instanceof P, P.race([]) instanceof P, P.any([1]) instanceof Promise);\npp.then(v => console.log("v", v));',
+    'class P extends Promise { hello() { return "hi"; } }\nnew P(r => r(5)).then(v => console.log(v)).finally(() => console.log("done"));\nconsole.log(new P(() => {}).hello(), Object.getPrototypeOf(P.resolve(1)) === P.prototype);',
+    'async function f() { return 1; }\nconst results = await0();\nfunction await0() { return Promise.all([f(), f()]); }\nresults.then(v => console.log(v));\n(async () => { const [a, b] = await Promise.all([f(), 2]); console.log(a, b); try { await Promise.any([]); } catch (e) { console.log(e.constructor.name); } })();',
+  ]) same(t);
+});
+
+test('Promise.all：取り出し役を閉じる return() の中で上限に達したら、拒否にせずに止める（P4-002）', () => {
+  const src = 'class D extends Promise {}\nD.resolve = function () { throw 1; };\nD.all({ [Symbol.iterator]() { return { next() { return { done: false }; }, return() { for (;;); } }; } });';
+  assert.throws(() => new Interpreter(parse(src), src, { maxSteps: 500 }).run(), /\[MaxSteps\] 実行が最大ステップ数 500 を超えた/);
+});
+
 test('タイマー：Date.now() は始めの時刻＋仮の時計・止めない setInterval はステップ数の上限で止める・日本語の説明（ADR-105 の決定 3。D-006）', () => {
   // 本当には待たないので、時刻の差はちょうど待つ時間になる（本物は計算の速さで変わるので、本物とは比べない）
   const d = new JSDebugger('const t0 = Date.now();\nsetTimeout(() => console.log(Date.now() - t0, new Date().getTime() - t0 <= 30, typeof Date()), 30);\nconsole.log(Date.now() - t0);\n');
