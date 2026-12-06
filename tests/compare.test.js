@@ -3,7 +3,7 @@
  *
  * - 本物の側（tests/tools/node-oracle.js）：出力・例外・変数の状態の変化の列が、決めた形で取れる
  * - エンジンの側（tests/tools/state-changes.js）：本物と同じ所で記録する（止まる所の合わせ方）
- * - tests/cases/*.js を今の JS 版と本物で比べ、違いがすべて違いの一覧（docs/differences.md）の番号に当たる。
+ * - tests/cases/*.js を今の JS 版・新しい JS 版と本物で比べ、違いがすべて違いの一覧（docs/differences.md）の番号に当たる。
  *   どの例がどの番号の違いを持つかも決めておく（見分け方を壊したら分かるように）
  *
  * 兄弟の作業ツリーの 194 本は、時間がかかるので scripts/compare-three.mjs で比べる（CI には兄弟がない）。
@@ -15,6 +15,7 @@ import { join, resolve } from 'node:path';
 import { repr } from './tools/repr.js';
 import { runNodeReal, nodeStates } from './tools/node-oracle.js';
 import { runCurrent } from './tools/current-js.js';
+import { runNext } from './tools/next-js.js';
 import { stateChanges, stopPoints } from './tools/state-changes.js';
 import { topLevelNames } from './tools/declared.js';
 import { compareProgram, skipReason } from './tools/compare.js';
@@ -99,16 +100,28 @@ const EXPECTED = {
   '14_sloppy_mode.js': ['D-012'], '15_use_strict.js': [],
 };
 
+/** tests/cases の例ごとの、新しい JS 版の違い（違いの一覧の番号）。空 = 本物と同じ（出力・例外・変数の状態の変化） */
+const EXPECTED_NEXT = {
+  '10_class.js': ['D-013'], '13_async_order.js': ['D-013'],
+};
+
+const ENGINES = [
+  { key: 'current', label: '今の JS 版', run: runCurrent, expected: (file) => EXPECTED[file] ?? ['（EXPECTED に足す）'] },
+  { key: 'next', label: '新しい JS 版', run: runNext, expected: (file) => EXPECTED_NEXT[file] ?? [] },
+];
+
 for (const p of ownCases()) {
   const file = p.name.replace(/^case /, '');
-  test(`今の JS 版と本物：${file} の違いは、違いの一覧の番号にすべて当たる`, () => {
-    assert.equal(skipReason(p), null);
-    const r = compareProgram(p, runCurrent);
-    const parts = classify({ program: p, diff: r, real: r.real, mine: r.mine }, 'current');
-    const unknown = parts.filter(x => !x.ids.length).map(x => `${x.aspect}: ${JSON.stringify(r[x.aspect])}`);
-    assert.deepEqual(unknown, [], 'まだ違いの一覧にない違い（docs/differences.md に書き、tests/tools/known-differences.js に見分け方を足す）');
-    assert.deepEqual([...new Set(parts.flatMap(x => x.ids))].sort(), EXPECTED[file] ?? ['（EXPECTED に足す）']);
-  });
+  for (const engine of ENGINES) {
+    test(`${engine.label}と本物：${file} の違いは、違いの一覧の番号にすべて当たる`, () => {
+      assert.equal(skipReason(p), null);
+      const r = compareProgram(p, engine.run);
+      const parts = classify({ program: p, diff: r, real: r.real, mine: r.mine }, engine.key);
+      const unknown = parts.filter(x => !x.ids.length).map(x => `${x.aspect}: ${JSON.stringify(r[x.aspect])}`);
+      assert.deepEqual(unknown, [], 'まだ違いの一覧にない違い（docs/differences.md に書き、tests/tools/known-differences.js に見分け方を足す）');
+      assert.deepEqual([...new Set(parts.flatMap(x => x.ids))].sort(), engine.expected(file));
+    });
+  }
 }
 
 test('違いの一覧：見分け方のある番号は、すべて docs/differences.md に節がある', () => {

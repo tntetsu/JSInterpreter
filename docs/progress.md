@@ -34,3 +34,18 @@ Phase 0 の 30 件（`scripts/spike/syntax-errors.mjs`）のうち、本物（No
 - [x] P2-023 for・アロー関数の左辺の残り（`for ([1] of b)`・`f((1) => 1)` は本物が `Invalid destructuring assignment target`、`for (async of a)` は `The left-hand side of a for-of loop may not be 'async'.`、`for (let.x of a)` は `… may not start with 'let'.`、`for ([...a, b] of c)` は `Rest element must be last element`）— 例が本物と同じ行・文面（P2-011・014 でループが見つけた）（試した回数: 0）
 - [x] P2-024 名前まわりの残り：エスケープで書いた `let`（`l\u0065t x = 1;` は本物が `Unexpected identifier 'x'`）・クラスの外の private（`o.#a;` は `Private field '#a' must be declared in an enclosing class`）・async の中の `var \u0061wait`（`Unexpected reserved word`）・`with (a) function f() {}`（本物は `In non-strict mode code, functions can only be declared at top level, inside a block, or as the body of an if statement.`。今は with を扱わない文面が先に出る）— 例が本物と同じ行・文面（P2-009・013 でループが見つけた）（試した回数: 0）
 - [x] P2-010 Phase 0 の 30 件（`scripts/spike/syntax-errors.mjs`）をテスト（`tests/engine-parse.test.js`）に移し、30 件すべてで本物と誤りの有無・行・文面が同じことを確かめる（P2-001〜009・011〜024 の後に取る）— 30 件が同じ。スパイクのスクリプトは、テストを指すだけにする（試した回数: 0）
+
+## Phase 2（後半）：評価器を本物にそろえる（2026-12-06。人のセッションが作った）
+
+評価器の骨組み（ADR-102 の決定 8）は人のセッションで作った。207 本のうち 201 本が本物と同じ。残りと、骨組みが手を付けていない所を埋める。
+どの項目も、本物と比べる例を先に書く（動くプログラムは `tests/engine-eval.test.js` の `same(…)` か `tests/cases/*.js`）。済んだら `npm run compare` の「まだ一覧にない違い」が 0 で、`tests/compare.test.js` の `EXPECTED_NEXT` を今の状態にする。
+今の JS 版（`src/interpreter/` など）と共通コアは変えない。
+
+- [ ] P2-101 クラス：宣言と式・`constructor`・メソッド・`extends` と `super`（`super(...)`・`super.m()`）・`static`・getter／setter・フィールド・`#private`・`new.target`・クラスの中は strict。`constructor` を書かない子クラスは親を同じ引数で呼ぶ（D-009）。`inspect` は `[class A extends B]`・インスタンスは `A { … }`（`functionInfo` に kind 'class'）。クラスを `new` なしで呼ぶと `Class constructor A cannot be invoked without 'new'` — `tests/cases/10_class.js` と 194 本のクラスの 3 本が本物と同じ（出力・例外・変数の状態の変化）（試した回数: 0）
+- [ ] P2-102 strict でないモードの残り（D-012・ADR-102 の決定 7）：`arguments` と引数の結び付き（strict でない、単純な引数の関数だけ）・同じ名前の引数・ブロックの中の関数の宣言（Annex B）の細部・`this` を書いたグローバルの関数。両方のモードの例を足す — 例が本物と同じ（試した回数: 0）
+- [ ] P2-103 console の残り：`console.table`・`console.dir`・`console.group`／`groupEnd`（字下げ）・`console.assert`・`console.count`・`%o`（showHidden の書き方）・`arguments` の書き方（`[Arguments] [ 1 ]`）・関数に付けたプロパティ — 例が本物と同じ（`inspect` は本物の `util.inspect` とも比べる）（試した回数: 0）
+- [ ] P2-104 ホストの例外の文面をホストに頼らない（ADR-102 の決定 4）：評価器のホストの演算・組み込みが投げる例外（BigInt と数を混ぜる・Symbol を数や文字列にする・`JSON.parse` など）を見分けて、V8 と同じ英語の文面と日本語の説明の対に作り直す（Firefox・Safari で動いても同じ文面になる）。よく出るものから。日本語の説明（`errorInfo`）を付ける — 例の英語の文面が本物と同じで、日本語の説明がある（試した回数: 0）
+- [ ] P2-105 変数の写しの残り：`Map`・`Set`・`Date` を写す（今は参照のまま。後で中身を変えると、前のイベントの写しも変わる）。`snapshotClone`（`src/engine/debugger.js`）— 後で変えても前の写しが変わらないことをテストで確かめ、`tests/tools/repr.js` の書き方で本物と同じ（試した回数: 0）
+- [ ] P2-106 関数の文字列：`String(f)`・`f.toString()`・テンプレートの中の関数が、本物と同じく関数のソースになる（今はホストの評価器の関数のソース）。`Object.getOwnPropertyNames(f)` に余計な名前を出さない — 例が本物と同じ（試した回数: 0）
+- [ ] P2-107 残りの構文：タグ付きテンプレート（`String.raw` を含む）・`new.target`（関数）・`label: function`・カンマの中の名前の推論など、D-013 の残り（クラス・ジェネレーター・async を除く）— 例が本物と同じ（試した回数: 0）
+- [ ] P2-108 例外の文面の残り：入れ子の分割代入の V8 の文面（`const [{ c }, ...[{}]] = [{ c: 1 }, null]` は `Cannot read properties of null`、`const { a: [b] } = { a: null }` は `{(intermediate value)}` を使う文面）・呼び出しの文面（`callPrinter`。`(intermediate value)` の出し方）— 例が本物と同じ（試した回数: 0）

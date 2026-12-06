@@ -20,3 +20,41 @@ export class JSUnsupportedError extends JSSyntaxError {
     this.name = 'UnsupportedError';
   }
 }
+
+/**
+ * 実行時の例外（ADR-102 の決定 4）。利用者の try … catch が受け取る値はホストの例外（TypeError など）そのもの
+ * （e.name・e.message は本物と同じ英語）。日本語の説明と場所は、利用者に見えないように WeakMap に置く。
+ */
+const INFO = new WeakMap();   // 例外 → { messageJa, loc }
+
+/** 例外の日本語の説明と場所（評価器が作った例外・利用者が new Error で作った例外。ほかは null） */
+export function errorInfo(e) {
+  return (e !== null && typeof e === 'object' && INFO.get(e)) || null;
+}
+
+/** 例外に場所を付ける（もう付いていれば変えない）。stack も「名前: 文面」と場所にする（ホストの評価器の場所を見せない） */
+export function attachLoc(e, loc, messageJa = null) {
+  if (!(e instanceof Error) || INFO.has(e)) return e;
+  INFO.set(e, { messageJa, loc });
+  Object.defineProperty(e, 'stack', { value: `${e.name}: ${e.message}`, writable: true, configurable: true, enumerable: false });
+  return e;
+}
+
+/** 例外を投げた場所を覚える（本物は、捕まえなかった例外の行を、最後に投げた所にする） */
+export function setThrowLoc(e, loc) {
+  if (!(e instanceof Error)) return;
+  const info = INFO.get(e);
+  if (info) info.loc = loc;
+  else attachLoc(e, loc);
+}
+
+/**
+ * 評価器が投げる例外を作る
+ * @param {ErrorConstructor} Ctor TypeError・ReferenceError・RangeError など
+ * @param {string} en 本物（V8）と同じ英語の文面
+ * @param {string} ja 初学者向けの日本語の説明
+ * @param {{line: number, column: number}} loc
+ */
+export function runtimeError(Ctor, en, ja, loc) {
+  return attachLoc(new Ctor(en), loc, ja);
+}

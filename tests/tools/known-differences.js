@@ -40,6 +40,9 @@ export const KNOWN = [
     match: ({ program, mine }) => !/^\s*(['"])use strict\1/.test(program.code)
       // 宣言していない変数への代入、または function の中の this（クラスの中はいつも strict なので除く）
       && (/^未定義の変数への代入/.test(mine.error?.message ?? '') || (/\bfunction\b[^]*?\bthis\b/.test(program.code) && !/\bclass\b/.test(program.code))) },
+  // 新しい JS 版（Phase 2〜）
+  { id: 'D-006', engine: 'next', aspects: ['out', 'error'], match: ({ real }) => Boolean(real.timeout) },
+  { id: 'D-013', engine: 'next', aspects: ['out', 'error', 'states'], match: ({ mine }) => mine.error?.name === 'UnsupportedError' },
 ];
 
 /**

@@ -30,8 +30,8 @@
 | **S. 立ち上げ** | worktree（`../JSInterpreter-lezer`）を切る。CppVisualizer のハーネス（hooks・印・わざと壊す確認（mutation）・文書のテスト・CI）を写す。この計画を書く | 人とのセッション | `npm test`・`doctor` が通り、hooks が効くことを `tests/harness.test.js` で確かめた | 済み（2026-12-06） |
 | **0. スパイク** | `@lezer/javascript` の評価と、ESTree の名前への組み直し。小さな評価器（ジェネレーター＋トランポリン）。本物の Node との比べ方（出力・例外・`node:inspector` で変数の状態）と、今の JS 版との比べ方を決める | 人とのセッション | ADR-101〜（パーサー・評価器の形・比べ方） | 済み（2026-12-06。[phase0-report.md](phase0-report.md)。ADR-101〜103 を採用） |
 | **1. 比べる道具と違いの一覧** | 194 本を、新しい JS 版・今の JS 版・Node の 3 つで比べる道具。違いの一覧（3 つに分ける） | 人とのセッション | 道具がテストになり、一覧の形が決まる | 済み（2026-12-06。[phase1-report.md](phase1-report.md)。[differences.md](differences.md)。ADR-103 に追記） |
-| **L. ループを作る** | GoVisualizer の段階 L（`docs/loops/`・`scripts/loop.mjs`・進捗ファイル）を写す | 人とのセッション | ループのテストが通る。1 回だけ回して確かめる | 仕組みは済み（2026-12-06。[loops/README.md](loops/README.md)・[progress.md](progress.md)）。1 回だけ回すのは田中さんの起動を待つ |
-| **2. 評価器の作り直し（同期の範囲）** | 今の JS 版が扱う範囲を新しい評価器で動かす。項目ごとに本物と比べる | ループ。人は返ってきた判断 | 194 本で「新しく作った所の誤り」が 0 | まだ |
+| **L. ループを作る** | GoVisualizer の段階 L（`docs/loops/`・`scripts/loop.mjs`・進捗ファイル）を写す | 人とのセッション | ループのテストが通る。1 回だけ回して確かめる | 済み（2026-12-06。[loops/README.md](loops/README.md)・[progress.md](progress.md)。1〜5 回目の起動で P2-001〜024 を済ませた） |
+| **2. 評価器の作り直し（同期の範囲）** | 今の JS 版が扱う範囲を新しい評価器で動かす。項目ごとに本物と比べる | ループ。人は返ってきた判断 | 194 本で「新しく作った所の誤り」が 0 | 進行中（2026-12-06）。前半（構文エラーを本物にそろえる。P2-001〜024）は済み。評価器の骨組み（`src/engine/interpreter.js`・`debugger.js`・`inspect.js`。ADR-102 の決定 8）を人のセッションで作った：207 本のうち 201 本が本物と同じ（残りはまだ扱わない構文 D-013 が 5 本・意図した違い D-006 が 1 本）。後半の項目（P2-101〜）をループに回す |
 | **3. ジェネレーター** | `function*`・`yield`・`yield*`・`for…of`。ADR-008 の流れ（`FlowRecorder` を `trackWrites: false` で） | 設計は人、埋めるのはループ | 本物との比較が通る | まだ |
 | **4. async／await と Promise** | Promise のジョブ（マイクロタスク）と `setTimeout`（マクロタスク）の順。`await` で止まって再開する流れ | 設計は人、埋めるのはループ | 出力の順まで本物と同じ | まだ |
 | **5. 画面に載せる** | JSVisualizer の作業ブランチの JS の言語プロファイルを新しいエンジンに替える（`JSDebugger` と同じ API） | 人とのセッション（共有の土台なので） | ほかの言語の画面が変わらない（`check-siblings --all`） | まだ |
@@ -44,7 +44,7 @@
 | CppVisualizer | ここ | 直したこと |
 |---|---|---|
 | `.claude/settings.json`・`.claude/hooks/*.py`（6 つ） | 同じ場所 | 台帳の hook の名前（JSInterpreter）。commit-gate：test:dom は画面の回帰テストを作るまで求めない、文書に `README.ja.md` |
-| `scripts/harness-stamp.mjs`・`coverage-check.mjs`・`mutation-check.mjs`・`lib/worktree-overlay.mjs` | 同じ場所 | カバレッジは新しいエンジン（`src/engine/`）だけを測る。わざと壊す確認（mutation）は、ハーネス・文書の 28 通り（HAR-001 の 2 通りを含む）と、ADR-101（パーサー）の 9 通り、ADR-103（比べる道具）の 5 通り（評価器の壊し方は、評価器を作ってから ADR ごとに足す） |
+| `scripts/harness-stamp.mjs`・`coverage-check.mjs`・`mutation-check.mjs`・`lib/worktree-overlay.mjs` | 同じ場所 | カバレッジは新しいエンジン（`src/engine/`）だけを測る。わざと壊す確認（mutation）は、ハーネス・文書の 28 通り（HAR-001 の 2 通りを含む）と、ADR-101（パーサー）の 9 通り、ADR-103（比べる道具）の 5 通り、ADR-102（評価器）の 6 通り（評価器の骨組みを作ったときに足した。項目を足したら、その壊し方も足す） |
 | `scripts/doctor.mjs` | 同じ場所 | 書き直した（Node 22・`node:inspector`・jest・hooks） |
 | `tests/harness.test.js`・`tests/docs.test.js` | 同じ場所 | 画面の道具のテストは外した（Phase 0・5 で写す）。ADR は 101 番から調べる。ハーネスの写しの印のテスト（GoVisualizer から） |
 | `.github/workflows/ci.yml` | `.github/workflows/ci-js-lezer.yml` | この作業ブランチの push だけ。jest のテストも流す。公開しない |

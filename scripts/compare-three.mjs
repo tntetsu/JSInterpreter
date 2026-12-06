@@ -9,7 +9,7 @@
  * 結果の詳しい表は tests/.cache/compare-report.md に書く（授業の演習の中身を含むので、このリポジトリには入れない）。
  * 本物の結果は tests/.cache/ に残すので、2 回目からは速い（初回は 3 分ほど）。
  *
- * 新しい JS 版は、評価器ができたら（Phase 2）ENGINES に足す。
+ * 本物と同じだったプログラムの数は、エンジンごとに数える（same:next・same:current）。
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -17,9 +17,10 @@ import { collectCorpus } from '../tests/tools/corpus.js';
 import { compareProgram, skipReason } from '../tests/tools/compare.js';
 import { classify } from '../tests/tools/known-differences.js';
 import { runCurrent } from '../tests/tools/current-js.js';
+import { runNext } from '../tests/tools/next-js.js';
 
 const ROOT = resolve(new URL('..', import.meta.url).pathname);
-const ENGINES = { current: { label: '今の JS 版', run: runCurrent } };
+const ENGINES = { next: { label: '新しい JS 版', run: runNext }, current: { label: '今の JS 版', run: runCurrent } };
 
 const filter = process.argv[2];
 const programs = (await collectCorpus()).filter(p => !filter || p.name.includes(filter));
@@ -33,8 +34,8 @@ for (const p of programs) {
   for (const [key, engine] of Object.entries(ENGINES)) {
     const r = compareProgram(p, engine.run);
     const parts = classify({ program: p, diff: r, real: r.real, mine: r.mine }, key);
-    if (!parts.length) { counts.same = (counts.same ?? 0) + 1; continue; }
-    for (const id of new Set(parts.flatMap(x => x.ids))) counts[id] = (counts[id] ?? 0) + 1;   // プログラムの数
+    if (!parts.length) { counts[`same:${key}`] = (counts[`same:${key}`] ?? 0) + 1; continue; }
+    for (const id of new Set(parts.flatMap(x => x.ids))) counts[`${id}:${key}`] = (counts[`${id}:${key}`] ?? 0) + 1;   // プログラムの数
     const desc = parts.map(({ aspect, ids }) => {
       if (!ids.length) unknown.push(`${engine.label}：${p.name}（${aspect}）`);
       const d = r[aspect];
@@ -45,8 +46,9 @@ for (const p of programs) {
   }
   process.stderr.write('.');
 }
-const summary = [`本物と同じ：${counts.same ?? 0} 本`, `比べない：${skipped} 本`,
-  ...Object.keys(counts).filter(k => k.startsWith('D-')).sort().map(k => `${k}：${counts[k]} 本`),
+const label = (key) => ENGINES[key].label;
+const summary = [...Object.keys(ENGINES).map(k => `本物と同じ（${label(k)}）：${counts[`same:${k}`] ?? 0} 本`), `比べない：${skipped} 本`,
+  ...Object.keys(counts).filter(k => k.startsWith('D-')).sort().map(k => `${k.split(':')[0]}（${label(k.split(':')[1])}）：${counts[k]} 本`),
   `まだ一覧にない違い：${unknown.length} 件`];
 lines.splice(4, 0, ...summary.map(s => `- ${s}`), '');
 mkdirSync(join(ROOT, 'tests/.cache'), { recursive: true });

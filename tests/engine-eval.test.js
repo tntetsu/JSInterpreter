@@ -1,0 +1,359 @@
+/**
+ * engine-eval.test.js — 新しいエンジンの評価器（src/engine/interpreter.js・debugger.js。ADR-102）
+ *
+ * 正解は本物の Node（tests/tools/node-oracle.js の runNodeReal。ブラウザの <script> と同じ「スクリプト」として動かす）。
+ * 小さなプログラムを両方で動かし、出力（console の種類と文面・process.stdout.write）と、捕まえなかった例外（名前・英語の文面・行）が同じことを確かめる。
+ * 本物と比べられないもの（日本語の説明・記録の形・まだ扱わない構文）は、ここで直接確かめる。
+ */
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { runNodeReal } from './tools/node-oracle.js';
+import { runNext } from './tools/next-js.js';
+import { JSDebugger, ExecutionError, snapshotClone } from '../src/engine/debugger.js';
+import { Interpreter, MAX_CALL_DEPTH, isFatal } from '../src/engine/interpreter.js';
+import { errorInfo, JSUnsupportedError } from '../src/engine/errors.js';
+import { parse } from '../src/engine/parse.js';
+
+/**
+ * 本物と、出力・例外が同じことを確かめるテスト。fn は same(src) を何度でも呼べる。違いはまとめて 1 回で知らせる
+ * @param {string} name
+ * @param {(same: (src: string) => void) => void} fn
+ */
+const compareTest = (name, fn) => test(name, () => {
+  const diffs = [];
+  fn((src) => {
+    const real = runNodeReal(src);
+    const mine = runNext(src);
+    try {
+      assert.deepEqual({ logs: mine.logs, error: mine.error }, { logs: real.logs, error: real.error });
+    } catch (e) {
+      diffs.push(`${src}\n${e.message}`);
+    }
+  });
+  assert.deepEqual(diffs, [], diffs.join('\n\n'));
+});
+
+compareTest('変数・巻き上げ・TDZ・const', (same) => {
+  same('console.log(typeof f, v); var v = 1; function f() {}');
+  same('console.log(x); let x = 1;');
+  same('const c = 1;\nc = 2;');
+  same('let a; console.log(a); a = 5; console.log(a);');
+  same('{ let x = 1; { let x = 2; console.log(x); } console.log(x); }');
+  same('console.log(typeof nope, typeof undefined);');
+  same('typeof t;\nlet t;');
+  same('var v = 1; var v; console.log(v);');
+  same('nope;');
+  same('let z = z + 1;');
+});
+
+compareTest('strict でないモード・strict のモード（ADR-102 の決定 7）', (same) => {
+  same('count = 1; count += 1; console.log(count);');
+  same('"use strict";\ncount = 1;');
+  same('function f() { return this === undefined; } console.log(f());');
+  same('function f() { "use strict"; return this === undefined; } console.log(f());');
+  same('function f() { return typeof this; } console.log(f.call(5));');
+  same('"use strict"; function f() { return typeof this; } console.log(f.call(5));');
+  same('console.log(this === globalThis);');
+  same('"use strict";\nconst o = Object.freeze({ x: 1 });\no.x = 2;');
+  same('const o = Object.freeze({ x: 1 }); o.x = 2; console.log(o.x);');
+  same('"use strict";\n"abc".x = 1;');
+  same('"use strict";\nconst a = Object.freeze([1]);\na[0] = 2;');
+  same('"use strict";\nconst o = Object.freeze({});\ndelete o.x;\nconsole.log(1);\nconst p = Object.freeze({ y: 1 });\ndelete p.y;');
+  same('const o = Object.freeze({ y: 1 }); console.log(delete o.y, delete o.z);');
+  same('g = 1; console.log(delete g, typeof g); var h = 1; console.log(delete h);');
+  same('console.log(delete 1);');
+  same('const n = null;\ndelete n.x;');
+  same('function f() { console.log(typeof this); } f(); f.call(null);');
+});
+
+compareTest('関数・閉包・引数', (same) => {
+  same('function f(a, b = a + 1, ...r) { return [a, b, r]; } console.log(f(1), f(1, 5, 6, 7), f.length, f.name);');
+  same('const g = function () {}; const h = () => 1; const k = function named() { return named.name; }; console.log(g.name, h.name, k(), (() => 1).name);');
+  same('function f() { return arguments.length + arguments[0]; } console.log(f(3, 4));');
+  same('function f() { const g = () => arguments[1]; return g(); } console.log(f(1, 2));');
+  same('const add = (a) => (b) => a + b; console.log(add(1)(2));');
+  same('function f({ a, b: [c] }, [d = 9]) { return a + c + d; } console.log(f({ a: 1, b: [2] }, []));');
+  same('function f({ a }) {}\nf();');
+  same('function f({}) {}\nf(null);');
+  same('const o = { n: 1, m() { return this.n; }, get g() { return 2; }, set s(v) { this.n = v; } }; o.s = 5; console.log(o.m(), o.g, o.n, o);');
+  same('const o = { get x() { return 1; }, set x(v) {} }; console.log(o);');
+  same('const o = { set x(v) {}, get x() { return 1; } }; console.log(o, Object.getOwnPropertyDescriptor(o, "x").set.name);');
+  same('const f = function () { return this; }; console.log(f() === globalThis);');
+  same('function F(x) { this.x = x; } F.prototype.get = function () { return this.x; }; const o = new F(3); console.log(o.get(), o, o instanceof F);');
+  same('function F() { return { y: 1 }; } console.log(new F());');
+  same('function F() { return 1; } console.log(new F());');
+  same('function F() {} F.prototype = null; console.log(Object.getPrototypeOf(new F()) === Object.prototype);');
+  same('const r = [3, 1, 2].map((x, i) => x * i).filter(x => x > 0); console.log(r, [5, 1, 4].sort((a, b) => a - b));');
+  same('function fact(n) { return n <= 1 ? 1 : n * fact(n - 1); } console.log(fact(20), fact(2000));');
+  same('function f(n) { return f(n + 1); }\nf(0);');
+  same('function f(n) { if (n === 0) return 0; return f(n - 1) + 1; }\ntry { f(1e6); } catch (e) { console.log(e.name, e.message); }');
+  same('const o = { m: 1 };\no.m();');
+  same('let u;\nu();');
+  same('const o = { a: {} };\no.a.b();');
+  same('const a = [1];\na[0]();');
+  same('function f() { return 1; }\nf()();');
+  same('(1)();');
+  same('"s"();');
+  same('const x = 1;\nnew x();');
+  same('new (() => 1)();');
+  same('const o = { m() {} };\nnew o.m();');
+  same('new Math.max();');
+  same('console.log(new Date(0).getTime(), new Map([[1, 2]]));');
+  same('const f = (...a) => a; console.log(f(...[1, 2], ...new Set([3])));');
+  same('Math.max(...7);');
+  same('console.log([1, 2].map(function (x) { return this.k + x; }, { k: 10 }));');
+  same('const o = { valueOf() { return 42; } }; console.log(o + 1, `${{ toString() { return "s"; } }}`);');
+  same('const s = Symbol("a");\nconsole.log(`${s}`);');
+  same('console.log(String(Symbol("q")), [Symbol("w")]);');
+  same('function F() {} new F();\nconst a = (function () { return function () {}; })(); console.log(a.name === "", typeof new a());');
+});
+
+compareTest('制御文', (same) => {
+  same('let i = 0; do { i++; } while (i < 3); console.log(i);');
+  same('let i = 0; do { i++; if (i === 2) break; } while (true); console.log(i);');
+  same('let s = 0; for (let i = 0; i < 10; i++) { if (i % 2) continue; if (i > 6) break; s += i; } console.log(s);');
+  same('const fs = []; for (let i = 0; i < 3; i++) fs.push(() => i); console.log(fs.map(f => f()));');
+  same('for (const x of [1, 2]) { const y = x; console.log(y); } for (var v of "ab") console.log(v); console.log(v);');
+  same('let k; for (k of [5, 6]) {} console.log(k); const o = {}; for (o.p of [7]) {} console.log(o);');
+  same('for (const [a, b] of [[1, 2], [3, 4]]) console.log(a + b);');
+  same('for (const x of 5) {}');
+  same('const o = {};\nfor (const x of o) {}');
+  same('for (const k in { a: 1, b: 2 }) console.log(k); for (const k in null) console.log(k); for (var j in [7, 8]) {} console.log(j);');
+  same('const o = { a: 1, b: 2, c: 3 }; for (const k in o) { if (k === "a") delete o.b; console.log(k); }');
+  same('for (const k in { a: 1, b: 2 }) { if (k === "b") break; console.log(k); }');
+  same('outer: for (let i = 0; i < 3; i++) { for (let j = 0; j < 3; j++) { if (j === 1) continue outer; if (i === 2) break outer; console.log(i, j); } }');
+  same('a: b: for (const x of [1, 2, 3]) { if (x === 2) continue a; console.log(x); }');
+  same('blk: { console.log(1); break blk; } console.log(2);');
+  same('let n = 0; lbl: while (true) { n++; do { if (n > 2) break lbl; continue lbl; } while (false); } console.log(n);');
+  same('function f(x) { switch (x) { case 1: return "one"; case 2: case 3: return "two-three"; default: return "other"; } } console.log(f(1), f(3), f(9));');
+  same('let s = ""; switch (2) { case 1: s += "a"; case 2: s += "b"; case 3: s += "c"; break; case 4: s += "d"; } console.log(s);');
+  same('switch (5) { case 1: console.log(1); } switch (1) { default: console.log("d"); case 2: console.log(2); }');
+  same('for (const x of [1, 2, 3]) { switch (x) { case 2: continue; } console.log(x); }');
+  same('let i = 0; for (;;) { if (++i > 3) break; } console.log(i);');
+  same('const it = { [Symbol.iterator]() { let n = 0; return { next: () => ({ done: n > 2, value: n++ }), return() { console.log("closed"); return {}; } }; } };\nfor (const x of it) { if (x === 1) break; }\nfor (const x of it) { if (x === 1) throw new Error("e"); }');
+  same('const it = { [Symbol.iterator]() { return { next: () => ({ done: false, value: 1 }), return() { console.log("closed"); return {}; } }; } };\nconst [a] = it;\ntry { const [b = (() => { throw 1; })()] = it; } catch (e) { console.log("caught", e); }');
+  same('{ function inner() { return 1; } } console.log(inner());');
+  same('if (true) { function g2() { return 2; } } console.log(typeof g2);');
+});
+
+compareTest('try・catch・finally・throw', (same) => {
+  same('try { throw new Error("x"); } catch (e) { console.log(e.name, e.message, e instanceof Error); }');
+  same('try { null.f; } catch ({ name, message }) { console.log(name, message); }');
+  same('function f() { try { return 1; } finally { console.log("fin"); } } console.log(f());');
+  same('function f() { try { throw 1; } catch { return 2; } finally { console.log("fin"); } } console.log(f());');
+  same('for (let i = 0; i < 3; i++) { try { if (i === 1) continue; console.log(i); } finally { console.log("f", i); } }');
+  same('try { try { throw new TypeError("t"); } finally { console.log("inner"); } } catch (e) { console.log(e.name); }');
+  same('throw 5;');
+  same('throw { a: 1 };');
+  same('const e = new RangeError("r");\nfunction f() { throw e; }\nf();');
+  same('function f() {\n  throw new Error("in f");\n}\nf();');
+  same('const e = Error("no new");\nthrow e;');
+  same('JSON.parse("{");');
+  same('const e = Reflect.construct(Error, ["made by host"]);\n\nthrow e;');
+  same('const m = new Map(5);');
+  same('a: { b: { console.log(1); break a; } console.log(2); } console.log(3);');
+  same('[].reduce((a, b) => a);');
+  same('const o = {};\no.a.b.c;');
+  same('null.x = 1;');
+  same('let u;\nu.x = 1;');
+  same('let n = null;\nn.foo();');
+  same('const s = Symbol("k");\nundefined[s];');
+  same('1 in 2;');
+  same('console.log("a" in { a: 1 }, 0 in [1]);');
+  same('1n + 1;');
+  same('let b = 1n;\nb += 1;');
+  same('try { throw new Error("m"); } catch (e) { console.log(String(e), e.message); }');
+  same('const e = new Error("x");\ntry {\n  throw e;\n} catch (z) {\n  throw z;\n}');
+  same('function f() {\n  return new Error("y");\n}\nconst e = f();\nthrow e;');
+  same('[1].forEach(() => {\n  null.x;\n});');
+  same('try { null.x; } catch (e) { console.log(e.stack.split("\\n")[0]); }');
+  same('const o = { get x() { throw new Error("g"); } };\no.x;');
+  same('const o = { set x(v) { throw new Error("s"); } };\no.x = 1;');
+  same('const o = {}; Object.defineProperty(o, "x", { get() { return 1; } });\n"use strict";\no.x = 2; console.log(o.x);');
+  same('"use strict";\nconst o = {}; Object.defineProperty(o, "x", { get() { return 1; } });\no.x = 2;');
+});
+
+compareTest('式・演算子', (same) => {
+  same('console.log(1 + 2 * 3, 2 ** 10, 7 % 3, 7 / 2, 1 - 1, 5 & 3, 5 | 3, 5 ^ 3, 1 << 3, -16 >> 2, -16 >>> 28, 1 < 2, 2 > 1, 1 <= 1, 1 >= 2);');
+  same('console.log(1 == "1", 1 != "1", 1 === 1, 1 !== 1, null ?? 3, 0 || 4, 1 && 5, !0, ~5, +"3", -"3", typeof null, void 1);');
+  same('let a = 1; a += 2; a -= 1; a *= 3; a /= 2; a %= 2; a **= 2; a <<= 3; a >>= 1; a >>>= 0; a |= 1; a &= 3; a ^= 1; console.log(a);');
+  same('let a = 0, b = 1, c = null; a ||= 5; b &&= 6; c ??= 7; a &&= 0; b ||= 9; c ??= 8; console.log(a, b, c);');
+  same('const o = { a: 0, b: 1 }; o.a ||= 5; o.b &&= 0; o.c ??= 3; o.c ??= 4; o.a += 1; o["b"] -= 1; console.log(o);');
+  same('const f = o => o.x ||= (() => 1); const p = {}; f(p); console.log(p.x.name); let q; q ||= function () {}; console.log(q.name);');
+  same('let i = 0; const a = [i++, ++i, i--, --i]; const o = { n: 1 }; o.n++; ++o["n"]; let big = 1n; big++; console.log(a, i, o, big);');
+  same('let s = "5"; s++; console.log(s, typeof s);');
+  same('const x = (1, 2, 3); console.log(x, true ? "y" : "n", false ? "y" : "n");');
+  same('const o = { a: { b: null } }; console.log(o?.a?.b?.c, o.z?.y.x, o.a.b?.(), o.f?.(), o?.["a"]);');
+  same('const o = null; console.log(o?.m(), o?.a.b.c);');
+  same('const o = { m() { return this === o; } }; console.log(o?.m(), (o.m)());');
+  same('console.log(`a${1 + 1}b${"c"}`, `\\t${[1, 2]}`, /a(b)/.exec("xab")[1], 10n * 3n, 0.1 + 0.2);');
+  same('let a, b, rest; [a, , b = 3, ...rest] = [1, 2, undefined, 4, 5]; ({ a, ...rest } = { a: 9, x: 1, y: 2 }); console.log(a, b, rest);');
+  same('const { a = 1, b: { c } = { c: 2 }, ["d"]: d, 0: e } = { 0: "z", d: 4 }; console.log(a, c, d, e);');
+  same('const [x, y] = "hi"; const [p, ...q] = new Set([1, 2, 3]); console.log(x, y, p, q);');
+  same('const [a] = null;');
+  same('const {} = undefined;');
+  same('const { k } = null;');
+  same('const { [1 + 1]: two } = null;');
+  same('const { a: { b } } = {};');
+  same('const { a: {} } = {};');
+  same('const [{ c }] = [];');
+  same('const x = null;\nconst {} = x;');
+  same('let a;\n({ a } = null);');
+  same('function f({}) {}\nf();');
+  same('function f({ a }) {}\nf(null);');
+  same('function g([d]) {}\ng();');
+  same('const s = Symbol("s"); const { [s]: v, ...r } = { [s]: 1, w: 2 }; console.log(v, r);');
+  same('const o = { [Symbol("k")]: 1, f: function () {}, [Symbol()]: () => {}, [Symbol("m")]() {} }; console.log(o);');
+  same('const o = { __proto__: { inherited: 1 }, own: 2 }; console.log(o.inherited, o, Object.keys(o)); const p = { __proto__: 5 }; console.log(Object.getPrototypeOf(p) === Object.prototype);');
+  same('const a = { x: 1 }; const b = { ...a, y: 2, ...null, ...undefined, ..."hi" }; console.log(b, [..."ab", ...[1, , 3]]);');
+  same('const a = [1, , 3]; a[5] = 6; console.log(a, a.length, [, ,]);');
+  same('[..."ab", ...5];');
+  same('const o = {};\nfor (const x of o.list) {}');
+  same('const [a] = {};');
+  same('console.log("%s is %d years and %i, %f, %j %O %c|%%|%x", "Bob", 42, "7.5", "1.5", { a: 1 }, { b: 2 }, "color");');
+  same('console.log("%s %s", 1n, Symbol("s"), null); console.log("%d %d %i %i %f", 2n, {}, 3n, Symbol(), Symbol()); console.log("%s", { a: 1 }, "x"); console.log("only %s");');
+  same('const c = {}; c.self = c; console.log(c, JSON.stringify({ a: [1] })); console.log("%j", c);');
+  same('console.log([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27], { a: "x".repeat(80) });');
+  same('console.log(Array.from({ length: 120 }, (_, i) => i), Array.from({ length: 101 }, () => "s"));');
+  same('console.log(new Array(130), [1, , , 4], Object.assign([1, 2], { k: 3 }), Object.create(null), new (function Foo() { this.a = 1; })());');
+  same('console.log(new Set([1, "a", [2]]), new Map([["a", { b: [1, 2] }]]), new Set(), new Map(), /x/g, new Date(0), new Number(3), new String("ab"), new Boolean(false), Object.assign(() => {}, { p: 1 }));');
+  same('console.log({ a: { b: { c: { d: { e: 1 } } } } }, [[[[[1]]]]], { "a-b": 1, 2: 3, "it\'s": "say \\"hi\\" it\'s `x`" });');
+  same('console.log("a\\nb\\x01\\x7f", ["a\\nb\\x01\\x7f\\\\"], "x".repeat(10005).length, ["y".repeat(10002)].toString().length);');
+  same('const e = new Error("with props"); e.code = 7; console.log({ e: 1 }, Object.assign(/r/, { k: 1 }), Object.assign(new Date(NaN), { k: 1 }), Object.assign(new Number(1), { k: 1 }), Object.assign(new String("s"), { k: 1 }));');
+});
+
+compareTest('組み込み：console の種類・process.stdout.write（違いの一覧の D-003）', (same) => {
+  same('console.info("i"); console.debug("d"); console.warn("w"); console.error("e", 1);');
+  same('process.stdout.write("a "); process.stdout.write("b\\n"); console.log("c");');
+  same('console.log(Math.max(1, 3), parseInt("12px"), isNaN("x"), Number("0x10"), JSON.stringify([1, "a"]), encodeURIComponent("あ"));');
+});
+
+test('process.stdout.write に文字列でない値を渡すと、本物（この Node）と同じ TypeError', () => {
+  for (const [arg, src] of [[5, '5'], [null, 'null'], [true, 'true']]) {
+    let real;
+    try { process.stdout.write(arg); } catch (e) { real = e.message; }
+    assert.deepEqual(runNext(`process.stdout.write(${src});`).error, { name: 'TypeError', message: real, line: 1 });
+  }
+});
+
+test('console.log に例外を渡すと、[名前: 文面] と書く（本物は呼び出しの場所（stack）も書く。違いの一覧の D-014）', () => {
+  assert.deepEqual(runNext('try { null.x; } catch (e) { console.log(e); }\nconsole.log(new Error("m"), [new RangeError("r")]);').logs.map(l => l.text),
+    ["[TypeError: Cannot read properties of null (reading 'x')]", '[Error: m] [ [RangeError: r] ]']);
+});
+
+test('日本語の説明：評価器が作る例外は、英語は本物と同じ文面、日本語は errorInfo（ADR-102 の決定 4）', () => {
+  const ja = (src) => {
+    const r = runNext(src);
+    return { message: r.error?.message, ja: (() => { try { new JSDebugger(src); return null; } catch (e) { return e.messageJa; } })() };
+  };
+  assert.deepEqual(ja('null.x;'), { message: "Cannot read properties of null (reading 'x')", ja: 'null のプロパティ「x」は読めません（null にはプロパティがありません。値が入っているか確かめます）' });
+  assert.match(ja('nope;').ja, /「nope」は宣言されていません/);
+  assert.match(ja('const c = 1; c = 2;').ja, /const で宣言した「c」/);
+  assert.match(ja('function f() { f(); } f();').ja, /深くなりすぎました（3,000 段）/);
+  // 利用者が作った例外・ホストの例外には日本語の説明がない
+  assert.equal(ja('throw new Error("x");').ja, null);
+  assert.equal(ja('JSON.parse("{");').ja, null);
+  assert.equal(errorInfo(5), null);
+  assert.equal(errorInfo(null), null);
+});
+
+test('まだ扱わない構文・組み込みは JSUnsupportedError（違いの一覧の D-013）。利用者の try … catch では捕まえない', () => {
+  const unsupported = (src, what) => {
+    const r = runNext(src);
+    assert.deepEqual(r.error?.name, 'UnsupportedError', src);
+    assert.equal(r.error.message, `${what} is not supported yet`, src);
+  };
+  unsupported('class A {}', 'ClassDeclaration');
+  unsupported('try { setTimeout(() => {}, 0); } catch (e) { console.log("caught"); }', 'setTimeout');
+  unsupported('async function f() {}\nf();', 'async function');
+  unsupported('function* g() {}\ng();', 'function*');
+  unsupported('const o = { a: 1 };\nfor await (const x of o) {}', 'for await');
+  unsupported('const o = { f() { return super.x; } };\no.f();', 'super');
+  unsupported('const o = { f() { return super.x(); } };\no.f();', 'super');
+  unsupported('const a = [1]; [a.x] = [1]; tag`x`;', 'TaggedTemplateExpression');
+  unsupported('let x; [x = 1] = [];\n({ x } = {});\n({ a: x } = { a: 1 });\nfor ([x] of [[1]]) {}\n[...x] = [1];\n({ ...x } = {});\nlabel: { }\nx = class {};', 'ClassExpression');
+  assert.equal(isFatal(new JSUnsupportedError('x', null)), true);
+  assert.equal(isFatal(new RangeError('[MaxSteps] x')), true);
+  assert.equal(isFatal(new Error('評価器の誤り：x')), true);
+  assert.equal(isFatal(new TypeError('x')), false);
+});
+
+test('JSDebugger：今の JS 版と同じ API でステップ実行できる（記録の形）', () => {
+  const src = 'let total = 0;\nfunction add(a, b) {\n  return a + b;\n}\ntotal = add(1, 2);\nconsole.log(total);\n';
+  const d = new JSDebugger(src);
+  assert.equal(d.trace[0].nodeType, 'Program');
+  assert.equal(d.trace[0].depth, 0);
+  assert.deepEqual(d.output, [{ level: 'log', text: '3' }]);
+  assert.deepEqual(d.consoleLogs.map(l => l.text), ['3']);
+  // 関数の本体は呼び出しの深さ 1。return の exit は値を持つ。コールスタックに呼び出しが載る
+  const ret = d.trace.find(e => e.nodeType === 'ReturnStatement' && e.phase === 'exit');
+  assert.equal(ret.callDepth, 1);
+  assert.equal(ret.value, 3);
+  assert.equal(ret.callStack.at(-1).name, 'add');
+  assert.deepEqual(ret.callStack.at(-1).args, [1, 2]);
+  assert.deepEqual(ret.frameEnvs.at(-1), { a: 1, b: 2 });
+  // enter と exit の対
+  for (const [i, e] of d.trace.entries()) assert.equal(d.trace[e.matchIdx].matchIdx, i);
+  // ステップ操作
+  d.stepOver();
+  assert.equal(d.getCurrentEvent(), d.trace.at(-1));
+  d.stepIn();
+  assert.equal(d.isDone(), true);
+  // 関数の宣言は、最初の文の前から見える（巻き上げ。違いの一覧の D-007）
+  assert.equal(typeof d.trace[0].env.at(-1).add, 'function');
+  assert.equal(JSDebugger.nodeCategories.call[0], 'CallExpression');
+});
+
+test('JSDebugger：変数の写しは配列の穴とインスタンスのプロトタイプを残し、あとで変えても前の写しは変わらない', () => {
+  const src = 'function P() { this.v = 1; }\nconst p = new P();\nconst a = [1, , 3];\np.v = 2;\na[1] = 9;\n';
+  const d = new JSDebugger(src);
+  const first = d.trace.find(e => e.nodeType === 'ExpressionStatement' && e.phase === 'enter' && e.callDepth === 0).env.at(-1);
+  assert.equal(first.p.v, 1);
+  assert.equal(Object.getPrototypeOf(first.p).constructor.name, 'P');
+  assert.equal(1 in first.a, false);
+  assert.equal(first.a.length, 3);
+  const last = d.trace.at(-1).env.at(-1);
+  assert.equal(last.p.v, 2);
+  assert.equal(last.a[1], 9);
+  const m = new Map();
+  assert.equal(snapshotClone(m), m);   // ホストの中身を持つものは参照のまま
+  const n = Object.create(null);
+  n.k = 1;
+  assert.deepEqual({ ...snapshotClone(n) }, { k: 1 });
+  // getter・setter は呼ばずに印を置く（写しが利用者のコードを動かさない）
+  const g = new JSDebugger('const o = { get x() { return 1; }, set y(v) {} };\nconst a = [];\nObject.defineProperty(a, 0, { get() { return 2; } });\no.x;\n');
+  const lastG = g.trace.at(-1).env.at(-1);
+  assert.deepEqual(lastG.o, { x: { __type__: 'Accessor', get: true, set: false }, y: { __type__: 'Accessor', get: false, set: true } });
+  assert.deepEqual(lastG.a[0], { __type__: 'Accessor', get: true, set: false });
+  assert.equal(g.trace.filter(e => e.callDepth > 0 && e.phase === 'enter').length, 3, 'getter を呼んだのは o.x の 1 回（本体のブロック・return の文・値）');
+});
+
+test('JSDebugger：捕まえなかった例外は ExecutionError（途中までの記録・出力・日本語の説明）。構文エラーはそのまま', () => {
+  assert.throws(() => new JSDebugger('console.log(1);\nnull.x;'), (e) => {
+    assert.ok(e instanceof ExecutionError);
+    assert.equal(e.cause.name, 'TypeError');
+    assert.deepEqual(e.partialOutput, [{ level: 'log', text: '1' }]);
+    assert.ok(e.partialTrace.length > 0);
+    assert.match(e.messageJa, /null のプロパティ/);
+    return true;
+  });
+  assert.throws(() => new JSDebugger('let = ;'), { name: 'SyntaxError' });
+  assert.deepEqual(runNext('let = ;').error, { name: 'SyntaxError', message: "Unexpected token ';'", line: 1 });
+  // ステップ数の上限（違いの一覧の D-006）
+  const r = runNext('let i = 0;\nwhile (true) { i++; }', { maxSteps: 500 });
+  assert.deepEqual(r.error, { name: 'RangeError', message: '実行が最大ステップ数 500 を超えたため停止しました', line: null });
+});
+
+test('Interpreter：記録しないで動かす（ステップ数の上限・深い再帰）', () => {
+  const run = (src, opts) => {
+    const it = new Interpreter(parse(src), src, opts);
+    return { value: it.run(), output: it.output };
+  };
+  assert.deepEqual(run('const x = 1 + 1;\nconsole.log(x);\nx * 10;'), { value: 20, output: [{ level: 'log', text: '2' }] });
+  assert.throws(() => run('while (true) {}', { maxSteps: 1000 }), /\[MaxSteps\] 実行が最大ステップ数 1,000/);
+  // JS のスタックを使わない（上限を上げれば、本物があふれる深さでも動く）
+  assert.equal(run('function s(n) { return n === 0 ? 0 : n + s(n - 1); }\ns(20000);', { maxCallDepth: 50000 }).value, 200010000);
+  assert.equal(MAX_CALL_DEPTH, 3000);
+  // 組み込みから呼ばれた関数は、入れ子の drive で動く。組み込みから new で呼ばれても動く
+  assert.equal(run('function F(x) { this.x = x; }\nReflect.construct(F, [4]).x;').value, 4);
+});
