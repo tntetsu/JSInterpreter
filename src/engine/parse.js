@@ -793,7 +793,7 @@ function cook(s) {
  * `\x` の後に 16 進が 2 つない・`\u` の後に 16 進が 4 つも `{16 進}` もない・`\u{ }` が 10FFFF より大きい・`\0` の後の数字と `\1`〜`\7`（8 進）・`\8`・`\9`
  */
 const BACKSLASH_JA = '（「\\」そのものは「\\\\」と書きます）';
-function badEscape(s) {
+function badEscape(s, template = true) {
   for (let i = 0; i < s.length; i++) {
     if (s[i] !== '\\') continue;
     const d = s[i + 1] ?? '', rest = s.slice(i + 2);
@@ -807,6 +807,7 @@ function badEscape(s) {
       }
       if (m && parseInt(m[1], 16) > 0x10ffff) return { at: i, en: 'Undefined Unicode code-point', ja: '「\\u{ }」の中の数が大きすぎます（10FFFF までです）' };
     }
+    if (!template) { i++; continue; }
     if ((d === '0' && /^\d/.test(rest)) || (d >= '1' && d <= '7')) {
       return { at: i, en: 'Octal escape sequences are not allowed in template strings.', ja: `テンプレート文字列には、「\\」の後に数字（8 進のエスケープ）は書けません（\\0 だけは書けます）${BACKSLASH_JA}` };
     }
@@ -814,6 +815,26 @@ function badEscape(s) {
     i++;
   }
   return null;
+}
+
+/**
+ * P2-020：文字列（"…"・'…'）の中の、最初の誤ったエスケープ（`\x` の後に 16 進が 2 つない・`\u` の誤り・`\u{ }` が 10FFFF 超え）。
+ * 本物（V8）は字句を読むときに、文字列の始まりより前の誤りがなければ、「\」の行でこれを出す（8 進の `\1` は strict でなければ通す）。
+ * 返すもの：{ cut（文字列の始まり）, at（「\」）, en, ja } か null。Lezer は誤ったエスケープを String の中の誤りにして、文字列は続けて読む
+ */
+function stringEscape(text) {
+  let found = null;
+  parser.parse(text).iterate({
+    enter(n) {
+      if (found !== null) return false;
+      // Lezer は、名前の後の誤ったエスケープの文字列（`a "\x"`）を JSXAttributeValue と読む
+      if (n.name !== 'String' && !(n.name === 'JSXAttributeValue' && /["']/.test(text[n.from]))) return;
+      const e = badEscape(text.slice(n.from + 1, n.to), false);
+      if (e) found = { ...e, cut: n.from, at: n.from + 1 + e.at };
+      return false;
+    },
+  });
+  return found;
 }
 
 /** テンプレートの文字の所（${ } の外）の [from, to] の並び。閉じていなくてもよい */
@@ -1584,6 +1605,8 @@ function errorAt(source, err, pm, template = false) {
   const tok = m[0];
   let en;
   if (tok[0] === '#') en = `Unexpected identifier '${tok}'`;
+  // 書けない所のテンプレート（`` `${{` `` は、{ の後の「`」が、オブジェクトのプロパティの名前の所に来る）。P2-020
+  else if (tok === '`') return new JSSyntaxError('ここにテンプレート文字列（「`」で囲んだもの）は書けません', pm.loc(p), 'Unexpected template string');
   else if (/^\d/.test(tok)) en = 'Unexpected number';
   else if (/^["']/.test(tok)) en = 'Unexpected string';
   else if (/^[A-Za-z_$]/.test(tok)) en = /^(?:let|const|var|if|else|for|while|do|return|function|class|new|this|null|true|false|typeof|switch|case|default|break|continue|try|catch|finally|throw|in|of|instanceof|delete|void)$/.test(tok) ? `Unexpected token '${tok}'` : `Unexpected identifier '${tok}'`;
@@ -1667,6 +1690,8 @@ function codeSkips(source) {
           p = c.to;
           // Lezer は、${ } の中の名前の \u（`${b}`・`${ab}`）で ${ } を閉じ、その後をテンプレートの文字と読むので、その名前まではコードとする
           if (c.lastChild?.name !== 'InterpolationEnd') p += /^(?:\\u(?:\{[^}]*\}?|[0-9a-fA-F]{0,4})|[\p{ID_Continue}$])*/u.exec(source.slice(p))[0].length;
+          // その後の、\u でない「\」（`${\x}`）は、本物が書けない文字にする（P2-020）。そこから後をコードとする（書けない文字は、そこが最初）
+          if (c.lastChild?.name !== 'InterpolationEnd' && source[p] === '\\') return false;
         }
         skip.push([p, n.to]);
       }
@@ -1813,7 +1838,7 @@ function parseSource(source) {
     }
     // 閉じていない文字列は、Lezer が行の終わりで閉じて次の行で誤りにするので、先に見る（本物は文字列の行で止める）
     let open = null;
-    tree.iterate({ to: stop, enter(n) { if (open !== null) return false; if (n.name === 'String') { const t = source.slice(n.from, n.to); if (t.length < 2 || t.at(-1) !== t[0]) open = n.from; } } });
+    tree.iterate({ to: stop, enter(n) { if (open !== null) return false; if (n.name === 'String' && source[n.from] !== '`') { const t = source.slice(n.from, n.to); if (t.length < 2 || t.at(-1) !== t[0]) open = n.from; } } });
     const pm = positions(source);
     if (open !== null) throw Object.assign(new JSSyntaxError('文字列が閉じていません（同じ行のうちに、引用符で閉じます）', pm.loc(open), 'Invalid or unexpected token'), { openString: open });
     if (esc !== null) throw new JSSyntaxError(esc.ja, pm.loc(esc.at), esc.en);
@@ -1923,17 +1948,23 @@ export function parse(original) {
   // 名前の中の \u は、読み解いた名前に置き換えて読む（P2-013）。誤ったエスケープ・エスケープで書いたキーワードは、書けない文字と同じく前から読んで先に出会う誤りを出す
   const esc = identEscapes(source);
   const kw = !esc.bad ? escapedKeyword(esc.text, esc.runs) : null;
-  const escBad = esc.bad ?? kw;
+  // 文字列の中の誤ったエスケープ（P2-020）も、前から読んで先に出会う誤りを出す
+  const str = stringEscape(esc.text);
+  const escBad = [esc.bad ?? kw, str].filter(Boolean).sort((a, b) => a.cut - b.cut)[0];
   if (at === null && !escBad) return parseSource(esc.text);
-  const useEsc = escBad && (at === null || escBad.cut < at);
-  const cut = useEsc ? escBad.cut : at;
+  // 名前のすぐ後の「\」（`a\x`）は、本物が名前ごと 1 つの書けない字句と読む（`x = 1 a\x` は、Unexpected identifier より先にこれを出す）
+  let atCut = at;
+  if (at !== null && source[at] === '\\') while (atCut > 0 && ID_PART.test(source[atCut - 1])) atCut--;
+  const useEsc = escBad && (at === null || escBad.cut < atCut);
+  const cut = useEsc ? escBad.cut : atCut;
   const bad = useEsc ? new JSSyntaxError(escBad.ja, positions(source).loc(escBad.at), escBad.en) : invalidCharError(source, at, positions(source));
   try {
     parseSource(esc.text.slice(0, cut));
   } catch (e) {
     if (!(e instanceof JSSyntaxError) || CUT.has(e.messageEn)) throw bad;
     // 本物は、閉じていない文字列のすぐ次が書けない文字なら、その字の位置を出す（どちらも同じ文面。V8 は 1 つ先まで読んでいる）
-    if (e.openString !== undefined && nextToken(source, lineEnd(source, e.openString)) === at) throw bad;
+    // 「\」の後が u でないもの（`"a\n\x`）は、文字列の行（P2-020）
+    if (e.openString !== undefined && nextToken(source, lineEnd(source, e.openString)) === cut && !(source[cut] === '\\' && source[cut + 1] !== 'u')) throw bad;
     throw e;
   }
   throw bad;
