@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import { runNodeReal, nodeStates } from './tools/node-oracle.js';
 import { topLevelNames } from './tools/declared.js';
 import { stateChanges, stopPoints } from './tools/state-changes.js';
-import { runNext } from './tools/next-js.js';
+import { runNext, runPlain } from './tools/next-js.js';
 import { JSDebugger, ExecutionError, snapshotClone } from '../src/engine/debugger.js';
 import { Interpreter, MAX_CALL_DEPTH, isFatal } from '../src/engine/interpreter.js';
 import { Recorder } from '../src/core/index.js';
@@ -22,15 +22,29 @@ import { parse } from '../src/engine/parse.js';
  * @param {string} name
  * @param {(same: (src: string) => void) => void} fn
  */
+/** これより評価の回数が少ない例は、記録しても（JSDebugger）出力・例外が同じことも確かめる（HAR-003） */
+export const RECORD_CHECK_STEPS = 20_000;
+
 const compareTest = (name, fn) => test(name, () => {
   const diffs = [];
   fn((src) => {
     const real = runNodeReal(src);
-    const mine = runNext(src);
+    // 記録しないで動かして本物と比べる（深い再帰を記録すると 1 例に 1 分かかる。HAR-003）。評価の回数の上限で止まったら、記録して動かす
+    const plain = runPlain(src);
+    const mine = plain.limited ? runNext(src) : plain;
     try {
       assert.deepEqual({ logs: mine.logs, error: mine.error }, { logs: real.logs, error: real.error });
     } catch (e) {
       diffs.push(`${src}\n${e.message}`);
+    }
+    // 小さな例は、記録しても同じ（学生が見るのは記録した結果）
+    if (!plain.limited && plain.steps < RECORD_CHECK_STEPS) {
+      const rec = runNext(src);
+      try {
+        assert.deepEqual({ logs: rec.logs, error: rec.error }, { logs: plain.logs, error: plain.error });
+      } catch (e) {
+        diffs.push(`記録すると違う：${src}\n${e.message}`);
+      }
     }
   });
   assert.deepEqual(diffs, [], diffs.join('\n\n'));

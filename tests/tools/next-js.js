@@ -6,6 +6,8 @@
  */
 import { JSDebugger, ExecutionError } from '../../src/engine/debugger.js';
 import { errorInfo } from '../../src/engine/errors.js';
+import { Interpreter } from '../../src/engine/interpreter.js';
+import { parse } from '../../src/engine/parse.js';
 
 /** 捕まえなかった例外を、本物の側（node-oracle.js の describe）と同じ形にする */
 export function describeError(e) {
@@ -29,5 +31,33 @@ export function runNext(src, { maxSteps = 100_000 } = {}) {
   } catch (e) {
     if (e instanceof ExecutionError) return { logs: e.partialOutput, error: describeError(e.cause), trace: e.partialTrace };
     return { logs: [], error: describeError(e), trace: [] };   // 構文エラー（JSSyntaxError）
+  }
+}
+
+/**
+ * 記録しないで動かす（HAR-003）。出力と例外だけを比べるテスト（engine-eval の compareTest）が使う。
+ * 記録（JSDebugger）はイベントごとにスコープを写すので、深い再帰（呼び出しの深さの上限 3000）では写す量が深さの 2 乗で増え、
+ * 1 例に 1 分かかる。記録しなければ 1 秒足らず。
+ * steps は評価の回数。limited は評価の回数の上限（maxSteps）で止まったこと（呼んだ側は、記録して動かし直す）
+ * @param {string} src
+ * @param {{ maxSteps?: number }} [opts]
+ * @returns {{ logs: {level: string, text: string}[], error: object|null, steps: number, limited: boolean }}
+ */
+export function runPlain(src, { maxSteps = 10_000_000 } = {}) {
+  let interp;
+  try {
+    interp = new Interpreter(parse(src), src, { maxSteps });
+  } catch (e) {
+    return { logs: [], error: describeError(e), steps: 0, limited: false };   // 構文エラー（JSSyntaxError）
+  }
+  try {
+    interp.run();
+    return { logs: interp.output, error: null, steps: interp.steps, limited: false };
+  } catch (e) {
+    const limited = e instanceof Error && e.message.startsWith('[MaxSteps]');
+    let error;
+    // 文字列にできない値（Object.create(null)）の拒否は、文字列にする所の TypeError を結果にする（runNext の ExecutionError と同じ。本物もこの文面）
+    try { error = describeError(e); } catch (e2) { error = describeError(e2); }
+    return { logs: interp.output, error, steps: interp.steps, limited };
   }
 }
