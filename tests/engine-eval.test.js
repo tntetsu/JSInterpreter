@@ -480,12 +480,69 @@ test('まだ扱わない構文・組み込みは JSUnsupportedError（違いの�
   unsupported('async function f() {}\nf();', 'async function');
   unsupported('function* g() {}\ng();', 'function*');
   unsupported('const o = { a: 1 };\nfor await (const x of o) {}', 'for await');
-  unsupported('const a = [1]; [a.x] = [1]; tag`x`;', 'TaggedTemplateExpression');
-  unsupported('let x; [x = 1] = [];\n({ x } = {});\n({ a: x } = { a: 1 });\nfor ([x] of [[1]]) {}\n[...x] = [1];\n({ ...x } = {});\nlabel: { }\nx = tag`y`;', 'TaggedTemplateExpression');
+  unsupported('const a = [1]; [a.x] = [1]; setTimeout;', 'setTimeout');
+  unsupported('let x; [x = 1] = [];\n({ x } = {});\n({ a: x } = { a: 1 });\nfor ([x] of [[1]]) {}\n[...x] = [1];\n({ ...x } = {});\nlabel: { }\nx = setTimeout;', 'setTimeout');
   assert.equal(isFatal(new JSUnsupportedError('x', null)), true);
   assert.equal(isFatal(new RangeError('[MaxSteps] x')), true);
   assert.equal(isFatal(new Error('評価器の誤り：x')), true);
   assert.equal(isFatal(new TypeError('x')), false);
+});
+
+compareTest('残りの構文（P2-107）：タグ付きテンプレート・String.raw・new.target・ラベルの付いた関数・カンマとかっこの中の名前・debugger', (same) => {
+  const show = 'function show(s, ...v) { console.log(JSON.stringify(s), JSON.stringify(s.raw), v, Object.isFrozen(s), Object.isFrozen(s.raw), Object.keys(s), Array.isArray(s.raw)); return v.length; }\n';
+  for (const t of ['show`a${1}b${2}c`', 'show``', 'show`${1}`', 'show`\\n\\t${"x"}\\u0041\\x41`', 'show`\\unicode${1}\\xz`', 'show`\\u{110000}`', 'show`a\r\nb\rc`',
+    'show`\\01`', 'console.log(show`a${show`b`}c`)', "show`${[1, 2]}${{ a: 1 }}`"]) {
+    same(show + t + ';');
+  }
+  same("console.log(String.raw`C:\\new\\${1}x`, String.raw`\\u{`, String.raw({ raw: ['a', 'b', 'c'] }, 1, 2, 3), String.raw``);");
+  // 同じ場所なら同じ配列（関数を何度呼んでも・ループでも）。場所が違えば、同じ文字でも違う配列
+  same('const id = (s) => s;\nconst list = [];\nfor (let i = 0; i < 3; i++) list.push(id`x${i}`);\nconsole.log(list[0] === list[2], id`x` === id`x`);\nfunction f() { return id`q`; }\nconsole.log(f() === f());');
+  // タグの this・タグにできるもの
+  same('const o = { k: 2, m(s, x) { return this.k * x; } };\nconsole.log(o.m`${5}`, o["m"]`${3}`);');
+  same('function t() { "use strict"; return this; }\nconsole.log(t`a`);');
+  same('class A { static tag(s) { return this.name + s[0]; } }\nclass B extends A { static go() { return super.tag`z`; } }\nconsole.log(B.go());');
+  same('const mk = (p) => (s, ...v) => p + s.raw.join("_") + v.join("");\nconsole.log(mk("<")`a${1}b`);');
+  same('const f = function (s) { return s.length; };\nconsole.log(f`a${1}b${2}`, (0, f)`x`);');
+  // 順番：タグ → 式の値 → 呼ぶ（タグが関数でないと、式を評価してから TypeError）
+  same('const log = (x) => { console.log("eval", x); return x; };\nconst o = { get t() { console.log("tag"); return 1; } };\no.t`${log(1)}${log(2)}`;');
+  for (const t of ['const x = 1; x`a`', 'const o = {}; o.p`a${1}`', 'const o = {}; o.p.q`a`', '1`a`', 'const f = () => 1; f()`a`', 'null`a`', 'undefinedName`a`',
+    'try { 1`a`; } catch (e) { console.log(e.name, e.message); }']) {
+    same(t);
+  }
+  same('function boom(s) { throw new RangeError(s[0]); }\ntry { boom`bad`; } catch (e) { console.log(e.name, e.message); }\nboom`again`;');
+  // new.target（ふつうの関数・アロー関数の中・組み込みから呼ばれた関数・Reflect.construct）
+  same('function W() { console.log(new.target === W, typeof new.target); }\nW();\nnew W();\n[1].forEach(W);\nW.call({});');
+  same('function O() { const a = () => () => new.target; return { r: a()() === O }; }\nconsole.log(new O().r, O().r);');
+  same('function P() { return new.target; }\nclass Q {}\nconsole.log(Reflect.construct(P, [], Q) === Q, Reflect.construct(P, []) === P);');
+  same('function R() { this.t = new.target?.name ?? "none"; }\nconsole.log(new R().t);\nconst r = {}; R.call(r); console.log(r.t);');
+  // ラベルの付いた関数の宣言（strict でないときだけ書ける。巻き上げる）
+  same('console.log(typeof lf);\na: b: function lf() { return 1; }\nconsole.log(lf());');
+  same('function outer() { x: function inner() { return 2; } return inner(); }\nconsole.log(outer());');
+  same('{ lbl: function blockFn() { return 3; } }\nconsole.log(typeof blockFn);');
+  // 名前の推論（かっこはそのまま付く。カンマ・条件・論理の右は付かない）
+  same('const a = (function () {});\nconst b = (0, function () {});\nconst c = (() => {});\nconst d = (1, () => {});\nconst e = true ? () => {} : 0;\nconst f = 0 || function () {};\nconst g = ((class {}));\nconst h = (0, class {});\nconsole.log([a, b, c, d, e, f, g, h].map((x) => JSON.stringify(x.name)).join(" "));');
+  same('let p; p = (() => {}); let q; q = (0, () => {}); const o = { r: (() => {}), s: (0, () => {}) };\nconsole.log(JSON.stringify([p.name, q.name, o.r.name, o.s.name]));');
+  same('const { k = (function () {}) } = {}; const [m = (0, () => {})] = [];\nlet n; n ??= (() => {});\nconsole.log(JSON.stringify([k.name, m.name, n.name]));');
+  // debugger 文（デバッガーをつないでいなければ何もしない）
+  same('let i = 0;\ndebugger;\ni++;\nif (i) debugger;\nconsole.log(i);');
+});
+
+test('残りの構文（P2-107）：タグが関数でないときの日本語の説明と場所。変数の状態の変化が本物と同じ', () => {
+  try {
+    new JSDebugger('const n = 3;\nn`x${1}`;\n');
+    assert.fail('例外が出ない');
+  } catch (e) {
+    assert.ok(e instanceof ExecutionError);
+    assert.equal(e.cause.message, 'n is not a function');
+    assert.match(e.messageJa, /n は関数ではないので、タグ（n`…`）にできません/);
+    assert.equal(errorInfo(e.cause).loc.line, 2);
+  }
+  const src = 'function tag(s, ...v) {\n  const joined = s.raw.join("+");\n  return joined + v.length;\n}\nconst r1 = tag`a${1}b`;\nfunction Make() {\n  const seen = new.target === Make;\n  this.seen = seen;\n}\nconst m = new Make();\nlbl: function later() { return 1; }\nconst r2 = later();\n';
+  const names = topLevelNames(src);
+  const real = nodeStates(src, names.globals).changes;
+  const mine = stateChanges(runNext(src).trace, names, stopPoints(parse(src)));
+  assert.ok(real.length > 5);
+  assert.deepEqual(mine, real);
 });
 
 test('JSDebugger：今の JS 版と同じ API でステップ実行できる（記録の形）', () => {

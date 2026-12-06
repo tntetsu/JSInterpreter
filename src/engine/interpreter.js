@@ -16,7 +16,7 @@
  *   派生クラスの this は、super(...) を呼ぶまで TDZ（関数のスコープの thisValue）
  *
  * まだ扱わないもの（扱うと JSUnsupportedError。違いの一覧の D-013）：ジェネレーター・async／await・Promise・setTimeout・
- * タグ付きテンプレート・with・import／export など。進捗（docs/progress.md）の項目で足していく。
+ * with・import／export など。進捗（docs/progress.md）の項目で足していく。
  */
 import { drive, ReturnSignal, BreakSignal, ContinueSignal } from '../core/index.js';
 import { Env, TDZ } from './environment.js';
@@ -254,6 +254,8 @@ export class Interpreter {
     this.callDepth = 0;
     /** 出力（console の呼び出し・process.stdout.write ごとに { level, text }。write は level 'write'） */
     this.output = [];
+    /** タグ付きテンプレートの文字列の配列（書いた場所 → 配列。同じ場所なら同じ物） */
+    this.templateObjects = new WeakMap();
     this.globalObject = this.makeGlobalObject();
     this.global = new Env(null, 'global', { strict: hasUseStrict(ast.body), thisValue: this.globalObject });
   }
@@ -1402,6 +1404,9 @@ const HANDLERS = {
     return undefined;
   },
 
+  /** debugger 文（本物は、デバッガーをつないでいなければ何もしない） */
+  * DebuggerStatement() { return undefined; },
+
   * ReturnStatement(n, env) {
     throw new ReturnSignal(n.argument ? yield this.ev(n.argument, env) : undefined);
   },
@@ -1703,6 +1708,37 @@ const HANDLERS = {
     const r = yield this.call(fn, thisArg, args, n);
     if (ERROR_CTORS.has(fn)) attachLoc(r, n.loc);
     return r;
+  },
+
+  /**
+   * タグ付きテンプレート（tag`a${x}b`）。タグを呼び出しと同じに読み（o.m`…` の this は o）、文字列の配列と式の値を渡す。
+   * 文字列の配列（raw を持ち、どちらも凍らせる）は、書いた場所ごとに 1 つ（同じ場所を何度通っても同じ物。本物と同じ）
+   */
+  * TaggedTemplateExpression(n, env) {
+    const tag = n.tag;
+    let thisArg, fn;
+    if (tag.type === 'MemberExpression') {
+      const ref = yield this.evRef(tag, env);
+      thisArg = ref.obj;
+      fn = yield this.refGet(ref, tag);
+    } else {
+      fn = yield this.ev(tag, env);
+    }
+    let strings = this.templateObjects.get(n.quasi);
+    if (!strings) {
+      strings = n.quasi.quasis.map(q => q.value.cooked ?? undefined);   // 誤ったエスケープは undefined
+      const raw = Object.freeze(n.quasi.quasis.map(q => q.value.raw));
+      Object.defineProperty(strings, 'raw', { value: raw });
+      Object.freeze(strings);
+      this.templateObjects.set(n.quasi, strings);
+    }
+    const args = [strings];
+    for (const e of n.quasi.expressions) args.push(yield this.ev(e, env));
+    if (typeof fn !== 'function') {
+      const what = this.callPrinter(tag);
+      throw runtimeError(TypeError, `${what} is not a function`, `${what} は関数ではないので、タグ（${what}\`…\`）にできません`, n.loc);
+    }
+    return yield this.call(fn, thisArg, args, n);
   },
 
   * NewExpression(n, env) {

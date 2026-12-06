@@ -146,7 +146,8 @@
 ### D-013 新しい JS 版がまだ扱わない構文・組み込み
 
 - 新しい JS 版（Phase 2 の骨組み。2026-12-06）は、まだ作っていない構文・組み込みに来ると、`UnsupportedError`（`… is not supported yet`・日本語は「… はまだ対応していません」）で止まる。利用者の `try … catch` では捕まえない
-- 今あるもの：`function*`・`yield`（Phase 3）、`async`・`await`・`Promise`・`setTimeout`（Phase 4）、タグ付きテンプレート、`with`、`eval`・`Function`、DOM（`document`・`window`）
+- 今あるもの：`function*`・`yield`（Phase 3）、`async`・`await`・`Promise`・`setTimeout`（Phase 4）、`with`、`eval`・`Function`、DOM（`document`・`window`）。
+  タグ付きテンプレート（`String.raw` を含む）と `debugger` 文は P2-107 で作り、なくなった（2026-12-06）
 - 194 本では、async 2 本（`tests/cases/13_async_order.js` も）。クラス（宣言と式・`extends` と `super`・`static`・getter／setter・フィールド・`#private`・`new.target`）は P2-101 で作り、なくなった（2026-12-06）
 - 分け方：新しく作った所の誤り（直す）。進捗（[progress.md](progress.md)）の項目で作り、なくなったら「なくなった」と書く
 
