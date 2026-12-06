@@ -97,12 +97,12 @@ const EXPECTED = {
   '06_while_break.js': [], '07_closure.js': [],
   '08_runtime_error.js': ['D-001'], '09_try_catch.js': ['D-001'], '10_class.js': ['D-009'],
   '11_hoisting.js': ['D-007'], '12_array_holes.js': ['D-008'], '13_async_order.js': ['D-010'],
-  '14_sloppy_mode.js': ['D-012'], '15_use_strict.js': [],
+  '14_sloppy_mode.js': ['D-012'], '15_use_strict.js': [], '16_class_features.js': ['D-001', 'D-009'],
 };
 
 /** tests/cases の例ごとの、新しい JS 版の違い（違いの一覧の番号）。空 = 本物と同じ（出力・例外・変数の状態の変化） */
 const EXPECTED_NEXT = {
-  '10_class.js': ['D-013'], '13_async_order.js': ['D-013'],
+  '13_async_order.js': ['D-013'],
 };
 
 const ENGINES = [

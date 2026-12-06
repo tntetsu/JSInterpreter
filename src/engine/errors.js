@@ -32,9 +32,17 @@ export function errorInfo(e) {
   return (e !== null && typeof e === 'object' && INFO.get(e)) || null;
 }
 
-/** 例外に場所を付ける（もう付いていれば変えない）。stack も「名前: 文面」と場所にする（ホストの評価器の場所を見せない） */
+/**
+ * 例外に場所を付ける（もう付いていれば変えない。場所のないもの（組み込みから呼ばれて、呼んだ所がまだ分からない）には付ける）。
+ * stack も「名前: 文面」と場所にする（ホストの評価器の場所を見せない）
+ */
 export function attachLoc(e, loc, messageJa = null) {
-  if (!(e instanceof Error) || INFO.has(e)) return e;
+  if (!(e instanceof Error)) return e;
+  const info = INFO.get(e);
+  if (info) {
+    info.loc ??= loc;
+    return e;
+  }
   INFO.set(e, { messageJa, loc });
   Object.defineProperty(e, 'stack', { value: `${e.name}: ${e.message}`, writable: true, configurable: true, enumerable: false });
   return e;

@@ -7,7 +7,9 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { runNodeReal } from './tools/node-oracle.js';
+import { runNodeReal, nodeStates } from './tools/node-oracle.js';
+import { topLevelNames } from './tools/declared.js';
+import { stateChanges, stopPoints } from './tools/state-changes.js';
 import { runNext } from './tools/next-js.js';
 import { JSDebugger, ExecutionError, snapshotClone } from '../src/engine/debugger.js';
 import { Interpreter, MAX_CALL_DEPTH, isFatal } from '../src/engine/interpreter.js';
@@ -257,21 +259,112 @@ test('日本語の説明：評価器が作る例外は、英語は本物と同�
   assert.equal(errorInfo(null), null);
 });
 
+compareTest('クラス（P2-101）：宣言と式・constructor・extends と super・static・getter／setter・フィールド・#private・new.target・例外の文面', (same) => {
+  same("class A{}; A()");
+  same("class A{}; class B extends A{constructor(){this.x=1}}; new B()");
+  same("class A{}; class B extends A{constructor(){}}; new B()");
+  same("class A{}; class B extends A{constructor(){super();super()}}; new B()");
+  same("class A{}; class B extends A{constructor(){super(); return 1}}; new B()");
+  same("class A{#x=1; static g(o){return o.#x}}; A.g({})");
+  same("class A{#x=1; static s(o){o.#x=2}}; A.s({})");
+  same("class A{#m(){} static g(o){return o.#m()}}; A.g({})");
+  same("class A{#m(){} static g(o){o.#m=1}}; A.g({})");
+  same("class A{get #a(){return 1} static g(o){o.#a=1}}; A.g(new A)");
+  same("class A{set #a(v){} static g(o){return o.#a}}; A.g(new A)");
+  same("class A{#x=1; static h(o){return #x in o}}; console.log(A.h(new A), A.h({}))");
+  same("class B extends 3{}");
+  same("function f(){}; f.prototype=3; class B extends f{}");
+  same("class A{static s=2; m(){}}; class B extends A{}; console.log(A, B, new B(), [A])");
+  same("class A{constructor(){this.a=1}}; const o=new A; console.log(o, typeof A, Object.keys(A.prototype))");
+  same("const C=class{}; console.log(C, class{}, new C)");
+  same("class A extends null{}; console.log(A); new A");
+  same("console.log(new (class X extends Array{})(3))");
+  same("class A{m(){return new.target}}; console.log(new A().m())");
+  same("function F(){console.log(new.target===F)}; new F(); F()");
+  same("class A { x = this.constructor.name; }; class B extends A {}; console.log(new B().x)");
+  same("class A { static m(){return \"A\"} }; class B extends A { static m(){return super.m()+\"B\"} }; console.log(B.m())");
+  same("const o={m(){return super.toString===Object.prototype.toString}}; console.log(o.m())");
+  same("class A{constructor(){ console.log(new.target.name) }}; class B extends A{}; new B");
+  same("class A{m(){}}; new (new A().m)()");
+  same("class A{static #m(){} static g(o){return o.#m()}}; A.g({})");
+  same("class A{#x; static g(o){return o.#x}}; A.g(null)");
+  same("class A{#x; static g(o){return o.#x}}; A.g(1)");
+  same("class A{m(){ return super.nope() }}; new A().m()");
+  same("class A{#m(){} g(){ return this.#x }}");
+  same("class A{#m=1; g(){ return this.#m() }}; new A().g()");
+  same("class A{#m(){} static s(o){ o.#m = 1 }}; A.s(new A)");
+  same("class B extends undefined{}");
+  same("class B extends ({}){}");
+  same("new (class A extends null{})");
+  same("class A{}; const a = new A; a()");
+  same("A; class A{}");
+  same("class A{ x = 1; y = this.x + 1; static z = A.name; static { this.w = this.z + \"!\" } }; console.log(new A, A)");
+  same("class A{ static f = () => this.name }; console.log(A.f())");
+  same("const o = { C: class {} }; console.log(o.C.name, (class {}).name)");
+  same("class A { get v(){return 1} set v(x){} static get s(){return 2}}; console.log(new A().v, A.s, Object.getOwnPropertyNames(A.prototype))");
+  same("class A { [\"a\"+1](){return 1} }; console.log(new A().a1())");
+  same("class A { constructor(){ return {z:1} } }; console.log(new A)");
+  same("class A { m(){} }; console.log(A.prototype.m, new A().m.name, A.name, A.length)");
+  same("class A { constructor(x) { this.x = x; } get2() { return this.x * 2; } }\nclass B extends A { constructor() { super(5); this.y = [1]; } }\nconst b = new B();\nconsole.log(b.get2(), b);");
+  same("class Counter { #n = 0; inc() { this.#n++; this.#n += 2; return this.#n; } static #make() { return new Counter(); } static make() { return Counter.#make(); } get n() { return this.#n; } set n(v) { this.#n = v; } }\nconst c = Counter.make(); c.inc(); console.log(c.inc(), c.n); c.n = 10; console.log(c.n, c);");
+  same("class A { #a = 1; get #v() { return this.#a; } set #v(x) { this.#a = x * 10; } run() { this.#v = 3; this.#v += 1; return this.#v; } }\nconsole.log(new A().run());");
+  same("class P { hi() { return 'P'; } }\nclass Q extends P { hi() { const f = () => super.hi(); return f() + 'Q'; } }\nconsole.log(new Q().hi(), Q.name, new Q() instanceof P);");
+  same("class A { constructor() { console.log(new.target.name); } }\nclass B extends A {}\nnew B(); new A();");
+  same("class E extends Error { constructor(m) { super(m); this.name = 'E'; } }\ntry { throw new E('boom'); } catch (e) { console.log(e.message, e instanceof E, e instanceof Error, e.name); }");
+  same("class L extends Array { sum() { return this.reduce((a, b) => a + b, 0); } }\nconst l = new L(); l.push(1, 2, 3); console.log(l.sum(), l.length);");
+  same("class A { static count = 0; constructor() { A.count++; } }\nnew A(); new A(); console.log(A.count, A);");
+  same("class A { m() { return 1; } }\nconst a = new A();\nconsole.log(typeof A, a.m === A.prototype.m, Object.keys(a));\nA();");
+  same("function F(x) { this.x = x; }\nF.prototype.get = function () { return this.x; };\nclass G extends F { constructor() { super(7); } }\nconsole.log(new G().get());");
+  same("class A { toString() { return 'A!'; } }\nconsole.log(`${new A()}`, String(new A()));");
+  same("const obj = { greet() { return 'hi ' + super.toString.call(this).length; } };\nconsole.log(obj.greet());");
+  same("class Animal { constructor(name) { this.name = name; } speak() { return this.name + ' speaks'; } }\nclass Dog extends Animal { speak() { return super.speak() + ' loudly'; } }\nconst ds = [new Dog('Rex'), new Animal('Cat')].map(d => d.speak());\nconsole.log(ds);");
+  same("class A { constructor() { this.x = 1; } }\nclass B extends A { constructor() { this.y = 2; super(); } }\nnew B();");
+  same("class Base { constructor(o) { return o; } }\nclass Stamp extends Base { #x = 1; }\nconst o = {};\nnew Stamp(o);\nnew Stamp(o);");
+  same("class Base { constructor(o) { return o; } }\nclass Stamp extends Base { #m() {} }\nconst o = {};\nnew Stamp(o);\nnew Stamp(o);");
+  same("class A {}\nconsole.log(Reflect.construct(A, []));\n[1].map(A);");
+  same("class A { set x(v) { console.log(\"set\", v); } }\nclass B extends A { m() { super.x = 5; super.y = 6; return this.y; } }\nconsole.log(new B().m());");
+  same("class A { set x(v) { throw new RangeError(\"bad \" + v); } }\nclass B extends A { m() { super.x = 1; } }\nnew B().m();");
+  same("class A { get g() { return undefined.p; } }\nclass B extends A { m() { return super.g; } }\nnew B().m();");
+  same("class A { #x = 1; static s(o) { o.#x = 2; } }\nA.s(null);");
+  same("class A extends null { m() { return super.x; } }\nA.prototype.m.call({});");
+});
+
+test('クラス（P2-101）：変数の状態の変化の深さが本物と同じ（書かない constructor・フィールドの初期化・静的な初期化は、本物と同じく 1 段深い関数）', () => {
+  const diffs = [];
+  const same = (src) => {
+    const names = topLevelNames(src);
+    const real = nodeStates(src, names.globals).changes;
+    const mine = stateChanges(runNext(src).trace, names, stopPoints(parse(src)));
+    if (JSON.stringify(mine) !== JSON.stringify(real)) diffs.push(`${src}\n  mine: ${mine.join(' ')}\n  real: ${real.join(' ')}`);
+  };
+  same("let s0 = 0;\nfunction f(v) { const q = v; return q; }\nclass A { x = f(1); static y = f(2); static { const z = f(3); } }\nnew A();");
+  same("let s0 = 0;\nfunction f(v) { const q = v; return q; }\nclass A { x = f(1); constructor() { const k = 1; } }\nclass B extends A { y = f(2); }\nnew B();");
+  same("class A { get v() { const g = 1; return g; } }\nconst a = new A();\nconst r = a.v;");
+  same("let s = 0;\nfunction f(v) { const q = v; return q; }\nclass A { static y = f(2); static { const z = f(3); s = z; } }\nconsole.log(s);");
+  same("let s = 0;\nclass A { static { let z = 3; s = z; } static m() { const w = 1; return w; } }\nA.m();");
+  same("let s = 0;\nclass A { #p = 1; constructor(a) { const t = a; } }\nclass B extends A { constructor(b) { const u = b; super(u + 1); } }\nnew B(1);");
+  same("class A { constructor(n) { this.n = n; } }\nclass B extends A {}\nclass C extends B {}\nconst c = new C(3);");
+  assert.deepEqual(diffs, [], diffs.join('\n\n'));
+});
+
+test('クラス（P2-101）：フィールドの初期化で new を続けると、呼び出しの深さの上限で止まる（書かない constructor・初期化の関数も 1 段と数える）', () => {
+  const r = runNext('class A { x = new A(); }\nnew A();');
+  assert.equal(r.error?.name, 'RangeError');
+  assert.equal(r.error.message, 'Maximum call stack size exceeded');
+});
+
 test('まだ扱わない構文・組み込みは JSUnsupportedError（違いの一覧の D-013）。利用者の try … catch では捕まえない', () => {
   const unsupported = (src, what) => {
     const r = runNext(src);
     assert.deepEqual(r.error?.name, 'UnsupportedError', src);
     assert.equal(r.error.message, `${what} is not supported yet`, src);
   };
-  unsupported('class A {}', 'ClassDeclaration');
   unsupported('try { setTimeout(() => {}, 0); } catch (e) { console.log("caught"); }', 'setTimeout');
   unsupported('async function f() {}\nf();', 'async function');
   unsupported('function* g() {}\ng();', 'function*');
   unsupported('const o = { a: 1 };\nfor await (const x of o) {}', 'for await');
-  unsupported('const o = { f() { return super.x; } };\no.f();', 'super');
-  unsupported('const o = { f() { return super.x(); } };\no.f();', 'super');
   unsupported('const a = [1]; [a.x] = [1]; tag`x`;', 'TaggedTemplateExpression');
-  unsupported('let x; [x = 1] = [];\n({ x } = {});\n({ a: x } = { a: 1 });\nfor ([x] of [[1]]) {}\n[...x] = [1];\n({ ...x } = {});\nlabel: { }\nx = class {};', 'ClassExpression');
+  unsupported('let x; [x = 1] = [];\n({ x } = {});\n({ a: x } = { a: 1 });\nfor ([x] of [[1]]) {}\n[...x] = [1];\n({ ...x } = {});\nlabel: { }\nx = tag`y`;', 'TaggedTemplateExpression');
   assert.equal(isFatal(new JSUnsupportedError('x', null)), true);
   assert.equal(isFatal(new RangeError('[MaxSteps] x')), true);
   assert.equal(isFatal(new Error('評価器の誤り：x')), true);

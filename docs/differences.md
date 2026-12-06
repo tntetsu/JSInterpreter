@@ -27,11 +27,11 @@
 | D-006 | 終わらないプログラムを、ステップ数の上限で止める | 意図した違い（残す） | 1 | 今の JS 版と同じ（上限 10 万） | |
 | D-007 | 関数の宣言を巻き上げない | 今の JS 版の不具合 | 4 | 本物と同じ（骨組み） | |
 | D-008 | 配列の穴（`empty`）を `undefined` で埋める | 今の JS 版の不具合 | 11 | 本物と同じ（骨組み。変数の写しも穴を残す） | |
-| D-009 | クラス：`constructor` を書かない子クラスが親の `constructor` を呼ばない ほか | 今の JS 版の不具合 | 3 | まだ（Phase 2） | |
+| D-009 | クラス：`constructor` を書かない子クラスが親の `constructor` を呼ばない ほか | 今の JS 版の不具合 | 3 | 本物と同じ（P2-101） | |
 | D-010 | `async`／`await`・`Promise` の順、`setTimeout` がない | 今の JS 版の不具合 | 1 | まだ（Phase 4） | |
 | D-011 | `let = 5;`（`let` を名前に使う）を構文エラーにする | 今の JS 版の不具合 | 0 | 本物と同じ（ADR-101 の回避 8） | 本物に合わせる（2026-12-06。はじめの「構文エラーのまま」から変更） |
 | D-012 | strict でないモードがない（宣言していない変数への代入・関数の `this`） | 今の JS 版の不具合 | 1 | 本物と同じ（骨組み。残りは進捗の項目） | 本物に合わせる：両方のモードを扱う（2026-12-06） |
-| D-013 | 新しい JS 版がまだ扱わない構文・組み込み（クラス・ジェネレーター・async など） | 新しく作った所の誤り（直す） | 5 | 進捗（progress.md）の項目で作る | |
+| D-013 | 新しい JS 版がまだ扱わない構文・組み込み（ジェネレーター・async など。クラスは P2-101 で作った） | 新しく作った所の誤り（直す） | 2 | 進捗（progress.md）の項目で作る | |
 | D-014 | `console.log` に例外を渡したときの書き方（本物は呼び出しの場所 `stack` も書く） | 田中さんが選ぶ | 0 | `[TypeError: …]`（場所を書かない） | |
 
 ## 3. 1 件ずつ
@@ -109,7 +109,8 @@
 - 例：`class A { constructor(n) { this.n = n; } }\nclass B extends A {}\nconsole.log(new B(1).n);`
   - 本物：`1`（`constructor` を書かない子クラスは、親の `constructor` を同じ引数で呼ぶ）
   - 今の JS 版：`undefined`
-- ほかに：変数の表示に `__super__`・`super` が出る。`constructor` の中が呼び出しの深さ 0 になる（本物は、呼んだ所より 1 つ深い）（`tests/cases/10_class.js`）
+- ほかに：変数の表示に `__super__`・`super` が出る。`constructor` の中が呼び出しの深さ 0 になる（本物は、呼んだ所より 1 つ深い）（`tests/cases/10_class.js`）。今の JS 版はクラスのフィールド（`x = 1`・`static x = 1`・`#x`）を読めない（`tests/cases/16_class_features.js` はフィールドを使わない形にした）
+- 新しい JS 版は P2-101（2026-12-06）で本物と同じにした。本物は、書かない `constructor`・フィールドの初期化・静的な初期化も 1 段深い関数として呼ぶので、新しい JS 版も同じ深さで数える
 - 分け方：今の JS 版の不具合（本物に合わせる）
 
 ### D-010 `async`／`await`・`Promise` の順と `setTimeout`
@@ -144,8 +145,8 @@
 ### D-013 新しい JS 版がまだ扱わない構文・組み込み
 
 - 新しい JS 版（Phase 2 の骨組み。2026-12-06）は、まだ作っていない構文・組み込みに来ると、`UnsupportedError`（`… is not supported yet`・日本語は「… はまだ対応していません」）で止まる。利用者の `try … catch` では捕まえない
-- 今あるもの：クラス（`ClassDeclaration`・`ClassExpression`・`super`・`#private`）、`function*`・`yield`（Phase 3）、`async`・`await`・`Promise`・`setTimeout`（Phase 4）、タグ付きテンプレート、`with`、`eval`・`Function`、DOM（`document`・`window`）
-- 194 本では、クラス 3 本・async 2 本（`tests/cases/10_class.js`・`13_async_order.js` も）
+- 今あるもの：`function*`・`yield`（Phase 3）、`async`・`await`・`Promise`・`setTimeout`（Phase 4）、タグ付きテンプレート、`with`、`eval`・`Function`、DOM（`document`・`window`）
+- 194 本では、async 2 本（`tests/cases/13_async_order.js` も）。クラス（宣言と式・`extends` と `super`・`static`・getter／setter・フィールド・`#private`・`new.target`）は P2-101 で作り、なくなった（2026-12-06）
 - 分け方：新しく作った所の誤り（直す）。進捗（[progress.md](progress.md)）の項目で作り、なくなったら「なくなった」と書く
 
 ### D-014 `console.log` に例外を渡したときの書き方

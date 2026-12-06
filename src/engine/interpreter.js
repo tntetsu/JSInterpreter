@@ -11,7 +11,11 @@
  * - 例外は、本物（V8）と同じ英語の文面のホストの例外（TypeError など）。日本語の説明と場所は errors.js の errorInfo（決定 4）
  * - strict のモードと strict でないモードを、スコープの印（Env.strict）で分ける（決定 7）
  *
- * まだ扱わないもの（扱うと JSUnsupportedError。違いの一覧の D-013）：クラス・ジェネレーター・async／await・Promise・setTimeout・
+ * クラス：クラスはホストの関数（FUNCS の kind 'class'）。プロトタイプの鎖・静的なメンバーはホストのオブジェクトにそのまま作る。
+ *   #private は、クラスごとの名前の表（Env.privateNames）と WeakMap に置く（ホストのオブジェクトのキーにしない。inspect に出ない）。
+ *   派生クラスの this は、super(...) を呼ぶまで TDZ（関数のスコープの thisValue）
+ *
+ * まだ扱わないもの（扱うと JSUnsupportedError。違いの一覧の D-013）：ジェネレーター・async／await・Promise・setTimeout・
  * タグ付きテンプレート・with・import／export など。進捗（docs/progress.md）の項目で足していく。
  */
 import { drive, ReturnSignal, BreakSignal, ContinueSignal } from '../core/index.js';
@@ -24,14 +28,21 @@ import { JSUnsupportedError, runtimeError, attachLoc, setThrowLoc } from './erro
  */
 export const MAX_CALL_DEPTH = 3000;
 
-/** 利用者の関数（ホストの関数）→ { node, closure, name, strict, kind: 'function'|'arrow'|'method' } */
+/**
+ * 利用者の関数（ホストの関数）→ { node, closure, name, strict, kind: 'function'|'arrow'|'method'|'class', home? }
+ * home はメソッドの持ち主（super.x の探し始め）。クラスは derived（extends がある）・fields（インスタンスのフィールド）・brand も持つ
+ */
 const FUNCS = new WeakMap();
 
 /** 利用者の関数の種類と名前（inspect が使う。利用者の関数でなければ null） */
 export function functionInfo(f) {
   const info = FUNCS.get(f);
-  return info ? { kind: 'function', name: f.name } : null;
+  if (!info) return null;
+  if (info.kind === 'class') return { kind: 'class', name: f.name, extends: info.derived ? Object.getPrototypeOf(f)?.name || null : null };
+  return { kind: 'function', name: f.name };
 }
+
+const isObject = (v) => v !== null && (typeof v === 'object' || typeof v === 'function');
 
 class Break extends BreakSignal { constructor(label) { super(); this.label = label; } }
 class Continue extends ContinueSignal { constructor(label) { super(); this.label = label; } }
@@ -250,9 +261,8 @@ export class Interpreter {
         else env.define(p.name, value);
         return undefined;
       case 'MemberExpression': {
-        const obj = yield this.ev(p.object, env);
-        const key = p.computed ? yield this.ev(p.property, env) : p.property.name;
-        this.setMember(obj, key, value, p, env);
+        const ref = yield this.evRef(p, env);
+        yield this.refSet(ref, value, p, env);
         return undefined;
       }
       case 'AssignmentPattern':
@@ -372,16 +382,17 @@ export class Interpreter {
       if (tok) this.rec.exit(tok, f);
       return f;
     }
+    if (name !== null && node.type === 'ClassExpression' && !node.id) this.pendingClassName = name;
     return yield this.ev(node, env);
   }
 
   /** 利用者の関数を、ホストの関数として作る */
-  makeFunction(node, closure, name = '', kind = node.type === 'ArrowFunctionExpression' ? 'arrow' : 'function') {
+  makeFunction(node, closure, name = '', kind = node.type === 'ArrowFunctionExpression' ? 'arrow' : 'function', home = undefined) {
     const interp = this;
     let f;
     if (kind === 'arrow') f = (...args) => interp.callFromHost(f, undefined, args);
     else if (kind === 'method') f = { m(...args) { return interp.callFromHost(f, this, args); } }.m;
-    else f = function (...args) { return new.target ? interp.constructFromHost(f, args) : interp.callFromHost(f, this, args); };
+    else f = function (...args) { return new.target ? interp.constructFromHost(f, args, new.target) : interp.callFromHost(f, this, args); };
     let length = 0;
     for (const p of node.params) { if (p.type === 'AssignmentPattern' || p.type === 'RestElement') break; length++; }
     Object.defineProperty(f, 'name', { value: name, configurable: true });
@@ -394,7 +405,7 @@ export class Interpreter {
     }
     const strict = closure.strict || (node.body.type === 'BlockStatement' && hasUseStrict(node.body.body));
     if (node.body.type === 'BlockStatement') FUNCTION_BODIES.add(node.body);
-    FUNCS.set(f, { node, closure: scope, name, strict, kind });
+    FUNCS.set(f, { node, closure: scope, name, strict, kind, home });
     return f;
   }
 
@@ -403,12 +414,16 @@ export class Interpreter {
     return drive(this.call(f, thisArg, args, null));
   }
 
-  constructFromHost(f, args) {
-    return drive(this.construct(f, args, null));
+  constructFromHost(f, args, newTarget = f) {
+    return drive(this.construct(f, args, null, newTarget));
   }
 
-  /** 関数を呼ぶ（利用者の関数は同じトランポリンに積む。ホストの関数はそのまま呼ぶ） */
-  * call(f, thisArg, args, callNode) {
+  /**
+   * 関数を呼ぶ（利用者の関数は同じトランポリンに積む。ホストの関数はそのまま呼ぶ）
+   * @param {Function|undefined} [newTarget] new で呼んだときの new.target
+   * @param {{ thisValue: any }|null} [ctorCtx] クラスの constructor の this（派生クラスは super(...) が入れる）
+   */
+  * call(f, thisArg, args, callNode, newTarget = undefined, ctorCtx = null) {
     const info = FUNCS.get(f);
     if (!info) {
       try {
@@ -417,6 +432,10 @@ export class Interpreter {
         if (callNode && !isFatal(e)) attachLoc(e, callNode.loc);
         throw e;
       }
+    }
+    if (info.kind === 'class' && newTarget === undefined) {
+      throw runtimeError(TypeError, `Class constructor ${f.name} cannot be invoked without 'new'`,
+        `クラス「${f.name}」は new を付けて呼び出します（new ${f.name}(…)）`, callNode?.loc ?? null);   // 組み込みから呼ばれたときは、組み込みを呼んだ所
     }
     if (info.node.generator || info.node.async) {
       throw new JSUnsupportedError(info.node.async ? 'async function' : 'function*', (callNode ?? info.node).loc);
@@ -430,10 +449,13 @@ export class Interpreter {
     if (info.kind !== 'arrow') thisValue = info.strict ? thisArg : thisArg === null || thisArg === undefined ? this.globalObject : Object(thisArg);
     const { node } = info;
     const env = new Env(info.closure, 'function', { strict: info.strict, arrow: info.kind === 'arrow', thisValue });
+    if (info.kind !== 'arrow') Object.assign(env, { home: info.home, newTarget, funcObj: f, ctorCtx });
     if (info.kind !== 'arrow' && usesArguments(node)) env.define('arguments', makeArguments(args));
     this.rec?.pushFrame({ name: info.name || '(anonymous)', loc: (callNode ?? node).loc, args: args.map(a => this.rec.clone(a)) }, env);
     this.callDepth++;
     try {
+      // 親のないクラスの constructor：フィールドは、引数を結ぶ前に作る（本物は constructor の中から初期化の関数を呼ぶ）
+      if (ctorCtx?.initBase) yield this.initFields(f, info, ctorCtx.thisValue);
       if (node.body.type !== 'BlockStatement') {
         yield this.bindParams(node, args, env);
         return yield this.ev(node.body, env);
@@ -461,13 +483,13 @@ export class Interpreter {
     }
   }
 
-  /** new で呼ぶ */
-  * construct(f, args, newNode) {
+  /** new で呼ぶ（newTarget は new.target。super(...) は子のクラスを渡す） */
+  * construct(f, args, newNode, newTarget = f) {
     const info = FUNCS.get(f);
     if (!info) {
       let obj;
       try {
-        obj = Reflect.construct(f, args);
+        obj = Reflect.construct(f, args, newTarget);
       } catch (e) {
         if (newNode && !isFatal(e)) attachLoc(e, newNode.loc);
         throw e;
@@ -475,10 +497,339 @@ export class Interpreter {
       if (newNode && ERROR_CTORS.has(f)) attachLoc(obj, newNode.loc);
       return obj;
     }
-    const proto = f.prototype !== null && (typeof f.prototype === 'object' || typeof f.prototype === 'function') ? f.prototype : Object.prototype;
-    const obj = Object.create(proto);
-    const r = yield this.call(f, obj, args, newNode);
-    return r !== null && (typeof r === 'object' || typeof r === 'function') ? r : obj;
+    if (info.kind === 'class') return yield this.constructClass(f, info, args, newNode, newTarget);
+    const obj = Object.create(protoOf(newTarget));
+    const r = yield this.call(f, obj, args, newNode, newTarget);
+    return isObject(r) ? r : obj;
+  }
+
+  // ─── クラス ─────────────────────────────────────────────────────────────────
+
+  /** クラスを new で呼ぶ */
+  * constructClass(f, info, args, newNode, newTarget) {
+    if (!info.derived) {
+      const obj = Object.create(protoOf(newTarget));
+      if (!info.node) {
+        yield this.inFrame(f.name, info.classNode.body, this.memberEnv(info.closure, obj, info.home), () => this.initFields(f, info, obj));
+        return obj;
+      }
+      const r = yield this.call(f, obj, args, newNode, newTarget, { thisValue: obj, initBase: true });
+      return isObject(r) ? r : obj;
+    }
+    // constructor を書かない子クラスは、親の constructor を同じ引数で呼ぶ（D-009）。本物は、書かなくても constructor の関数があり、呼び出しが 1 段深くなる
+    if (!info.node) {
+      return yield this.inFrame(f.name, info.classNode.body, this.memberEnv(info.closure, undefined, info.home),
+        () => this.superConstruct(f, info, args, newNode, newTarget, null));
+    }
+    const ctx = { thisValue: TDZ };
+    const r = yield this.call(f, TDZ, args, newNode, newTarget, ctx);
+    if (isObject(r)) return r;
+    if (r !== undefined) {
+      throw runtimeError(TypeError, 'Derived constructors may only return object or undefined',
+        '子のクラスの constructor が返せるのは、オブジェクトか undefined だけです', (newNode ?? info.node).loc);
+    }
+    if (ctx.thisValue === TDZ) throw superFirstError(newNode ?? info.node);
+    return ctx.thisValue;
+  }
+
+  /** 親のクラスの constructor を呼び、this を結んでフィールドを作る（super(...)）。fenv は constructor のスコープ */
+  * superConstruct(f, info, args, node, newTarget, fenv) {
+    const parent = Object.getPrototypeOf(f);
+    if (!this.isConstructorValue(parent)) {
+      // extends null のクラスの親は Function.prototype（本物の文面は null）
+      const what = parent === Function.prototype ? 'null' : describeValue(parent);
+      throw runtimeError(TypeError, `Super constructor ${what} of ${f.name || 'anonymous class'} is not a constructor`,
+        `親のクラス（${what}）は new で呼び出せません`, (node ?? info.classNode).loc);
+    }
+    const obj = yield this.construct(parent, args, node, newTarget);
+    if (fenv) {
+      if (fenv.thisValue !== TDZ) {
+        throw runtimeError(ReferenceError, 'Super constructor may only be called once', 'super(…) は 1 回だけ呼び出せます', node.loc);
+      }
+      fenv.thisValue = obj;
+      fenv.ctorCtx.thisValue = obj;
+    }
+    yield this.initFields(f, info, obj);
+    return obj;
+  }
+
+  /** 値が new で呼べるか（利用者の関数・クラスと、ホストのコンストラクター） */
+  isConstructorValue(v) {
+    if (typeof v !== 'function') return false;
+    const info = FUNCS.get(v);
+    return info ? info.kind === 'function' || info.kind === 'class' : isConstructor(v);
+  }
+
+  /** フィールドの初期化の式・静的なブロックを動かすスコープ（this と super の探し始めを持つ） */
+  memberEnv(classScope, thisValue, home) {
+    const e = new Env(classScope, 'function', { strict: true, thisValue });
+    Object.assign(e, { home, newTarget: undefined });
+    return e;
+  }
+
+  /**
+   * 利用者の関数の呼び出しと同じように、1 段深いフレームで動かす（本物が作る関数：書かない constructor・フィールドの初期化・静的な初期化）
+   * @param {() => Generator} body
+   */
+  * inFrame(name, node, env, body) {
+    if (this.callDepth >= this.maxCallDepth) {
+      throw runtimeError(RangeError, 'Maximum call stack size exceeded',
+        `関数の呼び出しが深くなりすぎました（${this.maxCallDepth.toLocaleString()} 段）。再帰が止まっていないかもしれません（止める条件を確かめます）`, node.loc);
+    }
+    this.rec?.pushFrame({ name, loc: node.loc, args: [] }, env);
+    this.callDepth++;
+    try {
+      // フレームの始まりから終わりまでを 1 つのイベントの組にする（比べる道具は、フレームの最初のイベントの組をフレームの範囲とみなす）
+      const tok = this.rec?.enter(node, env, this.depth, this.callDepth);
+      const v = yield body();
+      if (tok) this.rec.exit(tok, undefined);
+      return v;
+    } finally {
+      this.callDepth--;
+      this.rec?.popFrame();
+    }
+  }
+
+  /** インスタンスに #private のメソッドの印と、フィールドを作る（書いた順に。フィールドがあれば、本物と同じく初期化の関数のフレームで） */
+  * initFields(f, info, obj) {
+    if (info.hasPrivateMethods) {
+      if (info.brand.has(obj)) {
+        throw runtimeError(TypeError, `Cannot initialize private methods of class ${f.name} twice on the same object`,
+          `同じオブジェクトに、クラス「${f.name}」の #private のメソッドを 2 回は作れません`, info.classNode.loc);
+      }
+      info.brand.add(obj);
+    }
+    if (!info.fields.length) return;
+    const env = this.memberEnv(info.closure, obj, info.home);
+    yield this.inFrame('<instance_members_initializer>', info.classNode.body, env, function* () {
+      for (const fd of info.fields) yield this.defineField(fd, obj, env);
+    }.bind(this));
+  }
+
+  /** フィールドを 1 つ作る（fd：{ key, entry, node }。entry は #private のとき。env は this を持つスコープ） */
+  * defineField(fd, obj, env) {
+    let v;
+    if (fd.node.value) v = yield this.evNamed(fd.node.value, env, fd.fnName);
+    if (fd.entry) {
+      if (fd.entry.values.has(obj)) {
+        throw runtimeError(TypeError, `Cannot initialize #${fd.entry.name} twice on the same object`,
+          `同じオブジェクトに #${fd.entry.name} を 2 回は作れません`, fd.node.loc);
+      }
+      fd.entry.values.set(obj, v);
+      return;
+    }
+    Object.defineProperty(obj, fd.key, { value: v, writable: true, enumerable: true, configurable: true });
+  }
+
+  /** クラスを作る（宣言と式。name は名前のないクラスの式に付ける名前） */
+  * evalClass(n, env, name) {
+    const classScope = new Env(env, 'block', { strict: true });
+    if (n.id) classScope.declareConst(n.id.name, TDZ);
+    const privateNames = new Map();
+    classScope.privateNames = privateNames;
+    let protoParent = Object.prototype;
+    let ctorParent = Function.prototype;
+    if (n.superClass) {
+      const sup = yield this.ev(n.superClass, classScope);
+      if (sup === null) {
+        protoParent = null;
+      } else {
+        if (!this.isConstructorValue(sup)) {
+          const what = isObject(sup) ? objectLabel(sup).replace(/^object '(.*)'$/, '$1') : describeValue(sup);
+          throw runtimeError(TypeError, `Class extends value ${what} is not a constructor or null`,
+            `extends の後には、クラス（new で呼び出せる関数）か null を書きます（${what} は違います）`, n.superClass.loc);
+        }
+        const pp = sup.prototype;
+        if (pp !== null && !isObject(pp)) {
+          throw runtimeError(TypeError, `Class extends value does not have valid prototype property ${describeValue(pp)}`,
+            `extends の後の関数の prototype が、オブジェクトでも null でもありません`, n.superClass.loc);
+        }
+        protoParent = pp;
+        ctorParent = sup;
+      }
+    }
+    const proto = Object.create(protoParent);
+    const members = n.body.body;
+    const ctorDef = members.find(m => m.type === 'MethodDefinition' && m.kind === 'constructor');
+    const interp = this;
+    const F = function (...args) {
+      if (!new.target) return interp.callFromHost(F, this, args);   // 例外（new なしでは呼べない）
+      return interp.constructFromHost(F, args, new.target);
+    };
+    Object.setPrototypeOf(F, ctorParent);
+    let length = 0;
+    for (const p of ctorDef?.value.params ?? []) { if (p.type === 'AssignmentPattern' || p.type === 'RestElement') break; length++; }
+    Object.defineProperty(F, 'length', { value: length, configurable: true });
+    Object.defineProperty(F, 'name', { value: n.id?.name ?? name ?? '', configurable: true });
+    Object.defineProperty(F, 'prototype', { value: proto, writable: false, enumerable: false, configurable: false });
+    Object.defineProperty(proto, 'constructor', { value: F, writable: true, enumerable: false, configurable: true });
+    if (ctorDef) FUNCTION_BODIES.add(ctorDef.value.body);
+    const info = {
+      kind: 'class', node: ctorDef?.value ?? null, classNode: n, closure: classScope, name: F.name, strict: true,
+      derived: n.superClass !== null && n.superClass !== undefined, home: proto, fields: [], brand: new WeakSet(), hasPrivateMethods: false,
+    };
+    FUNCS.set(F, info);
+
+    // #private の名前を先に作る（メソッドの中から、後で書いた名前も使える）
+    for (const m of members) {
+      if (m.type === 'StaticBlock' || m.key.type !== 'PrivateIdentifier') continue;
+      const pname = m.key.name;
+      if (privateNames.has(pname)) continue;
+      const kind = m.type === 'PropertyDefinition' ? 'field' : m.kind === 'method' ? 'method' : 'accessor';
+      const entry = { name: pname, kind, className: F.name, values: new WeakMap(), fn: null, get: null, set: null };
+      entry.has = kind === 'field' ? (o) => entry.values.has(o) : m.static ? (o) => o === F : (o) => info.brand.has(o);
+      entry.isStatic = m.static;
+      if (kind !== 'field' && !m.static) info.hasPrivateMethods = true;
+      privateNames.set(pname, entry);
+    }
+
+    const statics = [];
+    for (const m of members) {
+      if (m.type === 'StaticBlock') { statics.push({ block: m }); continue; }
+      if (m.type === 'MethodDefinition' && m.kind === 'constructor') continue;
+      let key;
+      let fnName;
+      if (m.key.type === 'PrivateIdentifier') {
+        key = null;
+        fnName = `#${m.key.name}`;
+      } else {
+        key = m.computed ? toPropertyKey(yield this.ev(m.key, classScope)) : m.key.type === 'Identifier' ? m.key.name : String(m.key.value);
+        fnName = typeof key === 'symbol' ? (key.description ? `[${key.description}]` : '') : key;
+      }
+      const target = m.static ? F : proto;
+      if (m.type === 'PropertyDefinition') {
+        const fd = { key, node: m, fnName, entry: key === null ? privateNames.get(m.key.name) : null };
+        if (m.static) statics.push({ field: fd });
+        else info.fields.push(fd);
+        continue;
+      }
+      const fname = m.kind === 'get' || m.kind === 'set' ? `${m.kind} ${fnName}` : fnName;
+      const fn = this.makeFunction(m.value, classScope, fname, 'method', target);
+      if (key === null) {
+        const entry = privateNames.get(m.key.name);
+        if (m.kind === 'method') entry.fn = fn;
+        else entry[m.kind] = fn;
+        continue;
+      }
+      if (m.kind === 'method') {
+        Object.defineProperty(target, key, { value: fn, writable: true, enumerable: false, configurable: true });
+      } else {
+        const prev = Object.getOwnPropertyDescriptor(target, key);
+        const other = m.kind === 'get' ? 'set' : 'get';
+        Object.defineProperty(target, key, { [m.kind]: fn, [other]: prev?.[other], enumerable: false, configurable: true });
+      }
+    }
+    if (n.id) classScope.bindings.set(n.id.name, F);
+    // 静的なフィールドとブロック（this はクラス。書いた順に。本物と同じく、まとめて 1 つの初期化の関数のフレームで）
+    if (statics.length) {
+      const senv = this.memberEnv(classScope, F, F);
+      yield this.inFrame('<static_initializer>', n.body, senv, function* () {
+        for (const st of statics) {
+          if (st.field) { yield this.defineField(st.field, F, senv); continue; }
+          const benv = new Env(senv, 'function', { strict: true, thisValue: F });
+          Object.assign(benv, { home: F, newTarget: undefined });
+          this.hoist(st.block.body, benv, true);
+          for (const s of st.block.body) yield this.ev(s, benv);
+        }
+      }.bind(this));
+    }
+    return F;
+  }
+
+  /** #name を、外側のクラスの名前の表から探す（宣言していない #name は構文エラーなので、必ずある） */
+  privateEntry(id, env) {
+    let e = env;
+    while (!e.privateNames?.has(id.name)) e = e.parent;
+    return e.privateNames.get(id.name);
+  }
+
+  /** 派生クラスの constructor で super(...) より前の this（本物と同じ文面） */
+  thisValueOf(env, node) {
+    const v = env.thisScope().thisValue;
+    if (v === TDZ) throw superFirstError(node);
+    return v;
+  }
+
+  /**
+   * a.b・a[b]・super.b・a.#b の参照を作る（読む・書く・呼ぶの前に、左と名前を評価する）
+   * @returns {{ kind: 'normal'|'super'|'private', obj: any, key?: any, home?: object, entry?: object }|typeof SHORT}
+   */
+  * evRef(m, env) {
+    if (m.object.type === 'Super') {
+      const s = env.thisScope();
+      const obj = this.thisValueOf(env, m);
+      const key = m.computed ? toPropertyKey(yield this.ev(m.property, env)) : m.property.name;
+      return { kind: 'super', obj, key, home: s.home };
+    }
+    const obj = yield this.ev(m.object, env);
+    if (obj === SHORT) return SHORT;
+    if (m.optional && (obj === null || obj === undefined)) return SHORT;
+    if (m.property.type === 'PrivateIdentifier') return { kind: 'private', obj, entry: this.privateEntry(m.property, env) };
+    const key = m.computed ? toPropertyKey(yield this.ev(m.property, env)) : m.property.name;
+    return { kind: 'normal', obj, key };
+  }
+
+  /** 参照から読む */
+  * refGet(ref, node) {
+    if (ref.kind === 'normal') return this.getMember(ref.obj, ref.key, node);
+    if (ref.kind === 'super') {
+      const proto = Object.getPrototypeOf(ref.home);
+      if (proto === null) throw this.readError(proto, ref.key, node);
+      try {
+        return Reflect.get(proto, ref.key, ref.obj);
+      } catch (e) {
+        if (!isFatal(e)) attachLoc(e, node.loc);
+        throw e;
+      }
+    }
+    const { obj, entry } = ref;
+    if (obj === null || obj === undefined) throw this.readError(obj, `#${entry.name}`, node);
+    if (!entry.has(obj)) throw this.privateBrandError(entry, obj, node, 'read');
+    if (entry.kind === 'field') return entry.values.get(obj);
+    if (entry.kind === 'method') return entry.fn;
+    if (!entry.get) {
+      throw runtimeError(TypeError, `'#${entry.name}' was defined without a getter`, `#${entry.name} には getter がないので、読めません`, node.loc);
+    }
+    return yield this.call(entry.get, obj, [], node);
+  }
+
+  /** 参照に書く */
+  * refSet(ref, value, node, env) {
+    if (ref.kind === 'normal') { this.setMember(ref.obj, ref.key, value, node, env); return; }
+    if (ref.kind === 'super') {
+      try {
+        Reflect.set(Object.getPrototypeOf(ref.home) ?? {}, ref.key, value, ref.obj);
+      } catch (e) {
+        if (!isFatal(e)) attachLoc(e, node.loc);
+        throw e;
+      }
+      return;
+    }
+    const { obj, entry } = ref;
+    if (obj === null || obj === undefined) {
+      throw runtimeError(TypeError, `Cannot set properties of ${obj} (setting '#${entry.name}')`,
+        `${obj} のプロパティ「#${entry.name}」には書けません（${obj} にはプロパティがありません）`, node.loc);
+    }
+    if (!entry.has(obj)) throw this.privateBrandError(entry, obj, node, 'write');
+    if (entry.kind === 'field') { entry.values.set(obj, value); return; }
+    if (entry.kind === 'method') {
+      throw runtimeError(TypeError, `Private method '#${entry.name}' is not writable`, `#private のメソッド #${entry.name} には、値を入れられません`, node.loc);
+    }
+    if (!entry.set) {
+      throw runtimeError(TypeError, `'#${entry.name}' was defined without a setter`, `#${entry.name} には setter がないので、書けません`, node.loc);
+    }
+    yield this.call(entry.set, obj, [value], node);
+  }
+
+  /** #private を持たないオブジェクトに使ったときの例外（本物と同じ文面） */
+  privateBrandError(entry, obj, node, mode) {
+    if (entry.kind !== 'field') {
+      const en = entry.isStatic ? `Receiver must be class ${entry.className}` : `Receiver must be an instance of class ${entry.className}`;
+      return runtimeError(TypeError, en, `#${entry.name} は、クラス「${entry.className}」の${entry.isStatic ? '' : 'インスタンスの'}中でだけ使えます`, node.loc);
+    }
+    const en = mode === 'read' ? `Cannot read private member #${entry.name} from an object whose class did not declare it`
+      : `Cannot write private member #${entry.name} to an object whose class did not declare it`;
+    return runtimeError(TypeError, en, `このオブジェクトは #${entry.name} を持っていません（#${entry.name} を宣言したクラスのインスタンスだけが持ちます）`, node.loc);
   }
 
   // ─── 値の読み書き ───────────────────────────────────────────────────────────
@@ -552,6 +903,7 @@ export class Interpreter {
       case 'Identifier': return n.name;
       case 'ThisExpression': return 'this';
       case 'MemberExpression':
+        if (n.property.type === 'PrivateIdentifier') return `${this.callPrinter(n.object)}[#${n.property.name}]`;
         return n.computed ? `${this.callPrinter(n.object)}[${this.callPrinter(n.property)}]` : `${this.callPrinter(n.object)}.${n.property.name}`;
       case 'CallExpression': return `${this.callPrinter(n.callee)}(...)`;
       case 'Literal': return typeof n.value === 'string' ? `"${n.value}"` : this.source.slice(n.range[0], n.range[1]);
@@ -598,6 +950,18 @@ export class Interpreter {
 
 /** 関数の本体のブロック（呼び出しが巻き上げを済ませるので、ブロックはスコープを作らない） */
 const FUNCTION_BODIES = new WeakSet();
+
+/** 派生クラスで super(...) より前に this を使った・super(...) を呼ばずに終わった（本物と同じ文面） */
+function superFirstError(node) {
+  return runtimeError(ReferenceError, "Must call super constructor in derived class before accessing 'this' or returning from derived constructor",
+    '子のクラスの constructor では、this を使う前に super(…) を呼び出します', node.loc);
+}
+
+/** new.target の prototype（オブジェクトでなければ Object.prototype） */
+function protoOf(newTarget) {
+  const p = newTarget.prototype;
+  return isObject(p) ? p : Object.prototype;
+}
 
 function tdzError(id) {
   return runtimeError(ReferenceError, `Cannot access '${id.name}' before initialization`,
@@ -873,7 +1237,24 @@ const HANDLERS = {
   },
 
   * ThisExpression(n, env) {
-    return env.thisScope().thisValue;
+    return this.thisValueOf(env, n);
+  },
+
+  * MetaProperty(n, env) {
+    // スクリプトで書けるのは new.target だけ（import.meta は構文エラー）
+    return env.thisScope().newTarget;
+  },
+
+  * ClassDeclaration(n, env) {
+    const F = yield this.evalClass(n, env, n.id.name);
+    env.bindings.set(n.id.name, F);
+    return undefined;
+  },
+
+  * ClassExpression(n, env) {
+    const name = this.pendingClassName ?? '';
+    this.pendingClassName = null;
+    return yield this.evalClass(n, env, name);
   },
 
   * ArrayExpression(n, env) {
@@ -899,7 +1280,7 @@ const HANDLERS = {
       const key = p.computed ? toPropertyKey(yield this.ev(p.key, env)) : p.key.type === 'Identifier' ? p.key.name : String(p.key.value);
       const fnName = typeof key === 'symbol' ? (key.description ? `[${key.description}]` : '') : key;
       if (p.kind === 'get' || p.kind === 'set') {
-        const f = this.makeFunction(p.value, env, `${p.kind} ${fnName}`, 'method');
+        const f = this.makeFunction(p.value, env, `${p.kind} ${fnName}`, 'method', o);
         const prev = Object.getOwnPropertyDescriptor(o, key);
         Object.defineProperty(o, key, { [p.kind]: f, ...(prev?.get || prev?.set ? { [p.kind === 'get' ? 'set' : 'get']: prev[p.kind === 'get' ? 'set' : 'get'] } : {}), enumerable: true, configurable: true });
         continue;
@@ -909,7 +1290,7 @@ const HANDLERS = {
         if (v === null || typeof v === 'object' || typeof v === 'function') Object.setPrototypeOf(o, v);
         continue;
       }
-      const v = p.method ? this.makeFunction(p.value, env, fnName, 'method') : yield this.evNamed(p.value, env, fnName);
+      const v = p.method ? this.makeFunction(p.value, env, fnName, 'method', o) : yield this.evNamed(p.value, env, fnName);
       Object.defineProperty(o, key, { value: v, writable: true, enumerable: true, configurable: true });
     }
     return o;
@@ -963,23 +1344,31 @@ const HANDLERS = {
 
   * UpdateExpression(n, env) {
     const a = n.argument;
-    let obj, key, old;
+    let ref, old;
     if (a.type === 'Identifier') {
       old = yield this.ev(a, env);
     } else {
-      obj = yield this.ev(a.object, env);
-      key = a.computed ? toPropertyKey(yield this.ev(a.property, env)) : a.property.name;
-      old = this.getMember(obj, key, a);
+      ref = yield this.evRef(a, env);
+      old = yield this.refGet(ref, a);
     }
     old = toNumeric(old);
     const one = typeof old === 'bigint' ? 1n : 1;
     const next = n.operator === '++' ? old + one : old - one;
     if (a.type === 'Identifier') yield this.assignName(a, next, env);
-    else this.setMember(obj, key, next, a, env);
+    else yield this.refSet(ref, next, a, env);
     return n.prefix ? next : old;
   },
 
   * BinaryExpression(n, env) {
+    if (n.left.type === 'PrivateIdentifier') {
+      const entry = this.privateEntry(n.left, env);
+      const o = yield this.ev(n.right, env);
+      if (!isObject(o)) {
+        throw runtimeError(TypeError, `Cannot use 'in' operator to search for '#${entry.name}' in ${describeValue(o)}`,
+          'in の右は、オブジェクトにします', n.loc);
+      }
+      return entry.has(o);
+    }
     const a = yield this.ev(n.left, env);
     const b = yield this.ev(n.right, env);
     if (n.operator === 'in' && (b === null || (typeof b !== 'object' && typeof b !== 'function'))) {
@@ -1027,18 +1416,17 @@ const HANDLERS = {
       return yield this.assignName(left, /^(&&|\|\||\?\?)=$/.test(op) ? r : this.compound(op, cur, r, n), env);
     }
     if (left.type !== 'MemberExpression') throw new JSUnsupportedError(left.type, left.loc);
-    const obj = yield this.ev(left.object, env);
-    const key = left.computed ? toPropertyKey(yield this.ev(left.property, env)) : left.property.name;
+    const ref = yield this.evRef(left, env);
     let v;
     if (op === '=') {
       v = yield this.ev(n.right, env);
     } else {
-      const cur = this.getMember(obj, key, left);
+      const cur = yield this.refGet(ref, left);
       if (op === '&&=' ? !cur : op === '||=' ? cur : op === '??=' ? cur !== null && cur !== undefined : false) return cur;
       const r = yield this.ev(n.right, env);
       v = /^(&&|\|\||\?\?)=$/.test(op) ? r : this.compound(op, cur, r, n);
     }
-    this.setMember(obj, key, v, left, env);
+    yield this.refSet(ref, v, left, env);
     return v;
   },
 
@@ -1048,26 +1436,24 @@ const HANDLERS = {
   },
 
   * MemberExpression(n, env) {
-    if (n.object.type === 'Super') throw new JSUnsupportedError('super', n.loc);
-    const obj = yield this.ev(n.object, env);
-    if (obj === SHORT) return SHORT;
-    if (n.optional && (obj === null || obj === undefined)) return SHORT;
-    if (n.property.type === 'PrivateIdentifier') throw new JSUnsupportedError('#private', n.property.loc);
-    const key = n.computed ? toPropertyKey(yield this.ev(n.property, env)) : n.property.name;
-    return this.getMember(obj, key, n);
+    const ref = yield this.evRef(n, env);
+    if (ref === SHORT) return SHORT;
+    return yield this.refGet(ref, n);
   },
 
   * CallExpression(n, env) {
     const callee = n.callee;
-    if (callee.type === 'Super') throw new JSUnsupportedError('super', callee.loc);
+    if (callee.type === 'Super') {
+      const fenv = env.thisScope();
+      const args = yield this.evArgs(n.arguments, env);
+      return yield this.superConstruct(fenv.funcObj, FUNCS.get(fenv.funcObj), args, n, fenv.newTarget, fenv);
+    }
     let thisArg, fn;
     if (callee.type === 'MemberExpression') {
-      if (callee.object.type === 'Super') throw new JSUnsupportedError('super', callee.loc);
-      thisArg = yield this.ev(callee.object, env);
-      if (thisArg === SHORT) return SHORT;
-      if (callee.optional && (thisArg === null || thisArg === undefined)) return SHORT;
-      const key = callee.computed ? toPropertyKey(yield this.ev(callee.property, env)) : callee.property.name;
-      fn = this.getMember(thisArg, key, callee);
+      const ref = yield this.evRef(callee, env);
+      if (ref === SHORT) return SHORT;
+      thisArg = ref.obj;
+      fn = yield this.refGet(ref, callee);
     } else {
       fn = yield this.ev(callee, env);
       if (fn === SHORT) return SHORT;
@@ -1086,8 +1472,7 @@ const HANDLERS = {
   * NewExpression(n, env) {
     const fn = yield this.ev(n.callee, env);
     const args = yield this.evArgs(n.arguments, env);
-    const info = FUNCS.get(fn);
-    if (typeof fn !== 'function' || (info && info.kind !== 'function') || (!info && !isConstructor(fn))) {
+    if (!this.isConstructorValue(fn)) {
       const what = this.callPrinter(n.callee);
       throw runtimeError(TypeError, `${what} is not a constructor`, `${what} は new で呼び出せません`, n.loc);
     }
