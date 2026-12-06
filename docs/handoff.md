@@ -2,7 +2,7 @@
 
 この文書は、今の作業の状態だけを書く（過去の分は `docs/handoff-history.md` に移す。80 行まで）。
 
-## 0. 最新（2026-12-06 15:25。ループの 6・7 回目の起動で P2-101〜108 をすべて済ませた（Phase 2 の後半の項目は済み）。7 回目の 8 コミットは push の許可待ち）
+## 0. 最新（2026-12-06。ループで P2-101〜109 を済ませた。残りの項目は P2-110。a32d3f8 の後のコミットは push の許可待ち）
 
 ### 今の状態
 
@@ -62,13 +62,13 @@
 - **P2-107（残りの構文）済み**（ループの 7 回目の起動）：`interpreter.js` の `TaggedTemplateExpression`（タグを呼び出しと同じに読み、o.m`…` の this は o。文字列の配列は raw を持ち、どちらも凍らせ、書いた場所ごとに 1 つ（`templateObjects`）。
   誤ったエスケープは undefined）・`DebuggerStatement`（何もしない）。`new.target`・`label: function`・かっこ／カンマの中の名前の推論は、試したら本物と同じだった（テストで固めた）。テストは `tests/engine-eval.test.js` の P2-107 の 2 つ、例は `tests/cases/21_tags_and_names.js`
   （今の JS 版はタグ付きテンプレートを構文エラーにするが、違いの一覧に番号がなく、分ける道具の D-007・D-012 に入る）。残り（項目にしない）：`with`・`eval`・`Function`・`import()` はまだ JSUnsupportedError
-- **P2-108（例外の文面の残り）済み**（ループの 7 回目の起動）：`interpreter.js` の `callPrinter` を V8 の CallPrinter と同じ書き方にした（`o["k"]`→`o.k`・`(a + b)`・`{(intermediate value)}`・数のリテラルの演算は計算した値 `foldLiteral`）。分割代入の例外は `bind` の `src`（`top`・`depth1`）で深さと出どころ（宣言・代入・引数・`.for`・`.catch`）を分け、`patternIterMessage`・`destructureError`・`defaultSite`（「object null」「number 1」）で V8 と同じ文面。
-  テストは `tests/engine-eval.test.js` の P2-108 の 3 つ（約 150 例）。残り（項目にしない）：**パーサーの誤り** `x++()` を構文エラーにしない。引数の既定値の `{ a: [b] } = { a: null }` の文面（本物は `(intermediate value)` が 3 つ）は合わせていない
+- **P2-108（例外の文面の残り）済み**（ループの 7 回目の起動）：`interpreter.js` の `callPrinter` を V8 の CallPrinter と同じ書き方にした（`o["k"]`→`o.k`・`(a + b)`・`{(intermediate value)}`・数のリテラルの演算は計算した値 `foldLiteral`）。分割代入の例外は `bind` の `src`（`top`・`depth1`）で深さと出どころ（宣言・代入・引数・`.for`・`.catch`）を分け、`patternIterMessage`・`destructureError`・`defaultSite`（「object null」「number 1」）で V8 と同じ文面。テストは `tests/engine-eval.test.js` の P2-108 の 3 つ（約 150 例）。残り（項目にしない）：**パーサーの誤り** `x++()` を構文エラーにしない。引数の既定値の `{ a: [b] } = { a: null }` の文面（本物は `(intermediate value)` が 3 つ）は合わせていない
+- 人のセッションで、ループが見つけたパーサーの誤り 2 件を項目にした（3f6c4cb。P2-109・P2-110）。**P2-109（後置の ++／-- の後の呼び出し）済み**（ループ）：`parse.js` の `postfixTail`（`parseWithCovers` が読むたびに探す）。後置の式の後の `(`・`.`・`[`・`?.`・テンプレートは、改行がなければ次の字句で止め、改行があり文の右の端なら「;」を補って読み直す（元のソースでは空白なので、文の終わりは `stmtEnd` で x++ の終わり）。かっこ・for の見出し・式の途中は自動挿入しない。引数・`${ }` の右の端は本物と同じ missing ) after argument list・Missing } in template expression。テストは `tests/engine-parse.test.js` の P2-109（約 70 例）。残り（項目にしない）：`();`（空のかっこ。`x++\n();` も）は、本物が `Unexpected token ')'`、新しい JS 版は `';'`（P2-109 の前から）
 
 ### 次にやること
 
-1. 7 回目の 8 コミットの push は、田中さんの許可を取ってから
-2. 進捗の項目はすべて済み。各回が見つけた「残り（項目にしない）」（パーサーの誤り `x++()`・`static\n m()` など）から、次の項目を人のセッションで作るか決める。ループの起動は田中さんの依頼で（`node scripts/loop.mjs --items N`）
+1. a32d3f8 の後のコミットの push は、田中さんの許可を取ってから
+2. 進捗の「まだ」は P2-110（パーサーの誤り。`static` の後の改行）。ほかの「残り（項目にしない）」から次の項目を作るかは人のセッションで決める。ループの起動は田中さんの依頼で（`node scripts/loop.mjs --items N`）
 3. Phase 3（ジェネレーター）・Phase 4（async／await）は設計を人のセッションで（ADR-102 の決定 3・6）
 4. 田中さんが選んだもの（2026-12-06）：D-003・D-012 は新しい JS 版で本物に合わせた（D-012 の残りも P2-102 で済み）
 

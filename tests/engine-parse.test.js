@@ -1070,3 +1070,44 @@ test('P2-010：Phase 0 の 30 件（初学者のよくある構文の誤り）�
   // 本物が通す 2 件（let = 5 は let という名前への代入、全角の空白は空白）のほかは、すべて誤り
   assert.equal(errors, 28);
 });
+
+test('P2-109：後置の ++・-- の後の (・.・[・?.・テンプレートは、本物と同じ構文エラー（行・文面）。間に改行があれば文を終える（セミコロンの自動挿入）', () => {
+  const sameAsNode = (src) => {
+    const real = nodeCheck(src);
+    let mine = null;
+    try { parse(src); } catch (e) {
+      assert.ok(e instanceof JSSyntaxError, JSON.stringify(src));
+      assert.ok(e.message.length > 0 && e.message !== e.messageEn, `日本語の説明がある：${JSON.stringify(src)}`);
+      mine = { line: e.loc.line, message: e.messageEn };
+    }
+    assert.deepEqual(mine, real, JSON.stringify(src));
+    return real;
+  };
+  // 同じ行で続ける形は、続けた字句で止める（呼び出し・メンバー・?.・テンプレート。前置の演算子・プロパティの後置も）
+  for (const src of [
+    'x++();', 'x--();', 'x++ ();', 'x++ /* c */ ();', 'x++`a`;', 'x++.a;', 'x++[0];', 'x++?.();', 'x++.a.b();', 'a.b++();', 'a[0]--(1);',
+    '-x++();', '!x++[0];', 'x++()++;', 'let y = 1;\ny = x++(1);', 'x++\n.a;', 'x--\n\n?.a', 'a = x++\n[0]\nb++\n.c',
+    // 式の右の端でない・かっこの中・for の見出しの中は、改行があっても自動挿入しない
+    'f(a ? x++() : b);', 'a ? x++\n(1) : b', '(x++\n(1));', 'a[x++\n(1)];', '({ a: x++\n(1) });', '[x++\n(1)]', 'class A { a = x++\n(1) }',
+    'for (x++\n[0];;);', 'for (;;x++\n()) ;', 'for (x of y++\n[0]);', 'function f(a = x++\n(1)) {}',
+    // 引数の右の端は missing ) after argument list（引数の終わりの行）、${ } の中の右の端は Missing } in template expression
+    'f(x++());', 'f(x++ [0]);', 'f(1, x++.a);', 'f(x++\n.a);', 'f(x++`a`);', 'f(() => x++\n(1));', 'f(a + x++\n(1));', 'new f(x++());', 'f(...x++());', 'f(x++ ?.a);',
+    '`${x++ (1)}`;', '`a\n${x++()}`', '`a\n${x++\n()}`', '`${\nx++\n(1)}`;', '`${() => x++()}`', '`${f(x++ (1))}`;',
+  ]) assert.ok(sameAsNode(src), `本物は誤りにする：${JSON.stringify(src)}`);
+  // 改行の後の (・[・テンプレートは、新しい文（本物も通す）。AST も acorn と同じ
+  for (const src of [
+    'x++\n(1);', 'x--\n[0];', 'x++\n`a`;', 'x++\r\n(1)', 'x++ (1)', 'x++ // c\n(1)', 'x++\n/* c */ (1)', 'x++/*\n*/(1)', 'x++ /* a */ /* b\n */ [1]', 'x++/* a */\n(1)', 'x++/* a *//* b\n */[1]',
+    'if (a) x++\n(1)', '{ x++\n(1) }', 'let a = x++\n[0], b = 1', 'x = () => x++\n(1)', 'x++\n[0]();', 'x++\n`a`\n.b', 'x++\n(1)\n()',
+    'function f() { return x++\n(1) }', '(x++)();', 'f(x++)();', 'x++ + 1;', 'x\n++\n(y);', '`${x++\n}`',
+  ]) {
+    assert.equal(sameAsNode(src), null, `本物は通す：${JSON.stringify(src)}`);
+    same(src);
+  }
+  // ++x() は本物も構文エラーにしない（acorn は誤りにするので、AST は比べない）
+  assert.equal(sameAsNode('++x();'), null);
+  // 補った「;」は文に含めない（文の終わりは x++ の終わり）
+  const [s1, s2] = parse('x++\n(1);').body;
+  assert.deepEqual([s1.range, s1.end, s2.range], [[0, 3], { line: 1, column: 3 }, [4, 8]]);
+  const [d] = parse('let a = x++ \n[0]').body;
+  assert.deepEqual(d.range, [0, 11]);
+});

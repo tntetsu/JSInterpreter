@@ -192,6 +192,10 @@ function parseWithCovers(source, p = parser) {
   for (;;) {
     const tree = p.parse(src);
     const err = firstError(tree);
+    // P2-109：後置の ++／-- の後の呼び出し・メンバー・テンプレート。改行があれば「;」を補って読み直し、なければ次の字句で止める
+    const tail = p === parser ? postfixTail(tree, src, err?.from ?? Infinity) : null;
+    if (tail?.semi === null) return { tree, src, named, covers, targets, forLefts, err: { from: tail.next, postfix: true, argEnd: tail.argEnd, templateEnd: tail.templateEnd } };
+    if (tail) { src = tail.src; continue; }
     if (!err) return { tree, src, named, covers, targets, forLefts };
     const eq = err.firstChild;
     let lhs = null;
@@ -212,6 +216,58 @@ function parseWithCovers(source, p = parser) {
     if (t.forLeft) forLefts.add(t.from);
     src = src.slice(0, t.from) + maskLhs(src.slice(t.from, t.to)) + src.slice(t.to);
   }
+}
+
+/** P2-109：後置の ++／-- のすぐ後に続けられる形（Lezer は `x++()` を呼び出しと読む） */
+const POSTFIX_TAIL = new Set(['CallExpression', 'MemberExpression', 'TaggedTemplateExpression']);
+/** P2-109：文の区切り（ここより上は見ない）と、中で自動挿入しないかっこ・見出し */
+const STATEMENT_END = /Statement$|Declaration$|^(?:Script|Block|ClassBody)$/;
+const BRACKETED = new Set(['ParenthesizedExpression', 'ArrayExpression', 'ObjectExpression', 'ForSpec', 'ForInSpec', 'ForOfSpec', 'TemplateString', 'MemberExpression', 'ParamList']);
+
+/**
+ * P2-109：後置の ++／-- の式を、呼び出し・メンバー・タグ付きテンプレートの頭にしている所（limit より前の最初のもの）。
+ * 本物（V8）は後置の式の後に (・.・[・?.・テンプレートを続けない：間に改行があれば、そこで文を終える（セミコロンの自動挿入。
+ * `x++\n(1)` は `x++; (1)`）。改行がない・for の見出しの中（自動挿入しない）なら、次の字句で止める（`x++()` は Unexpected token '('）。
+ * { next, semi: null, argEnd?, templateEnd? } か、「;」を補ったソース { semi, src }。補う所は間の最初の空白（なければ最初のコメントを空白にして、その頭）
+ */
+function postfixTail(tree, src, limit) {
+  let found = null;
+  tree.iterate({
+    enter(n) {
+      if (found || n.from >= limit) return false;
+      const head = n.node.firstChild;
+      if (!POSTFIX_TAIL.has(n.name) || head?.name !== 'PostfixExpression') return;
+      const op = head.lastChild;
+      if (!['++', '--'].includes(src.slice(op.from, op.to))) return;
+      const next = nextToken(src, head.to);
+      if (next < limit) found = { head, next };
+      return false;
+    },
+  });
+  if (!found) return null;
+  const { head, next } = found;
+  // 文まで上る。後置の式が式の右の端でない（`a ? x++() : b`）・かっこの中なら、自動挿入しない。
+  // 引数の右の端（`f(x++())`・`f(() => x++\n(1))`）なら、本物は引数の終わりの所で missing ) after argument list
+  let t = head.parent;
+  while (POSTFIX_TAIL.has(t.parent?.name) && t.parent.firstChild.from === t.from) t = t.parent;   // `x++\n[0]()` は、呼び出しの並び全体が後ろ
+  let end = true;
+  for (let a = t.parent; a && !STATEMENT_END.test(a.name); a = a.parent) {
+    if (a.name === 'ArgList') return end ? { next, semi: null, argEnd: head.to } : { next, semi: null };
+    // ${ } の中の右の端（`${x++()}`）は、本物が Missing } in template expression
+    if (a.name === 'Interpolation') return end ? { next, semi: null, templateEnd: head.to } : { next, semi: null };
+    if (BRACKETED.has(a.name) || a.to !== t.to) end = false;
+  }
+  if (!end || !NEWLINE.test(src.slice(head.to, next))) return { next, semi: null };
+  // 間に改行があるので、空白か、改行を含むコメントに必ず出会う（空白でない字はコメントの頭だけ）
+  let at = head.to;
+  for (;;) {
+    if (/\s/.test(src[at])) break;
+    if (src.startsWith('//', at)) { while (!NEWLINE.test(src[at])) at++; break; }
+    const end = src.indexOf('*/', at + 2) + 2;
+    if (NEWLINE.test(src.slice(at, end))) { src = src.slice(0, at) + blank(src.slice(at, end)) + src.slice(end); break; }
+    at = end;
+  }
+  return { semi: at, src: src.slice(0, at) + ';' + src.slice(at + 1) };
 }
 
 /**
@@ -1112,6 +1168,11 @@ class Converter {
   node(type, from, to, props) {
     return { type, ...props, loc: this.pm.loc(from), end: this.pm.end(to), range: [from, to] };
   }
+  /** 文の終わり。P2-109 で補った「;」（元のソースでは空白・コメント）は含めない（本物と同じく、その前の字句で終わる） */
+  stmtEnd(n, k) {
+    const semi = k[k.length - 1];
+    return semi.name === ';' && this.src[semi.from] !== ';' ? k[k.length - 2].to : n.to;
+  }
   syntax(ja, at, en) { return new JSSyntaxError(ja, this.pm.loc(at), en); }
   unsupported(what, n, en) { return new JSUnsupportedError(what, this.pm.loc(n.from), en); }
 
@@ -1249,7 +1310,7 @@ class Converter {
   stmt(n) {
     const k = this.kids(n);
     switch (n.name) {
-      case 'ExpressionStatement': return this.node('ExpressionStatement', n.from, n.to, { expression: this.expr(k[0]) });
+      case 'ExpressionStatement': return this.node('ExpressionStatement', n.from, this.stmtEnd(n, k), { expression: this.expr(k[0]) });
       case 'VariableDeclaration': return this.varDecl(n);
       case 'FunctionDeclaration': return this.func(n, 'FunctionDeclaration');
       case 'ClassDeclaration': return this.cls(n, 'ClassDeclaration');
@@ -1305,7 +1366,7 @@ class Converter {
       return this.node('VariableDeclarator', g[0].from, last.to, { id, init });
     });
     const semi = k[k.length - 1];
-    const to = !withSemi && semi.name === ';' ? semi.from : n.to;
+    const to = !withSemi && semi.name === ';' ? semi.from : this.stmtEnd(n, k);
     return this.node('VariableDeclaration', n.from, to, { declarations, kind });
   }
 
@@ -1837,7 +1898,7 @@ function errorAt(source, err, pm, template = false) {
   }
   // `#b`（private の名前）は、本物が 1 つの名前の字句と読む（`a #b` は Unexpected identifier '#b'。P2-016）
   const m = /^#[\p{ID_Start}$_][\p{ID_Continue}$\u200c\u200d]*/u.exec(source.slice(p))
-    ?? /^(?:[A-Za-z_$][\w$]*|\d[\w.]*|"[^"\n]*"?|'[^'\n]*'?|=>|\S)/.exec(source.slice(p));
+    ?? /^(?:[A-Za-z_$][\w$]*|\d[\w.]*|"[^"\n]*"?|'[^'\n]*'?|=>|\?\.(?!\d)|\S)/.exec(source.slice(p));
   const tok = m[0];
   let en;
   if (tok[0] === '#') en = `Unexpected identifier '${tok}'`;
@@ -2091,6 +2152,9 @@ function parseSource(source) {
     if (redecl !== null) throw redeclaredError(redecl, pm);
     if (noInit !== null) throw new JSSyntaxError(noInit.ja, pm.loc(noInit.at), noInit.en);
     if (single !== null) throw new JSSyntaxError(single.ja, pm.loc(single.at), single.en);
+    if (err.argEnd !== undefined) throw new JSSyntaxError('関数を呼ぶときの引数の並びが閉じていません（「)」の閉じ忘れか、引数の間の「,」の書き忘れ）', pm.end(err.argEnd), 'missing ) after argument list');
+    if (err.templateEnd !== undefined) throw new JSSyntaxError('${ } の中には式を 1 つだけ書き、「}」で閉じます', pm.end(err.templateEnd), 'Missing } in template expression');
+    if (err.postfix) throw errorAt(source, err, pm);
     if (err.hole) throw new JSSyntaxError('引数の並びに、空の所があります（「,」と「,」の間に引数を書くか、「,」を 1 つ消します）', pm.loc(err.from), "Unexpected token ','");
     const arrow = malformedArrow(err);
     if (arrow !== null) throw new JSSyntaxError('「=>」の前に書けるのは、引数の名前か、かっこで囲んだ引数の並び（`(a, b) =>`）だけです', pm.loc(arrow), 'Malformed arrow function parameter list');
