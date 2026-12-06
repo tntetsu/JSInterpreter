@@ -17,7 +17,7 @@
  *
  * ジェネレーター：generators.js（ADR-104）。1 つごとに Trampoline を持ち、`yield` は合図 YieldSignal（PAUSE で止まる）。
  *
- * まだ扱わないもの（扱うと JSUnsupportedError。違いの一覧の D-013）：`yield*`・async／await・Promise・setTimeout・
+ * まだ扱わないもの（扱うと JSUnsupportedError。違いの一覧の D-013）：async／await・Promise・setTimeout・
  * with・import／export など。進捗（docs/progress.md）の項目で足していく。
  */
 import { drive, ReturnSignal, BreakSignal, ContinueSignal } from '../core/index.js';
@@ -258,6 +258,10 @@ const jaValue = (v) => {
 };
 
 const NOT_FOLDED = Symbol('not folded');
+
+/** yield* の右の式で、V8 が式を見つけて「yield* (intermediate value)」と書く形（ほかは値の型で書く。UnaryExpression は - + ~ だけ） */
+const DELEGATE_SITE = new Set(['CallExpression', 'NewExpression', 'MemberExpression', 'TaggedTemplateExpression', 'SequenceExpression',
+  'AssignmentExpression', 'UpdateExpression', 'BinaryExpression', 'YieldExpression', 'UnaryExpression']);
 const FOLD_BINARY = {
   '+': (a, b) => a + b, '-': (a, b) => a - b, '*': (a, b) => a * b, '/': (a, b) => a / b, '%': (a, b) => a % b, '**': (a, b) => a ** b,
   '|': (a, b) => a | b, '&': (a, b) => a & b, '^': (a, b) => a ^ b, '<<': (a, b) => a << b, '>>': (a, b) => a >> b, '>>>': (a, b) => a >>> b,
@@ -789,6 +793,76 @@ export class Interpreter {
     } finally {
       this.callDepth--;
       this.rec?.popFrame();
+    }
+  }
+
+  /**
+   * yield*（ADR-104 の決定 2。ECMAScript の YieldExpression : yield* AssignmentExpression）。
+   * 内側の取り出し役を 1 つずつ進め、内側の結果の物をそのまま外へ渡す（本物と同じく value を読まない）。
+   * 外の next(v)・throw(e)・return(v) は内側へ渡す。内側に throw がなければ return() を呼んでから TypeError。
+   * 内側の return の値（done: true の value）が式の値。内側がジェネレーターなら、next() で外側の流れの上につながる（田中さんの決定 2）
+   */
+  * yieldDelegate(n, env) {
+    const value = yield this.ev(n.argument, env);
+    const method = value === null || value === undefined ? undefined : value[Symbol.iterator];
+    if (typeof method !== 'function') {
+      const site = DELEGATE_SITE.has(n.argument.type) && foldLiteral(n.argument) === NOT_FOLDED
+        && !(n.argument.type === 'UnaryExpression' && !['-', '+', '~'].includes(n.argument.operator));
+      throw runtimeError(TypeError, site ? 'yield* (intermediate value) is not iterable'
+        : `${defaultSite(value)} is not iterable (cannot read property Symbol(Symbol.iterator))`,
+      `${jaValue(value)} は繰り返せないので、yield* で 1 つずつ取り出せません（配列・文字列・ジェネレーターなどではありません）`, n.loc);
+    }
+    const iterator = method.call(value);
+    if (!isObject(iterator)) {
+      throw runtimeError(TypeError, 'Result of the Symbol.iterator method is not an object',
+        '[Symbol.iterator]() が返した値がオブジェクトではないので、yield* で取り出せません', n.loc);
+    }
+    const nextMethod = iterator.next;   // 本物と同じく、next は始めに 1 回だけ読む
+    const check = (r) => {
+      if (!isObject(r)) {
+        throw runtimeError(TypeError, `Iterator result ${describeValue(r)} is not an object`,
+          `取り出し役の next()・throw()・return() が返した値（${jaValue(r)}）がオブジェクトではありません（{ value, done } の形で返します）`, n.loc);
+      }
+      return r;
+    };
+    const callMethod = (m, name, arg) => {
+      if (typeof m !== 'function') {
+        throw runtimeError(TypeError, `${defaultSite(m)} is not a function`,
+          `取り出し役の ${name} が関数ではありません（${jaValue(m)}）`, n.loc);
+      }
+      return check(m.call(iterator, arg));
+    };
+    let mode = 'next';
+    let received;
+    for (;;) {
+      let inner;
+      if (mode === 'next') {
+        inner = callMethod(nextMethod, 'next', received);
+        if (inner.done) return inner.value;
+      } else if (mode === 'throw') {
+        const t = iterator.throw;
+        if (t === null || t === undefined) {
+          // 内側を閉じてから（return() があれば呼ぶ）、throw がないことを知らせる
+          const r = iterator.return;
+          if (r !== null && r !== undefined) callMethod(r, 'return');
+          throw runtimeError(TypeError, "The iterator does not provide a 'throw' method.",
+            '取り出し役に throw() がないので、yield* の中へ例外を渡せません（取り出し役は閉じました）', n.loc);
+        }
+        inner = callMethod(t, 'throw', received);
+        if (inner.done) return inner.value;
+      } else {
+        const r = iterator.return;
+        if (r === null || r === undefined) throw new ReturnSignal(received);
+        inner = callMethod(r, 'return', received);
+        if (inner.done) throw new ReturnSignal(inner.value);
+      }
+      try {
+        received = yield new YieldSignal(inner, true);
+        mode = 'next';
+      } catch (e) {
+        if (isFatal(e)) throw e;
+        if (e instanceof ReturnSignal) { mode = 'return'; received = e.value; } else { mode = 'throw'; received = e; }
+      }
     }
   }
 
@@ -1471,7 +1545,7 @@ const HANDLERS = {
 
   /** yield：値を合図にして、ジェネレーターの Trampoline を止める。next(v) の v が式の値（ADR-104 の決定 2） */
   * YieldExpression(n, env) {
-    if (n.delegate) throw new JSUnsupportedError('yield*', n.loc);
+    if (n.delegate) return yield this.yieldDelegate(n, env);
     const v = n.argument ? yield this.ev(n.argument, env) : undefined;
     return yield new YieldSignal(v);
   },

@@ -8,16 +8,18 @@
  * - 記録器が FlowRecorder なら、main とジェネレーターを実行の流れにして、next／yield で切り替える（決定 4。GoVisualizer の ADR-008）
  * - 評価器の callDepth・depth・pendingLabels は、再開と一時停止のたびに入れ替える。ジェネレーターの中の深さは、
  *   next() を呼んだ所の深さに、ジェネレーターの中で増えた分を足したもの（決定 5）
- *
- * まだ扱わないもの（ADR-104 の「進め方」でループの項目にする）：`yield*`（JSUnsupportedError）
+ * - `yield*` は評価器（interpreter.js の yieldDelegate）が内側の取り出し役を 1 つずつ進め、内側の結果の物を raw の合図で外へ渡す
  */
 import { Trampoline, PAUSE, ReturnSignal } from '../core/index.js';
 import { runtimeError } from './errors.js';
 import { inspect } from './inspect.js';
 
-/** `yield v` の合図（評価器の Trampoline に渡す） */
+/**
+ * `yield v` の合図（評価器の Trampoline に渡す）。
+ * raw のときは value が内側の結果の物で、next() はそれをそのまま返す（yield* は本物と同じく包み直さない）
+ */
 export class YieldSignal {
-  constructor(value) { this.value = value; }
+  constructor(value, raw = false) { this.value = value; this.raw = raw; }
 }
 
 const onSignal = (s) => (s instanceof YieldSignal ? PAUSE : undefined);
@@ -143,7 +145,8 @@ function run(interp, st) {
       rec.switchFlow(from, st.flow, 'yield');
     }
   }
-  return r.done ? { value: r.value, done: true } : { value: r.op.value, done: false };
+  if (r.done) return { value: r.value, done: true };
+  return r.op.raw ? r.op.value : { value: r.op.value, done: false };
 }
 
 /**

@@ -20,6 +20,9 @@
 - 確認：わざと壊す確認（mutation）は 79 通りすべてを見つけた（1 回目に見逃した「動いているジェネレーターの next() を止めない」は、ジェネレーターの中で捕まえて続ける例 self2 を足して見つけるようにした）
 - **push した**（田中さんの許可。2026-12-06）：feature/interp-core の e4655a2 とタグ `multilang-core-2026.12.06`、feature/js-lezer の 3b17497 まで、台帳の 0e5d6d7
 - **ループの 9 回目の起動**（`--items 5`。P3-001〜005）を田中さんの依頼で起動した。結果は記録 0035〜と inbox を見る
+- **P3-001（`yield*`）は済み**（ループ）：`interpreter.js` の `yieldDelegate`（内側の結果の物を包み直さずに raw の合図 `YieldSignal(…, true)` で外へ渡す・next は始めに 1 回読む・throw／return を内側へ）。
+  本物と同じ文面（`yield* (intermediate value) is not iterable` と値の型の書き方・`Iterator result … is not an object`・`The iterator does not provide a 'throw' method.`）。例は `tests/engine-eval.test.js` の「yield*」、流れのテストに内側が外側につながる確かめ。
+  残り：内側も外側も止まっているとき、**外側の流れの止まった行（`loc`）が内側の yield の行になる**（共通コアの `switchFlow` が最後のイベントの行を使い、yield* は外側でイベントを書かない。Phase 5 の画面の前に人のセッションで決める）。`tests/cases` の yield* の例は P3-004 で足す（変数の状態の比べ方がまだ）
 - 見つけた残り（P3-002 に入れた）：`Reflect.construct(ジェネレーター関数)` の文面がホストの評価器のソースになる。`incompatible receiver` の受け手が関数のときの書き方
 - ループ：仕様 [loops/README.md](loops/README.md)・指示 [loops/prompt.md](loops/prompt.md)・[loops/inbox.md](loops/inbox.md)（「まだ」はない）。起動は田中さんの依頼で、人のセッションが `node scripts/loop.mjs --items N` を裏で流す
 

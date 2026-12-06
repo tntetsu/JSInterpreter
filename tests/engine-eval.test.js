@@ -479,7 +479,6 @@ test('まだ扱わない構文・組み込みは JSUnsupportedError（違いの�
   };
   unsupported('try { setTimeout(() => {}, 0); } catch (e) { console.log("caught"); }', 'setTimeout');
   unsupported('async function f() {}\nf();', 'async function');
-  unsupported('function* g() { yield* [1]; }\ng().next();', 'yield*');
   unsupported('const o = { a: 1 };\nfor await (const x of o) {}', 'for await');
   unsupported('const a = [1]; [a.x] = [1]; setTimeout;', 'setTimeout');
   unsupported('let x; [x = 1] = [];\n({ x } = {});\n({ a: x } = { a: 1 });\nfor ([x] of [[1]]) {}\n[...x] = [1];\n({ ...x } = {});\nlabel: { }\nx = setTimeout;', 'setTimeout');
@@ -907,6 +906,59 @@ compareTest('ジェネレーターの骨組み（ADR-104 の決定 1〜3）：ne
   same('function* g() { const x = yield; console.log("x", x); }\nconst it = g(); it.next(1); it.next(2); it.next(3);');
 });
 
+compareTest('yield*（P3-001。ADR-104 の決定 2）：内側を 1 つずつ進め、next・throw・return を内側へ渡す', (same) => {
+  const inner = 'function* inner() {\n  try {\n    const a = yield 1;\n    console.log("inner got", a);\n    yield 2;\n  } finally { console.log("inner finally"); }\n  return "R";\n}\n';
+  for (const t of [
+    'function* outer() { const r = yield* inner(); console.log("r", r); yield 3; }\nconsole.log([...outer()]);',
+    'function* outer() { const r = yield* inner(); console.log("r", r); }\nconst g = outer();\nconsole.log(g.next("x"), g.next("y"), g.next("z"), g.next());',
+    'function* outer() { try { yield* inner(); } catch (e) { console.log("outer caught", e); yield 9; } }\nconst g = outer(); g.next();\nconsole.log(g.throw("E"), g.next());',
+    'function* outer() { try { yield* inner(); } finally { console.log("outer finally"); } }\nconst g = outer(); g.next();\nconsole.log(g.return(5), g.next());',
+    'function* outer() { yield* inner(); }\nfor (const x of outer()) { console.log(x); break; }',
+    'function* outer() { yield 0; yield* inner(); yield* inner(); }\nconsole.log(Array.from(outer()));',
+  ]) same(inner + t);
+  // 配列・文字列・Map・Set・引数・利用者の反復子
+  same('function* g(...a) { yield* [1, 2]; yield* "ab"; yield* new Set([3]); yield* new Map([[4, 5]]); yield* a; yield* arguments; }\nconsole.log([...g(6, 7)]);');
+  same('function* g() { const r = yield* [1, 2]; console.log("r", r); }\nconst it = g(); console.log(it.next(), it.next(), it.next());');
+  // 内側の結果の物を包み直さずに渡す（value を読まない。next は始めに 1 回だけ読む）
+  same('const res = { value: 1, done: false, extra: true };\nfunction* g() { yield* { [Symbol.iterator]() { return { next() { return res; } }; } }; }\nconsole.log(g().next() === res, g().next());');
+  same('function* g() { yield* { [Symbol.iterator]() { return { get next() { console.log("get next"); return (v) => ({ get done() { console.log("done?", v); return v === 3; }, get value() { console.log("value?"); return 1; } }); } }; } }; }\nconst x = g(); console.log("a"); const r = x.next(1); console.log("b"); r.value; x.next(2); console.log(x.next(3));');
+  // 利用者の反復子の throw・return
+  const mk = (m) => `function* g() { const r = yield* { [Symbol.iterator]() { return { next(v) { console.log("next", v); return { value: 1 }; }, ${m} }; } }; console.log("r", r); return "end"; }\nconst x = g(); x.next("ignored");\n`;
+  for (const t of [
+    mk('throw(v) { return { done: true, value: "T" + v }; }') + 'console.log(x.throw(3));',
+    mk('throw(v) { return { done: false, value: "T" + v }; }') + 'console.log(x.throw(3), x.next(4));',
+    mk('return(v) { return { done: true, value: "R" + v }; }') + 'console.log(x.return(3), x.next());',
+    mk('return(v) { return { done: false, value: "R" + v }; }') + 'console.log(x.return(3), x.next(4));',
+    mk('return: null') + 'console.log(x.return(3));',
+    mk('return: undefined, throw: null') + 'try { x.throw(3); } catch (e) { console.log(e.name, e.message); }\nconsole.log(x.next());',
+    mk('return() { console.log("closed"); return {}; }') + 'x.throw(3);',
+    mk('return() { return 5; }') + 'x.throw(3);',
+    mk('return() { throw "rt"; }') + 'try { x.throw(3); } catch (e) { console.log("caught", e); }',
+    mk('return() { return 5; }') + 'x.return(3);',
+    mk('throw() { return 5; }') + 'x.throw(3);',
+    mk('return: 5') + 'x.throw(3);',
+    mk('throw: 5') + 'x.throw(3);',
+    mk('return: "s"') + 'x.return(3);',
+  ]) same(t);
+  // 繰り返せない値・形の違う反復子（本物と同じ文面）
+  for (const v of ['5', 'x', 'null', 'true', '{}', 'f()', 'Symbol("s")', 'f', '1n', 'o.k', 'o?.k', 'undefined', '3.5', '-5', '(1 + 2)', '(-x)', '"a" * 2', '!0', '(0, x)', 'this',
+    'new C()', 'y = 3', 'x ? 1 : 2', 'x || 2', 'x && 0', 'delete o.k', 'z++', 'x === 1', 'o["k"]', '(() => 1)', 'void 0', 'yield 1', 'class {}']) {
+    same(`var y; let z = 1; const x = 5; const o = { k: 2 }; function f() { return 5; } function C() {}\nfunction* g() {\n  yield* ${v};\n}\nconst it = g(); it.next(); it.next();`);
+  }
+  const it = (body) => `function* g() {\n  yield* { [Symbol.iterator]() { ${body} } };\n}\ng().next();`;
+  for (const b of ['return 3;', 'return undefined;', 'return {};', 'return { next: 5 };', 'return { next: "s" };', 'return { next: null };', 'return { next() { return 1; } };',
+    'return { next() { return "s"; } };', 'return { next() { return undefined; } };', 'return { next() { return Symbol("q"); } };', 'throw new RangeError("in iter");']) same(it(b));
+  same('function* g() { yield* { [Symbol.iterator]: 5 }; }\ng().next();');
+  same('function* g() { yield* { get [Symbol.iterator]() { throw "gi"; } }; }\ntry { g().next(); } catch (e) { console.log(e); }');
+  same('function* g() { yield* { [Symbol.iterator]() { return { next() { throw new Error("from next"); } }; } }; }\ntry { g().next(); } catch (e) { console.log(e.message); }');
+  // 繰り返しの深い入れ子・再帰（木をたどる）
+  same('function* walk(t) { if (!t) return; yield* walk(t.l); yield t.v; yield* walk(t.r); }\nconst tree = { v: 2, l: { v: 1 }, r: { v: 4, l: { v: 3 } } };\nconsole.log([...walk(tree)]);');
+  same('function* a() { const x = yield* b(); return x * 2; }\nfunction* b() { const y = yield* c(); return y + 1; }\nfunction* c() { yield "c"; return 10; }\nconst g = a(); console.log(g.next(), g.next());');
+  // 内側が動いている間に外側の next()
+  same('function* inner() { o.next(); yield 1; }\nfunction* outer() { yield* inner(); }\nconst o = outer();\ntry { o.next(); } catch (e) { console.log(e.name, e.message); }\nconsole.log(o.next());');
+  same('const o = { *m() { yield* [1, 2]; } };\nclass K { *[Symbol.iterator]() { yield* o.m(); yield 3; } }\nconsole.log([...new K()]);');
+});
+
 /** トレースの流れの欄を短く書く（id:状態、つながっている流れ） */
 const flowSummary = (ev) => ev.flows && ev.flows.map(f => `${f.id}:${f.name}:${f.state}${f.joinedTo ? `^${f.joinedTo}@${f.base}` : ''}${f.vars ? '+vars' : ''}`).join(' ');
 
@@ -938,6 +990,19 @@ test('ジェネレーターを実行の流れとして記録する（ADR-104 の
   assert.equal(flowSummary(deep), '1:main:running 2:gen: outer():running^1@0 3:gen: inner():running^2@1');
   assert.equal(deep.callDepth, 2);
   assert.deepEqual(deep.callStack.map(f => f.name), ['outer', 'inner']);
+  // yield*：内側のジェネレーターは別の流れで、外側の流れの上につながる（P3-001。田中さんの決定 2）
+  const t4 = new JSDebugger('function* inner() {\n  yield 1;\n  return 2;\n}\nfunction* outer() {\n  const r = yield* inner();\n  yield r;\n}\nconst o = outer();\no.next();\no.next();\no.next();\n').trace;
+  const inInner = t4.filter(e => e.flow === 3);
+  assert.ok(inInner.length > 0);
+  assert.ok(inInner.every(e => /^1:main:running 2:gen: outer\(\):running\^1@0 3:gen: inner\(\):running\^2@1$/.test(flowSummary(e))), flowSummary(inInner[0]));
+  assert.ok(inInner.every(e => e.callDepth === 2 && e.callStack.map(f => f.name).join('>') === 'outer>inner'));
+  // 内側の yield で止まっている間は、内側も外側も止まっている（内側は 2 行目で止まる。外側の止まった行は引継ぎの残りを見る）
+  const pausedBoth = t4.find(e => e.flow === 1 && e.flows[2]?.state === 'suspended' && e.flows[1].state === 'suspended');
+  assert.equal(pausedBoth.flows[2].loc.line, 2);
+  assert.ok(pausedBoth.flows[2].vars && pausedBoth.flows[1].vars);
+  // 内側が終わると done、外側は 7 行目の yield で止まる
+  const after = t4.find(e => e.flow === 1 && e.flows[2]?.state === 'done' && e.flows[1].state === 'suspended');
+  assert.equal(after.flows[1].loc.line, 7);
 });
 
 test('ジェネレーター：記録しないで動かす・記録器が FlowRecorder でないときは評価器の誤り（ADR-104 の決定 4）', () => {
