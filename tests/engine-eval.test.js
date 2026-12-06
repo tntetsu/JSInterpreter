@@ -690,3 +690,34 @@ test('ホストの例外の日本語の説明（P2-104）：見分けた例外�
   assert.match(ja('[].reduce((a, b) => a);'), /組み込みの処理が TypeError を投げました/);
   assert.match(ja('[1].map(5);'), /関数ではない値/);
 });
+
+compareTest('関数の文字列（P2-106）：String(f)・f.toString()・テンプレート・+ は関数のソース。自分のプロパティは本物と同じ（strict でない関数は arguments・caller）', (same) => {
+  const defs = [
+    'function add(a, b) {\n  return a + b; // 足す\n}',
+    'const arrow = (x) => x * 2;',
+    'const fe = function named() { "use strict"; return 1; };',
+    'class Point { constructor(x) { this.x = x; } static make() { return 1; } get len() { return 0; } }',
+    "const o = { m() { return 1; }, get g() { return 2; }, set s(v) {}, ['x' + 1]() {}, f: function () {}, a: () => {} };",
+    'class K { static /* c */ make(){ } \'q-r\'() {} [Symbol.iterator]() {} 0x10() {} x = () => 1; }',
+  ].join('\n');
+  for (const e of ['String(add)', 'add.toString()', '`[${arrow}]`', "'x' + fe", 'String(Point)', 'String(o.m)', 'String(Object.getOwnPropertyDescriptor(o, "g").get)',
+    'String(Object.getOwnPropertyDescriptor(o, "s").set)', 'String(o.x1)', 'String(o.f)', 'String(o.a)', 'String(Point.make)', 'String(Point.prototype.m)',
+    'String(K.make)', "String(K.prototype['q-r'])", 'String(K.prototype[Symbol.iterator])', 'String(K.prototype[16])', 'String(new K().x)', 'String(class {})',
+    'Object.getPrototypeOf(add).toString.call(arrow)', 'Object.getPrototypeOf(add).toString.apply(Point)', 'add.toString === Object.getPrototypeOf(add).toString',
+    'Object.getOwnPropertyNames(add)', 'Object.getOwnPropertyNames(arrow)', 'Object.getOwnPropertyNames(fe)', 'Object.getOwnPropertyNames(Point)',
+    'Object.getOwnPropertyNames(o.m)', 'Object.getOwnPropertyNames(function (a = 1) {})', 'Object.getOwnPropertyNames(function (...r) {})',
+    "Object.getOwnPropertyDescriptor(add, 'arguments')", "[add.hasOwnProperty('toString'), add.arguments, add.caller]", 'String(Math.max)',
+    'String(Symbol("q"))', 'String(null)', 'String()', 'String({ toString() { return "t"; } })']) {
+    same(`${defs}\nconsole.log(${e});`);
+  }
+  // 関数の自分の toString・Symbol.toPrimitive が先。Symbol になる ToPrimitive は例外
+  same('function f() {}\nf.toString = () => "mine";\nconsole.log(String(f), `${f}`, "" + f);');
+  same('const f = () => 1;\nf[Symbol.toPrimitive] = (h) => h;\nconsole.log(String(f), `${f}`, "" + f);');
+  same("try { String({ [Symbol.toPrimitive]() { return Symbol('s'); } }); } catch (e) { console.log(e.name, e.message); }");
+  same("console.log(`${{ [Symbol.toPrimitive]() { return 'p'; } }}`);");
+  same("`${{ toString() { return {}; }, valueOf() { return {}; } }}`;");
+  // strict でない関数の this・new（ホストの strict でない関数として作っても、本物と同じ）
+  same('function t() { return this === globalThis; }\nconsole.log([1].map(t), t(), t.call(5) instanceof Number, typeof t.call("s"));');
+  same('function C(v) { this.v = v; }\nconst c = new C(3);\nconsole.log(c.v, c instanceof C, Object.getPrototypeOf(c) === C.prototype);');
+  same("function f() {}\nconsole.log('%o', f);");
+});

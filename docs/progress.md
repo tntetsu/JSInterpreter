@@ -46,6 +46,6 @@ Phase 0 の 30 件（`scripts/spike/syntax-errors.mjs`）のうち、本物（No
 - [x] P2-103 console の残り：`console.table`・`console.dir`・`console.group`／`groupEnd`（字下げ）・`console.assert`・`console.count`・`%o`（showHidden の書き方）・`arguments` の書き方（`[Arguments] [ 1 ]`）・関数に付けたプロパティ — 例が本物と同じ（`inspect` は本物の `util.inspect` とも比べる）（試した回数: 0）
 - [x] P2-104 ホストの例外の文面をホストに頼らない（ADR-102 の決定 4）：評価器のホストの演算・組み込みが投げる例外（BigInt と数を混ぜる・Symbol を数や文字列にする・`JSON.parse` など）を見分けて、V8 と同じ英語の文面と日本語の説明の対に作り直す（Firefox・Safari で動いても同じ文面になる）。よく出るものから。日本語の説明（`errorInfo`）を付ける — 例の英語の文面が本物と同じで、日本語の説明がある（試した回数: 0）
 - [x] P2-105 変数の写しの残り：`Map`・`Set`・`Date` を写す（今は参照のまま。後で中身を変えると、前のイベントの写しも変わる）。`snapshotClone`（`src/engine/debugger.js`）— 後で変えても前の写しが変わらないことをテストで確かめ、`tests/tools/repr.js` の書き方で本物と同じ（試した回数: 0）
-- [ ] P2-106 関数の文字列：`String(f)`・`f.toString()`・テンプレートの中の関数が、本物と同じく関数のソースになる（今はホストの評価器の関数のソース）。`Object.getOwnPropertyNames(f)` に余計な名前を出さない — 例が本物と同じ（試した回数: 0）
+- [x] P2-106 関数の文字列：`String(f)`・`f.toString()`・テンプレートの中の関数が、本物と同じく関数のソースになる（今はホストの評価器の関数のソース）。`Object.getOwnPropertyNames(f)` に余計な名前を出さない — 例が本物と同じ（試した回数: 0）
 - [ ] P2-107 残りの構文：タグ付きテンプレート（`String.raw` を含む）・`new.target`（関数）・`label: function`・カンマの中の名前の推論など、D-013 の残り（クラス・ジェネレーター・async を除く）— 例が本物と同じ（試した回数: 0）
 - [ ] P2-108 例外の文面の残り：入れ子の分割代入の V8 の文面（`const [{ c }, ...[{}]] = [{ c: 1 }, null]` は `Cannot read properties of null`、`const { a: [b] } = { a: null }` は `{(intermediate value)}` を使う文面）・呼び出しの文面（`callPrinter`。`(intermediate value)` の出し方）— 例が本物と同じ（試した回数: 0）

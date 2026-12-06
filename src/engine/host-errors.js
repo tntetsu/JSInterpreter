@@ -8,6 +8,10 @@
  *   例外にならないと分かってから、ホストに計算させる
  * - JSON.parse：ホストが失敗したら、自前の読み取りで失敗した所を探し、V8 と同じ文面を作る
  * - そのほか（見分けていない組み込みの例外）は、ホストの文面のまま、日本語の説明は hostErrorJa の決まった形
+ * - 関数の文字列（P2-106）：利用者の関数はホストの関数なので、ホストの Function.prototype.toString は評価器のソースを返す。
+ *   関数ごとのソースの文字列を表（SOURCES）に持ち、評価器がホストの関数を呼ぶ所（hostApply）と ToPrimitive で、
+ *   Function.prototype.toString・String(f) の代わりに表の文字列を返す。関数に自分の toString は足さない（Object.getOwnPropertyNames に出さない）。
+ *   ホストの組み込みの中から呼ばれた所（[f].join() など）は、ホストのソースのまま
  */
 
 import { runtimeError } from './errors.js';
@@ -15,6 +19,32 @@ import { runtimeError } from './errors.js';
 const fail = (Ctor, en, ja, loc) => { throw runtimeError(Ctor, en, ja, loc); };
 
 const isObj = (v) => v !== null && (typeof v === 'object' || typeof v === 'function');
+
+/** 利用者の関数 → 本物の Function.prototype.toString が返す文字列（関数・クラス・メソッドのソース） */
+const SOURCES = new WeakMap();
+const FN_TO_STRING = Function.prototype.toString;
+const FN_CALL = Function.prototype.call;
+const FN_APPLY = Function.prototype.apply;
+
+/** 利用者の関数のソースの文字列を覚える（makeFunction・evalClass が呼ぶ） */
+export function setSource(f, text) {
+  SOURCES.set(f, text);
+}
+
+/**
+ * ホストの関数を呼ぶ。関数を文字列にする所だけ、ホストの代わりに利用者の関数のソースを返す：
+ * f.toString()・Function.prototype.toString.call(f)／.apply(f)・String(f)（関数の自分の toString・Symbol.toPrimitive は ToPrimitive が先に見る）
+ */
+export function hostApply(fn, thisArg, args) {
+  if (fn === FN_TO_STRING && SOURCES.has(thisArg)) return SOURCES.get(thisArg);
+  if ((fn === FN_CALL || fn === FN_APPLY) && thisArg === FN_TO_STRING && SOURCES.has(args[0])) return SOURCES.get(args[0]);
+  if (fn === String && args.length > 0 && isObj(args[0])) {
+    const p = toPrimitive(args[0], 'string', null);
+    if (typeof p === 'symbol') fail(TypeError, ...SYMBOL_STRING, null);
+    return String(p);
+  }
+  return Reflect.apply(fn, thisArg, args);
+}
 
 /** V8 の「関数ではない」の値の書き方（Symbol.toPrimitive などが関数でないとき。number 1・string "x"・object など） */
 function calleeText(v) {
@@ -36,7 +66,7 @@ export function toPrimitive(v, hint, loc) {
   for (const name of hint === 'string' ? ['toString', 'valueOf'] : ['valueOf', 'toString']) {
     const m = v[name];
     if (typeof m === 'function') {
-      const r = m.call(v);
+      const r = hostApply(m, v, []);
       if (!isObj(r)) return r;
     }
   }

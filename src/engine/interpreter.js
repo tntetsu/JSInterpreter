@@ -22,7 +22,7 @@ import { drive, ReturnSignal, BreakSignal, ContinueSignal } from '../core/index.
 import { Env, TDZ } from './environment.js';
 import { format, formatTable, inspect } from './inspect.js';
 import { JSUnsupportedError, runtimeError, attachLoc, setThrowLoc } from './errors.js';
-import { binaryOp, unaryOp, toNumeric, jsonParse, hostErrorJa } from './host-errors.js';
+import { binaryOp, unaryOp, toNumeric, jsonParse, hostErrorJa, hostApply, setSource, toPrimitive } from './host-errors.js';
 
 /** ホストの組み込み・演算が投げた例外に、場所と日本語の説明を付ける（評価器・利用者が作った例外は変えない） */
 const hostFail = (e, loc) => attachLoc(e, loc, e instanceof Error ? hostErrorJa(e) : null);
@@ -37,6 +37,18 @@ export const MAX_CALL_DEPTH = 3000;
  * home はメソッドの持ち主（super.x の探し始め）。クラスは derived（extends がある）・fields（インスタンスのフィールド）・brand も持つ
  */
 const FUNCS = new WeakMap();
+
+/**
+ * strict でないホストの関数を作る（本物の strict でない関数と同じく、自分の arguments・caller を持つ。P2-106）。
+ * このファイルはモジュール（strict）なので、Function で作る。使えない所（CSP で eval を禁じたページ）では null（strict の関数で作る）
+ */
+const makeSloppyHost = (() => {
+  try {
+    return new Function('h', 'return function (...args) { return h(this, args, new.target); };');   // eslint-disable-line no-new-func
+  } catch {
+    return null;   // CSP で eval を禁じたページ（strict の関数で作る）
+  }
+})();
 
 /** 利用者の関数の種類と名前（inspect が使う。利用者の関数でなければ null） */
 export function functionInfo(f) {
@@ -537,13 +549,23 @@ export class Interpreter {
     return yield this.ev(node, env);
   }
 
-  /** 利用者の関数を、ホストの関数として作る */
-  makeFunction(node, closure, name = '', kind = node.type === 'ArrowFunctionExpression' ? 'arrow' : 'function', home = undefined) {
+  /**
+   * 利用者の関数を、ホストの関数として作る
+   * @param {string} [text] 本物の f.toString() の文字列（既定は node のソース。メソッドは呼ぶ側がキーから渡す）
+   */
+  makeFunction(node, closure, name = '', kind = node.type === 'ArrowFunctionExpression' ? 'arrow' : 'function', home = undefined,
+    text = this.source.slice(node.range[0], node.range[1])) {
     const interp = this;
+    const strict = closure.strict || (node.body.type === 'BlockStatement' && hasUseStrict(node.body.body));
     let f;
     if (kind === 'arrow') f = (...args) => interp.callFromHost(f, undefined, args);
     else if (kind === 'method') f = { m(...args) { return interp.callFromHost(f, this, args); } }.m;
-    else f = function (...args) { return new.target ? interp.constructFromHost(f, args, new.target) : interp.callFromHost(f, this, args); };
+    else if (!strict && makeSloppyHost) {
+      // strict でない関数は、本物と同じく自分の arguments・caller（null）を持つ（ホストの strict でない関数として作る。
+      // ホストが this の undefined をホストのグローバルに変えるので、元に戻す。プリミティブの箱詰めは call と同じ）
+      f = makeSloppyHost((thisArg, args, newTarget) => (newTarget ? interp.constructFromHost(f, args, newTarget)
+        : interp.callFromHost(f, thisArg === globalThis ? undefined : thisArg, args)));
+    } else f = function (...args) { return new.target ? interp.constructFromHost(f, args, new.target) : interp.callFromHost(f, this, args); };
     let length = 0;
     for (const p of node.params) { if (p.type === 'AssignmentPattern' || p.type === 'RestElement') break; length++; }
     Object.defineProperty(f, 'name', { value: name, configurable: true });
@@ -554,10 +576,16 @@ export class Interpreter {
       scope = new Env(closure, 'block');
       scope.declareConst(node.id.name, f);
     }
-    const strict = closure.strict || (node.body.type === 'BlockStatement' && hasUseStrict(node.body.body));
     if (node.body.type === 'BlockStatement') FUNCTION_BODIES.add(node.body);
     FUNCS.set(f, { node, closure: scope, name, strict, kind, home });
+    setSource(f, text);
     return f;
+  }
+
+  /** メソッドの toString の文字列：キー（get・set を含む）から本体の終わりまで。static は付けない（本物と同じ） */
+  methodSource(m) {
+    const text = this.source.slice(m.range[0], m.value.range[1]);
+    return m.static ? text.replace(/^static(?:\s|\/\*[\s\S]*?\*\/|\/\/[^\n]*)*/, '') : text;
   }
 
   /** 組み込み（ホスト）から呼ばれた：入れ子の drive で最後まで動かす */
@@ -579,7 +607,7 @@ export class Interpreter {
     if (!info) {
       try {
         if (f === JSON.parse) return jsonParse(args[0], args[1], callNode?.loc ?? null);
-        return Reflect.apply(f, thisArg, args);
+        return hostApply(f, thisArg, args);   // f.toString()・String(f) は利用者の関数のソース（P2-106）
       } catch (e) {
         if (callNode && !isFatal(e)) hostFail(e, callNode.loc);
         throw e;
@@ -820,6 +848,7 @@ export class Interpreter {
     Object.defineProperty(F, 'prototype', { value: proto, writable: false, enumerable: false, configurable: false });
     Object.defineProperty(proto, 'constructor', { value: F, writable: true, enumerable: false, configurable: true });
     if (ctorDef) FUNCTION_BODIES.add(ctorDef.value.body);
+    setSource(F, this.source.slice(n.range[0], n.range[1]));
     const info = {
       kind: 'class', node: ctorDef?.value ?? null, classNode: n, closure: classScope, name: F.name, strict: true,
       derived: n.superClass !== null && n.superClass !== undefined, home: proto, fields: [], brand: new WeakSet(), hasPrivateMethods: false,
@@ -860,7 +889,7 @@ export class Interpreter {
         continue;
       }
       const fname = m.kind === 'get' || m.kind === 'set' ? `${m.kind} ${fnName}` : fnName;
-      const fn = this.makeFunction(m.value, classScope, fname, 'method', target);
+      const fn = this.makeFunction(m.value, classScope, fname, 'method', target, this.methodSource(m));
       if (key === null) {
         const entry = privateNames.get(m.key.name);
         if (m.kind === 'method') entry.fn = fn;
@@ -1416,7 +1445,7 @@ const HANDLERS = {
       if (typeof v === 'symbol') {
         throw runtimeError(TypeError, 'Cannot convert a Symbol value to a string', 'Symbol の値は文字列にできません', n.expressions[i].loc);
       }
-      s += String(v) + n.quasis[i + 1].value.cooked;
+      s += String(toPrimitive(v, 'string', n.expressions[i].loc)) + n.quasis[i + 1].value.cooked;   // 関数はソース（P2-106）
     }
     return s;
   },
@@ -1478,7 +1507,7 @@ const HANDLERS = {
       const key = p.computed ? toPropertyKey(yield this.ev(p.key, env)) : p.key.type === 'Identifier' ? p.key.name : String(p.key.value);
       const fnName = typeof key === 'symbol' ? (key.description ? `[${key.description}]` : '') : key;
       if (p.kind === 'get' || p.kind === 'set') {
-        const f = this.makeFunction(p.value, env, `${p.kind} ${fnName}`, 'method', o);
+        const f = this.makeFunction(p.value, env, `${p.kind} ${fnName}`, 'method', o, this.methodSource(p));
         const prev = Object.getOwnPropertyDescriptor(o, key);
         Object.defineProperty(o, key, { [p.kind]: f, ...(prev?.get || prev?.set ? { [p.kind === 'get' ? 'set' : 'get']: prev[p.kind === 'get' ? 'set' : 'get'] } : {}), enumerable: true, configurable: true });
         continue;
@@ -1488,7 +1517,7 @@ const HANDLERS = {
         if (v === null || typeof v === 'object' || typeof v === 'function') Object.setPrototypeOf(o, v);
         continue;
       }
-      const v = p.method ? this.makeFunction(p.value, env, fnName, 'method', o) : yield this.evNamed(p.value, env, fnName);
+      const v = p.method ? this.makeFunction(p.value, env, fnName, 'method', o, this.methodSource(p)) : yield this.evNamed(p.value, env, fnName);
       Object.defineProperty(o, key, { value: v, writable: true, enumerable: true, configurable: true });
     }
     return o;

@@ -7,6 +7,10 @@
     {
       "code": "throw new Error(`評価器の誤り：単項演算子 ${n.operator}`);",
       "why": "パーサーが作る単項演算子は、typeof・delete・void を含め、すべて上で扱う。ない演算子が来たときの守り（評価器の誤り）"
+    },
+    {
+      "code": "return null;   // CSP で eval を禁じたページ（strict の関数で作る）",
+      "why": "Node とテストのページでは new Function が使える。CSP で eval を禁じたブラウザのページで、strict でない関数を今までの strict の関数で作るための守り（P2-106）"
     }
   ],
   "src/engine/host-errors.js": [
