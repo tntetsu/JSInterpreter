@@ -18,12 +18,12 @@
   流れを足す所は `generators.js` の `addFlow` にまとめた。本物と同じ順・例外の例とテスト 3 つ（`tests/engine-eval.test.js` の「async」）、わざと壊す確認（mutation）に 5 通り。
   `npm run compare`：217 本中 216 本が本物と同じ（残りは D-006）。async を使わない 217 本のトレースと出力は変える前と同じ（一時的なスクリプトで比べた）。D-010・D-013 の新しい JS 版の欄を直した。
   残りは進捗の **P4-001〜007**（タイマーと仮の時計・Promise の残り・表示・例外の行・本物との比べ方・「人」の単位の停止点・async ジェネレーター）
-- 確認：`npm test`（node:test 205 本・jest 317 本）・`coverage:check`（行 99.9%）・わざと壊す確認（mutation。91 通りすべて）が通り、骨組みをコミットした。**push はしていない**
+- 確認：`npm test`（node:test 205 本・jest 317 本）・`coverage:check`（行 99.9%）・わざと壊す確認（mutation。91 通りすべて）が通り、骨組みをコミットし、**43b1145 まで push した**（田中さんの許可。2026-12-06）。**ループの 11 回目の起動**（`--items 7`。P4-001〜007）を田中さんの依頼で起動した。結果は記録 0040〜と inbox を見る
 - ループ：仕様 [loops/README.md](loops/README.md)・指示 [loops/prompt.md](loops/prompt.md)・[loops/inbox.md](loops/inbox.md)（「まだ」はない）。起動は田中さんの依頼で、人のセッションが `node scripts/loop.mjs --items N` を裏で流す
 
 ### 次にやること
 
-1. P4-001〜007 をループに回すかを田中さんに聞く（起動は田中さんの依頼で）
+1. ループ（P4-001〜007）の結果を見て、人に返ったもの（inbox）を片付ける。push は田中さんの許可を取ってから
 2. push は田中さんの許可を取ってから（骨組みのコミット）
 3. P3-005 で分かった、PyVisualizer の humanStep にも同じ抜け（全体の計算が、ほかの流れのイベントのはさまったループの範囲で止まる）があるかを見る（あれば台帳に XR を立てる）
 4. 残り（項目にしていない）：`yield*` で止まった外側の流れの行（Phase 5 の画面の前に決める）・ジェネレーターの中の名前の `yield` の構文エラー・`*constructor` の誤りの行・
