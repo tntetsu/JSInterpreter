@@ -431,6 +431,7 @@ const JUMP = {
   undefinedLabel: name => [`ラベル「${name}」が見つかりません（break・continue に書けるのは、その文を囲む文に付けたラベルだけです）`, `Undefined label '${name}'`],
   notLoop: name => [`ラベル「${name}」はループに付いていません（continue に書けるのは、for・while・do に付けたラベルだけです）`,
     `Illegal continue statement: '${name}' does not denote an iteration statement`],
+  duplicateLabel: name => [`ラベル「${name}」は、この文を囲む文にもう付いています（入れ子の文には、別の名前のラベルを付けます）`, `Label '${name}' has already been declared`],
 };
 /** 繰り返しの文（continue の行き先） */
 const LOOP = new Set(['WhileStatement', 'DoStatement', 'ForStatement']);
@@ -444,24 +445,28 @@ const LOOP = new Set(['WhileStatement', 'DoStatement', 'ForStatement']);
  *     if・with に付けたラベルは中の文に渡る（`a: if (1) break a;` は通す）。ほかの文（式・宣言・空の文）に付けたラベルは、その文の中でだけ使える
  *   - ラベルのある continue は、そのラベルが直接付いたループ（`a: b: while` の a・b）だけを指す。ほかの文のラベルなら「ループでない」、どこにもなければ「ないラベル」
  *   - キーワードとラベルの間で行が変わると（コメントの中の改行も）、ラベルのない文になる（Lezer はラベルと読むので、ここで直す）
+ *   - P2-019：囲む文（関数・static ブロックの外は見ない）と同じ名前のラベルは `Label 'a' has already been declared`（内側のラベルの位置）。
+ *     並べた同じラベル（`a: ; a: ;`）は通す
  */
 function illegalJump(tree, src, upTo = Infinity) {
   let found = null;
   const report = (n, [ja, en]) => { if (found === null && n.from < upTo) found = { at: n.from, ja, en }; };
 
-  /** ctx：ret（return を使えるか）・targets（囲むブロック・ループ・switch。内側が後）。labels・own：この文に付いたラベル（own はループに直接付いたもの） */
+  /** ctx：ret（return を使えるか）・targets（囲むブロック・ループ・switch。内側が後）・active（囲む文に付いたラベルの名前）。labels・own：この文に付いたラベル（own はループに直接付いたもの） */
   function walk(n, ctx, labels = [], own = []) {
     if (found !== null || n.from >= upTo) return;
     const children = (c, l = [], o = []) => { for (let k = n.firstChild; k; k = k.nextSibling) walk(k, c, l, o); };
-    const inside = target => ({ ret: ctx.ret, targets: [...ctx.targets, target] });
+    const inside = target => ({ ret: ctx.ret, targets: [...ctx.targets, target], active: ctx.active });
     switch (n.name) {
       case 'FunctionDeclaration': case 'FunctionExpression': case 'ArrowFunction': case 'MethodDeclaration':
-        return children({ ret: true, targets: [] });
-      case 'Property': return children(n.getChild('ParamList') ? { ret: true, targets: [] } : ctx);
-      case 'StaticBlock': return children({ ret: false, targets: [] });
+        return children({ ret: true, targets: [], active: [] });
+      case 'Property': return children(n.getChild('ParamList') ? { ret: true, targets: [], active: [] } : ctx);
+      case 'StaticBlock': return children({ ret: false, targets: [], active: [] });
       case 'LabeledStatement': {
         const name = src.slice(n.firstChild.from, n.firstChild.to);
-        for (let k = n.firstChild.nextSibling; k; k = k.nextSibling) walk(k, ctx, [...labels, name], [...own, name]);
+        if (ctx.active.includes(name)) report(n.firstChild, JUMP.duplicateLabel(name));
+        const inner = { ...ctx, active: [...ctx.active, name] };
+        for (let k = n.firstChild.nextSibling; k; k = k.nextSibling) walk(k, inner, [...labels, name], [...own, name]);
         return;
       }
       case 'Block': return children(inside({ labels }));
@@ -488,7 +493,7 @@ function illegalJump(tree, src, upTo = Infinity) {
         return children(LOOP.has(n.name) ? inside({ labels, own, anon: true, loop: true }) : ctx);
     }
   }
-  walk(tree.topNode, { ret: false, targets: [] });
+  walk(tree.topNode, { ret: false, targets: [], active: [] });
   return found;
 }
 

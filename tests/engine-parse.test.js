@@ -452,6 +452,35 @@ test('P2-006：同じ名前の宣言は、本物と同じ Identifier \'x\' has a
   assert.deepEqual(ja('let total;\n  function total() {}'), [msg('total'), 2, 12]);
 });
 
+test('P2-019：同じラベルの入れ子は、本物と同じ Label \'a\' has already been declared（内側のラベルの行）。並べた同じラベル・関数の中のラベルは通す', () => {
+  const sameAsNode = (src) => {
+    const real = nodeCheck(src);
+    let mine = null;
+    try { parse(src); } catch (e) { mine = { line: e.loc.line, message: e.messageEn }; assert.ok(e instanceof JSSyntaxError); }
+    assert.deepEqual(mine, real, JSON.stringify(src));
+  };
+  for (const src of [
+    'a: a: ;', 'a: { a: ; }', 'a: b: a: ;', 'a: while (1) { a: ; }', 'a: for (;;) { a: ; }', 'a: if (1) a: ;', 'a: if (1) ; else a: ;',
+    'a: try { a: ; } finally {}', 'a: switch (1) { case 1: a: ; }', 'a: {\n b: {\n  a: x;\n }\n}', 'a: { b: ; a: { } }', 'x: { () => { a: { a: ; } } }',
+    // 先に出会う誤り
+    'a: { a: ; break a\n }', 'a: { a: ; }\n1 +;', 'a: { break b; a: ; }', 'a: { a: ; break b; }', 'a: { a: ; }\nlet x; let x;', 'let x; let x;\na: { a: ; }',
+    'a: { return; a: ; }', 'a: { a: ; return; }', 'a: { await x; a: ; }', 'a: { a: ; await x; }',
+  ]) {
+    assert.ok(nodeCheck(src), `本物は誤りにする：${src}`);
+    sameAsNode(src);
+  }
+  for (const src of [
+    'a: ; a: ;', 'a: { b: ; } a: ;', 'a: { () => { a: ; } }', 'a: { function f() { a: ; } }', 'a: { x = function () { a: ; } }', 'a: { x = { m() { a: ; } } }',
+    'a: { class A { static { a: ; } } }', 'a: { class A { m() { a: ; } } }', 'a: { x = { a: 1 }; }', 'a: { b: { } b: { } }',
+  ]) {
+    assert.equal(nodeCheck(src), null, `本物は通す：${src}`);
+    assert.doesNotThrow(() => parse(src), src);
+  }
+  // 日本語の説明と位置（内側のラベルの始まり）
+  assert.throws(() => parse('a: {\n  a: x;\n}'), (e) => e instanceof JSSyntaxError && e.loc.line === 2 && e.loc.column === 3
+    && e.message.includes('ラベル「a」は、この文を囲む文にもう付いています') && e.messageEn === "Label 'a' has already been declared");
+});
+
 test('P2-007：使えない所の break・continue・return、ないラベルは、本物と同じ文面（キーワードの行）。ループ・switch・関数の中は通す', () => {
   const sameAsNode = (src) => {
     const real = nodeCheck(src);
