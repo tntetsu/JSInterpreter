@@ -525,8 +525,8 @@ test('JSDebugger：変数の写しは配列の穴とインスタンスのプロ�
   const last = d.trace.at(-1).env.at(-1);
   assert.equal(last.p.v, 2);
   assert.equal(last.a[1], 9);
-  const m = new Map();
-  assert.equal(snapshotClone(m), m);   // ホストの中身を持つものは参照のまま
+  const wm = new WeakMap();
+  assert.equal(snapshotClone(wm), wm);   // Map・Set・Date のほかの、ホストの中身を持つものは参照のまま
   const n = Object.create(null);
   n.k = 1;
   assert.deepEqual({ ...snapshotClone(n) }, { k: 1 });
@@ -536,6 +536,68 @@ test('JSDebugger：変数の写しは配列の穴とインスタンスのプロ�
   assert.deepEqual(lastG.o, { x: { __type__: 'Accessor', get: true, set: false }, y: { __type__: 'Accessor', get: false, set: true } });
   assert.deepEqual(lastG.a[0], { __type__: 'Accessor', get: true, set: false });
   assert.equal(g.trace.filter(e => e.callDepth > 0 && e.phase === 'enter').length, 3, 'getter を呼んだのは o.x の 1 回（本体のブロック・return の文・値）');
+});
+
+test('変数の写しの残り（P2-105）：Map・Set・Date を写し、後で中身を変えても前の写しは変わらない。変数の状態の変化が本物と同じ', () => {
+  const src = "const m = new Map();\nm.set('a', 1);\nm.set('b', { n: 2 });\nconst s = new Set([1, 2]);\ns.add(3);\ns.delete(1);\n" +
+    "const box = { m: m, s: s };\nm.clear();\nconst d = new Date(0);\nd.setTime(86400000);\nconsole.log(m.size, s.size, d.getTime());\n";
+  const names = topLevelNames(src);
+  const real = nodeStates(src, names.globals).changes;
+  const mine = stateChanges(runNext(src).trace, names, stopPoints(parse(src)));
+  assert.deepEqual(mine, real);
+  assert.ok(real.includes('0:m=Map(2)') && real.includes('0:box={ m: Map(0), s: Set(2) }'), real.join(' '));
+  // 前のイベントの写しが、後の変更で変わらない
+  const d = new JSDebugger(src);
+  const at = (line) => d.trace.find(e => e.phase === 'enter' && e.callDepth === 0 && /Statement|Declaration/.test(e.nodeType) && e.loc.line === line).env.at(-1);
+  assert.deepEqual([...at(3).m], [['a', 1]]);
+  assert.deepEqual([...at(7).m.entries()], [['a', 1], ['b', { n: 2 }]]);
+  assert.deepEqual([...at(6).s], [1, 2, 3]);
+  const last = d.trace.at(-1).env.at(-1);
+  assert.equal(last.m.size, 0);
+  assert.deepEqual([...last.s], [2, 3]);
+  assert.equal(last.d.getTime(), 86400000);
+  assert.equal(at(10).d.getTime(), 0);
+  // 1 つのイベントの中では、同じ物は同じ写し
+  assert.equal(last.box.m, last.m);
+  assert.equal(last.box.s, last.s);
+  assert.equal(at(8).m.size, 2);
+});
+
+test('変数の写しの残り（P2-105）：Map・Set・Date の写しは、継承したクラス・自分のプロパティ・入れ子・循環を残し、利用者のメソッドを呼ばない', () => {
+  class M extends Map {}
+  const inner = { k: 1 };
+  const m = new M([[inner, new Set([inner])]]);
+  m.self = m;
+  m.forEach = () => { throw new Error('呼ばない'); };
+  const c = snapshotClone(m);
+  assert.notEqual(c, m);
+  assert.equal(Object.getPrototypeOf(c), M.prototype);
+  assert.equal(c.self, c);
+  const [[k, v]] = [...Map.prototype.entries.call(c)];
+  assert.notEqual(k, inner);
+  assert.deepEqual(k, inner);
+  assert.equal([...v][0], k, '鍵と、値の Set の要素は同じ物なので同じ写し');
+  inner.k = 2;
+  assert.equal(k.k, 1);
+  // 中に自分を持つ Set
+  const s = new Set();
+  s.add(s);
+  const cs = snapshotClone(s);
+  assert.equal([...cs][0], cs);
+  // Date は時刻と、自分のプロパティを写す
+  const dt = new Date(5);
+  dt.note = 'x';
+  const cd = snapshotClone(dt);
+  dt.setTime(7);
+  assert.equal(cd.getTime(), 5);
+  assert.equal(cd.note, 'x');
+  // プロトタイプだけを借りた物・名札（Symbol.toStringTag）を変えた物に惑わされない
+  const fake = Object.create(Map.prototype);
+  assert.equal(snapshotClone(fake), fake);
+  const tagged = new Map([[1, 2]]);
+  Object.defineProperty(tagged, Symbol.toStringTag, { value: 'Object' });
+  assert.deepEqual([...snapshotClone(tagged)], [[1, 2]]);
+  assert.notEqual(snapshotClone(tagged), tagged);
 });
 
 test('JSDebugger：捕まえなかった例外は ExecutionError（途中までの記録・出力・日本語の説明）。構文エラーはそのまま', () => {

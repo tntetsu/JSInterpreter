@@ -29,7 +29,13 @@ export const JS_NODE_CATEGORIES = Object.freeze({
  * - 配列は穴（empty）と長さを残す（違いの一覧の D-008）
  * - 中身を持たない（[object Object] の）オブジェクトは、プロトタイプを残して写す（関数で作ったインスタンスの名前が見える）
  * - getter・setter は呼ばない（写しが利用者のコードを動かさない）。代わりに { __type__: 'Accessor', get, set } の印を置く
- * - それ以外（Map・Date など、ホストの中身を持つもの）は参照のまま（Phase 2 の項目）
+ * - Map・Set・Date は、同じプロトタイプ（継承したクラスも残る）で中身を写す。Map の鍵・値と Set の要素も写す。
+ *   中身は組み込みのメソッド（読み込んだときに取っておいたもの）で読み、利用者が差し替えた forEach などを呼ばない。
+ *   自分のプロパティ（m.x = 1 など）も写す。
+ *   共通コアの写しの共有（SnapshotSharer。ADR-018）は自分のプロパティしか比べないので、Map などの写しを seen に残すと、
+ *   中身が変わっても前のイベントの写しを使い回してしまう。そこで写し終えたら seen から外し（共有の対象にしない）、
+ *   同じイベントの中で同じ物が同じ写しを指す約束は、seen ごとの別の表（hostCopies）で守る
+ * - それ以外（WeakMap・RegExp など、ホストの中身を持つもの）は参照のまま
  */
 export const snapshotClone = createCloner((val, clone, seen) => {
   if (Array.isArray(val)) {
@@ -38,6 +44,8 @@ export const snapshotClone = createCloner((val, clone, seen) => {
     for (let i = 0; i < val.length; i++) if (i in val) c[i] = copyProperty(val, i, clone);
     return c;
   }
+  const host = cloneHostCollection(val, clone, seen);
+  if (host !== undefined) return host;
   const tag = Object.prototype.toString.call(val);
   if (tag !== '[object Object]' && tag !== '[object Arguments]') return undefined;   // arguments も、getter を呼ばずに写す
   const c = Object.create(Object.getPrototypeOf(val));
@@ -45,6 +53,52 @@ export const snapshotClone = createCloner((val, clone, seen) => {
   for (const k of Object.keys(val)) c[k] = copyProperty(val, k, clone);
   return c;
 });
+
+const { apply } = Reflect;
+const mapForEach = Map.prototype.forEach, mapSet = Map.prototype.set, mapHas = Map.prototype.has;
+const setForEach = Set.prototype.forEach, setAdd = Set.prototype.add, setHas = Set.prototype.has;
+const dateGetTime = Date.prototype.getTime;
+
+/** 中身を本当に持っているか（プロトタイプだけを借りた偽物・Symbol.toStringTag の書き換えに惑わされない） */
+function hasSlot(method, val, ...args) {
+  try {
+    apply(method, val, args);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** seen（1 つのイベントの写し）ごとの、Map・Set・Date の元の物 → 写し */
+const hostCopies = new WeakMap();
+
+/** Map・Set・Date の写し（それ以外は undefined） */
+function cloneHostCollection(val, clone, seen) {
+  let copies = hostCopies.get(seen);
+  const done = copies?.get(val);
+  if (done !== undefined) return done;
+  let c;
+  if (hasSlot(mapHas, val, undefined)) {
+    c = new Map();
+    seen.set(val, c);
+    apply(mapForEach, val, [(v, k) => apply(mapSet, c, [clone(k), clone(v)])]);
+  } else if (hasSlot(setHas, val, undefined)) {
+    c = new Set();
+    seen.set(val, c);
+    apply(setForEach, val, [(v) => apply(setAdd, c, [clone(v)])]);
+  } else if (hasSlot(dateGetTime, val)) {
+    c = new Date(apply(dateGetTime, val, []));
+    seen.set(val, c);
+  } else {
+    return undefined;
+  }
+  Object.setPrototypeOf(c, Object.getPrototypeOf(val));
+  for (const k of Object.keys(val)) c[k] = copyProperty(val, k, clone);
+  seen.delete(val);   // 写している間だけ seen に置く（中から自分を指す循環のため）
+  if (!copies) hostCopies.set(seen, copies = new Map());
+  copies.set(val, c);
+  return c;
+}
 
 function copyProperty(obj, key, clone) {
   const d = Object.getOwnPropertyDescriptor(obj, key);
