@@ -1,0 +1,43 @@
+# ADR-104: ジェネレーター — 1 つごとにトランポリンを持たせ、実行の流れとして記録する
+
+- ステータス: 採用（★ の 3 点は田中さんが推奨の案に決めた）
+- 日付: 2026-12-06
+- 関係：ADR-102 の決定 3（ジェネレーターは 1 つごとに Trampoline）、ADR-020（共通コアの FlowRecorder）、GoVisualizer の ADR-008（流れと切り替わり）、PyVisualizer の ADR-018（Python のジェネレーター。いちばん近い先行例）
+- 台帳：XR-029
+
+## 背景
+
+開発計画の Phase 3。今の新しい JS 版は `function*` を呼ぶと `UnsupportedError`（違いの一覧の D-013）。
+評価器はもうジェネレーター＋トランポリンで、試作（Phase 0 の `mini-eval.mjs`）で、ジェネレーター 1 つに Trampoline 1 つ・`yield` を合図（PAUSE）にすると、`next(v)`・`for…of`・スプレッド・`Array.from` のどれから動かしても本物と同じに動くことを確かめた。
+記録の形は、Go（iter.Pull）と Python のジェネレーターで決まっている（流れ・`next`／`yield` でつなげる・止まった時の変数 `vars`）。JS はそれに合わせる。
+
+## 決定
+
+1. **ジェネレーターの物**：`function*` を呼ぶと、引数を結び巻き上げだけをして、本体を動かさずにジェネレーターの物を返す。
+   物のプロトタイプは本物と同じ鎖（関数の `prototype` → 自前の %GeneratorPrototype%（`next`・`return`・`throw`・`[Symbol.iterator]`・`[Symbol.toStringTag]: 'Generator'`））。
+   ホストの %GeneratorPrototype% は内部の欄が要るので使わない。ホストの組み込み（スプレッド・`Array.from`・分割代入）は `[Symbol.iterator]` と `next` を通して動く
+2. **動かし方**（ADR-102 の決定 3）：ジェネレーター 1 つに Trampoline 1 つ。`yield v` は合図 `{ yield: v }` で、Trampoline が PAUSE で戻る。
+   `next(v)` は `resume(v)`、`throw(e)` は止まった所に例外を投げ入れ、`return(v)` は止まった所に `ReturnSignal(v)` を投げ入れる（`finally` が本物と同じに動く）。
+   `yield*` は内側の繰り返しの取り出し役を 1 つずつ進め、値を外へ `yield` する（`next`・`throw`・`return` も内側へ渡す。内側の `return` の値が式の値）
+3. **本物と同じ約束**：動いているジェネレーターの `next()` は `TypeError: Generator is already running`、終わったジェネレーターの `next()` は `{ value: undefined, done: true }`、
+   始まる前の `return(v)`・`throw(e)` は本体を動かさずに終わる。`for…of` の途中で抜けたら `return()` を呼ぶ（今の closeIterator のまま）
+4. **実行の流れとして記録する**（Go の ADR-008 の 2・Python の ADR-018 の 2 と同じ）：`JSDebugger` の記録器を共通コアの `FlowRecorder`（`trackWrites: false`）にする。
+   最初のジェネレーターを作ったときに、プログラムを流れ 1（`main`）、各ジェネレーターを流れ（`kind: 'generator'`）にする。`next()` で `switchFlow(gen, 呼んだ流れ, 'next')`、`yield` で `switchFlow(呼んだ流れ, gen, 'yield')`。
+   状態は `running`・`suspended`（止まっている行）・`done`。ジェネレーターを使わないプログラムのトレースは変わらない（流れが 1 本のときは欄を書かない。骨組みの 212 本で同一を確かめる）
+5. **深さ**：ジェネレーターの中のイベントの呼び出しの深さは「`next()` を呼んだ所の深さ＋1＋ジェネレーターの中の深さ」（本物のデバッガーで、ジェネレーターのフレームが呼んだ側の上に積まれるのと同じ）。
+   評価器の `callDepth`・`depth`（AST の深さ）・`pendingLabels` は、再開と一時停止のたびに入れ替える
+6. **「人」の単位の停止点**（Python の ADR-018 の 4 と同じ）：流れがあるトレースでは、流れごとに取り出したイベントの列でも停止点を計算して足し、`yield` で止まる直前にも止める（`JSDebugger._getHumanIndices` を上書き）
+7. **表示**：`console.log(g)` は本物と同じ `Object [Generator] {}`、ジェネレーター関数は `[GeneratorFunction: g]`（`inspect.js` の `fnInfo`）。言語プロファイルの `valueModel.flowOf` がジェネレーターの物から流れの番号を返す（Phase 5）
+8. **本物との比べ方**：出力・例外は今のまま。変数の状態の変化（`node:inspector`）は、本物がジェネレーターの中で止まる所を確かめてから `stateChanges` を合わせる（Python の ADR-018 の「影響と限界」と同じ問題が出るはず。比べる道具の側で直す）
+
+## ★ 田中さんが決めたこと（2026-12-06。3 点とも推奨の案）
+
+1. **流れの名前**：`gen: count(3)`（Python と同じ。関数の名前と、作ったときの引数）。選ばなかった案：`count #1`
+2. **`yield*` の内側のジェネレーター**：内側も別の流れにして、外側の上につなげる（本物のデバッガーと同じ見え方）。選ばなかった案：外側の流れの中の呼び出しとして見せる
+3. **止まっているジェネレーターの見せ方**：Python と同じく「ジェネレーター count（8 行目の yield で止まっている）」の箱と変数のマス（画面は Phase 5 で言語プロファイルの `generatorFlows` と合わせる）
+
+## 進め方
+
+- 人のセッション：決定 1〜5 の骨組み（ジェネレーターの物・Trampoline・`next`／`yield`・FlowRecorder）と、トレースが流れのないプログラムで変わらない確かめ
+- ループの項目：`yield*`・`return`／`throw`・決定 3 の約束・ジェネレーターのメソッド（`*m() {}`・クラスの中）・決定 6・決定 7・決定 8 の比べ方・`tests/cases` の例
+- Phase 4（async／await）は、async 関数も同じ「流れ」にするかを、この ADR の後で別の ADR に（自前のジョブの列。ADR-102 の決定 6）

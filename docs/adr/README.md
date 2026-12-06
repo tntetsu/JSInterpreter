@@ -53,3 +53,4 @@ ADR・CLAUDE.mdの記述と日付を突き合わせて再構成しました（AD
 | [101](ADR-101-parser-lezer-estree.md) | パーサー：`@lezer/javascript` で読み、演算子の式は組み直して、acorn と同じ ESTree にする | 2026-12-06 | 採用 |
 | [102](ADR-102-evaluator-and-values.md) | 評価器の形と値：ジェネレーター＋トランポリンで、値はホストの JS の値をそのまま使う | 2026-12-06 | 採用 |
 | [103](ADR-103-comparison-with-real-node.md) | 本物との比べ方：Node でスクリプトとして動かし、`node:inspector` で変数の状態の変化を読む | 2026-12-06 | 採用 |
+| [104](ADR-104-generators-as-flows.md) | ジェネレーター：1 つごとにトランポリンを持たせ、共通コアの `FlowRecorder` で実行の流れとして記録する | 2026-12-06 | 採用 |
