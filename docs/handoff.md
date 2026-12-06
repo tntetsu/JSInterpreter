@@ -2,7 +2,7 @@
 
 この文書は、今の作業の状態だけを書く（過去の分は `docs/handoff-history.md` に移す。80 行まで）。
 
-## 0. 最新（2026-12-06。ループの 3 回目の起動で P2-005（値のない const）・P2-006（同じ名前の宣言）・P2-007（使えない所の break など）・P2-008（await・yield）・P2-009（1 つの文の所の宣言）、4 回目の起動で P2-011（引数の並びの残り）・P2-012（テンプレートの中の誤り）、その後 P2-013（名前の中の \u）・P2-014（for の左辺）・P2-015（閉じていない /*・行の区切り）を済ませた）
+## 0. 最新（2026-12-06。ループの 3 回目の起動で P2-005（値のない const）・P2-006（同じ名前の宣言）・P2-007（使えない所の break など）・P2-008（await・yield）・P2-009（1 つの文の所の宣言）、4 回目の起動で P2-011（引数の並びの残り）・P2-012（テンプレートの中の誤り）、その後 P2-013（名前の中の \u）・P2-014（for の左辺）・P2-015（閉じていない /*・行の区切り）、5 回目の起動で P2-016（`#b`・デコレーター）を済ませた）
 
 ### 今の状態
 
@@ -62,6 +62,7 @@
   - 範囲外（直していない）：`for ([1] of b)`（本物は `Invalid destructuring assignment target`）・`for (async of a)`・`for (let.x of a)`・`for ([...a, b] of c)` は本物が誤り、今は通すか別の文面。`x\n++\n;` は本物が `'++'`、今は `'+'`
 - **ループで P2-015 を済ませた**：閉じていない `/*` を本物と同じ `/*` の行の `Invalid or unexpected token`（書けない文字と同じく前で切って読む。`f(1 /*` は missing )。`codeSkips` の `unclosed`）、`\r` 単独・`\u2028`・`\u2029` を行の区切りに数えた（`positions`。文字列の中も数える）。Lezer の 1 行のコメントは `\n` でしか終わらないので、Lezer に渡す前に、文字列・テンプレートの文字の所の外の区切りを `\n` にする（`lineBreaks`。同じ長さ）
   - 範囲外（直していない）：閉じていない正規表現（`x = /a\n/;`）は本物が `/a` の行の `Invalid regular expression: missing /`、今は次の行の `Unexpected token`
+- **ループ（5 回目の起動）で P2-016 を済ませた**：場所の違う private の名前（`a #b`・`{ #b: 1 }`）を本物と同じ `Unexpected identifier '#b'`（`errorAt`）、デコレーター（`@dec`。どこでも）を本物（Node 22）と同じ `@` の行の `Invalid or unexpected token` にした（`invalidChar` が `@` をいつも書けない字にする。ADR-101 の決定 7 に追記）。範囲外（直していない）：クラスの外の private の名前（`#b`・`x = #b;`・`a.#b`・`f(#b)`）は本物が `Private field '#b' must be declared in an enclosing class`（行 1 を出す）、今は別の文面か通す。`export @dec class A {}` は本物が `Unexpected token 'export'`
 - 新しい JS 版の列は、評価器ができたら（Phase 2）`scripts/compare-three.mjs` の `ENGINES` と `tests/compare.test.js` に足す
 
 ### 次にやること

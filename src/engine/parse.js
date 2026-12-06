@@ -1544,10 +1544,13 @@ function errorAt(source, err, pm, template = false) {
     const ja = template ? 'テンプレート文字列が閉じていません（「`」で閉じます）' : 'プログラムが途中で終わっています（かっこの閉じ忘れなど）';
     return new JSSyntaxError(ja, pm.loc(source.length), 'Unexpected end of input');
   }
-  const m = /^(?:[A-Za-z_$][\w$]*|\d[\w.]*|"[^"\n]*"?|'[^'\n]*'?|=>|\S)/.exec(source.slice(p));
+  // `#b`（private の名前）は、本物が 1 つの名前の字句と読む（`a #b` は Unexpected identifier '#b'。P2-016）
+  const m = /^#[\p{ID_Start}$_][\p{ID_Continue}$\u200c\u200d]*/u.exec(source.slice(p))
+    ?? /^(?:[A-Za-z_$][\w$]*|\d[\w.]*|"[^"\n]*"?|'[^'\n]*'?|=>|\S)/.exec(source.slice(p));
   const tok = m[0];
   let en;
-  if (/^\d/.test(tok)) en = 'Unexpected number';
+  if (tok[0] === '#') en = `Unexpected identifier '${tok}'`;
+  else if (/^\d/.test(tok)) en = 'Unexpected number';
   else if (/^["']/.test(tok)) en = 'Unexpected string';
   else if (/^[A-Za-z_$]/.test(tok)) en = /^(?:let|const|var|if|else|for|while|do|return|function|class|new|this|null|true|false|typeof|switch|case|default|break|continue|try|catch|finally|throw|in|of|instanceof|delete|void)$/.test(tok) ? `Unexpected token '${tok}'` : `Unexpected identifier '${tok}'`;
   else en = `Unexpected token '${tok}'`;
@@ -1587,10 +1590,10 @@ const SPACE = /[\s\p{Zs}﻿]/u;
  * コードの中で、最初の書けない文字（本物は `Invalid or unexpected token`）の位置。なければ null。
  * Lezer は 0xA1 以上の文字をすべて名前の文字と読み（`f（1）` は 1 つの名前）、`#`・`@`・`\` を誤りの印にするので、ここで見る。
  * 書ける：空白（全角の空白も）・名前の文字（全角の英字も）・ASCII の記号。`#` は `#x`（private の名前）と先頭の `#!` だけ、
- * `@` はデコレーター（まだ対応していない構文として別に説明する）だけ、`\` は名前の中の `\u` だけ
+ * `\` は名前の中の `\u` だけ。`@`（デコレーター）は、本物（Node 22）がまだ読めないので、いつも書けない（P2-016）
  */
 function invalidChar(source) {
-  const { skip, deco, unclosed } = codeSkips(source);
+  const { skip, unclosed } = codeSkips(source);
   let k = 0;
   for (let i = 0; i < source.length;) {
     while (k < skip.length && skip[k][1] <= i) k++;
@@ -1603,7 +1606,7 @@ function invalidChar(source) {
     const prev = i > 0 ? source[i - 1] : '';
     const ok = ch < '\x80'
       ? (ch >= ' ' && ch < '\x7f' && !'#@\\'.includes(ch)) || '\t\n\v\f\r'.includes(ch)
-        || (ch === '#' && (ID_START.test(source[i + 1] ?? '') || source.startsWith('\\u', i + 1))) || (ch === '@' && deco.has(i)) || (ch === '\\' && source[i + 1] === 'u')
+        || (ch === '#' && (ID_START.test(source[i + 1] ?? '') || source.startsWith('\\u', i + 1))) || (ch === '\\' && source[i + 1] === 'u')
       : SPACE.test(ch) || ID_START.test(ch) || (ID_PART.test(ch) && ID_PART.test(prev));
     if (!ok) return i;
     i += ch.length;
@@ -1612,18 +1615,16 @@ function invalidChar(source) {
 }
 
 /**
- * コードでない所（文字列・コメント・正規表現・テンプレートの文字の所・先頭の #!）の [from, to] の並びと、デコレーターの `@` の位置と、
+ * コードでない所（文字列・コメント・正規表現・テンプレートの文字の所・先頭の #!）の [from, to] の並びと、
  * 閉じていない `/*` の位置の集まり（本物は `/*` の所で `Invalid or unexpected token`。P2-015）
  */
 function codeSkips(source) {
   const skip = [];
-  const deco = new Set();
   const unclosed = new Set();
   parser.parse(source).iterate({
     enter(n) {
       if (n.name === 'BlockComment' && (n.to - n.from < 4 || !source.startsWith('*/', n.to - 2))) unclosed.add(n.from);
       if (TEXT.has(n.name) || (n.name === 'Hashbang' && n.from === 0)) { skip.push([n.from, n.to]); return false; }
-      if (n.name === 'Decorator' && ID_START.test(source[n.from + 1] ?? '')) deco.add(n.from);
       if (n.name === 'TemplateString') {
         let p = n.from;
         for (let c = n.node.firstChild; c; c = c.nextSibling) {
@@ -1638,7 +1639,7 @@ function codeSkips(source) {
     },
   });
   skip.sort((a, b) => a[0] - b[0]);
-  return { skip, deco, unclosed };
+  return { skip, unclosed };
 }
 
 /** 名前の中のエスケープの誤りの日本語 */
@@ -1740,7 +1741,8 @@ function invalidCharError(source, at, pm) {
   const ch = String.fromCodePoint(source.codePointAt(at));
   const c = ch.codePointAt(0);
   const half = c >= 0xff01 && c <= 0xff5e ? String.fromCharCode(c - 0xfee0) : null;
-  const ja = half ? `全角の「${ch}」は書けません（半角の「${half}」で書きます）` : `「${ch}」は、文字列・コメントの外には書けません`;
+  const ja = half ? `全角の「${ch}」は書けません（半角の「${half}」で書きます）`
+    : ch === '@' ? '「@」（デコレーター）は、まだ JavaScript（Node 22）では書けません' : `「${ch}」は、文字列・コメントの外には書けません`;
   return new JSSyntaxError(ja, pm.loc(at), 'Invalid or unexpected token');
 }
 

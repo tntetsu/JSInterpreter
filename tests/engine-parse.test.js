@@ -284,7 +284,7 @@ test('構文エラーの日本語の説明と位置（行・桁）', () => {
 
 test('まだ扱わない構文は「まだ対応していません」と説明する', () => {
   for (const [src, what] of [['import x from "y";', 'import'], ['export const a = 1;', 'export'], ['with (o) {}', 'with 文'],
-    ['let x = import("m");', 'import'], ['using x = f();', 'using'], ['class A { @dec m() {} }', 'Decorator'], ['class A { accessor x = 1; }', 'accessor']]) {
+    ['let x = import("m");', 'import'], ['using x = f();', 'using'], ['class A { accessor x = 1; }', 'accessor']]) {
     let err = null;
     try { parse(src); } catch (e) { err = e; }
     assert.ok(err instanceof JSUnsupportedError, src);
@@ -713,4 +713,25 @@ test('P2-015：閉じていない /* は、本物と同じ /* の行の Invalid 
   same('x = 1;\u2028y = "a\u2028b";\u2029z = 3;');
   const ja = (src) => { try { parse(src); } catch (e) { return [e.message, e.loc.line, e.loc.column]; } return null; };
   assert.deepEqual(ja('x = 1;\ny = 2 /* a\n'), ['コメントが閉じていません（「/*」で始めたコメントは、「*/」で閉じます）', 2, 7]);
+});
+
+test('P2-016：場所の違う private の名前（`a #b`）は、本物と同じ Unexpected identifier \'#b\'。デコレーター（`@dec`）は、本物（Node 22）と同じく、いつも Invalid or unexpected token', () => {
+  const sameAsNode = (src) => {
+    const real = nodeCheck(src);
+    let mine = null;
+    try { parse(src); } catch (e) { mine = { line: e.loc.line, message: e.messageEn }; assert.ok(e instanceof JSSyntaxError, `${src}\n${e}`); }
+    assert.ok(real, `本物は誤りにする：${src}`);
+    assert.deepEqual(mine, real, JSON.stringify(src));
+  };
+  for (const src of [
+    // # で始まる名前
+    'a #b', 'a #b c', 'x = 1;\nlet y = a #b', 'class A { #x; m() { a #x } }', 'x = { #b: 1 }', 'a #\\u0062', 'a #$', 'a #ｂ', 'f(1 #b',
+    // デコレーター（クラス・メソッド・フィールド・式・行の始め。前の誤りが先、引数の後は missing )）
+    '@dec class A {}', '@dec\nclass A {}', 'x = 1;\n@dec class A {}', 'let x = 1\n@dec class A {}', '"use strict"; @dec class A {}',
+    'class A { @dec m() {} }', 'class A { @dec #x = 1 }', 'class A {\n  @dec static x = 1;\n}', 'x = @dec class {}', '@dec.a class A {}', '@(dec) class A {}',
+    '@dec(1) class A {}', 'f(1 @dec', '1 +;\n@dec class A {}',
+  ]) sameAsNode(src);
+  const ja = (src) => { try { parse(src); } catch (e) { return [e.message, e.loc.line, e.loc.column]; } return null; };
+  assert.deepEqual(ja('x = 1;\n@dec class A {}'), ['「@」（デコレーター）は、まだ JavaScript（Node 22）では書けません', 2, 1]);
+  assert.deepEqual(ja('a #b'), ['ここで「#b」は書けません', 1, 3]);
 });

@@ -24,7 +24,7 @@ Phase 0 の 30 件（`scripts/spike/syntax-errors.mjs`）のうち、本物（No
 - [x] P2-013 名前の中の `\u` エスケープ（`a\u0062 = 1;`・`var \u0061 = 1;`。本物は通し、`ab`・`a` という名前になる）— 本物が通す例を通し、名前が acorn と同じ。誤ったエスケープは本物と同じ行・文面（試した回数: 0）
 - [x] P2-014 for の左辺（`for (1 of a)` は本物が `Invalid left-hand side in for-loop`。`for (f() in a)` は本物が通す。今はどちらも `Unexpected token`）— 例が本物と同じ行・文面（P2-003 の続き）（試した回数: 0）
 - [x] P2-015 閉じていない `/*`（本物は `/*` の行で `Invalid or unexpected token`）と、行の区切り（`\r` 単独・`\u2028`・`\u2029` を本物は行に数える。今は `\n` だけ）— 例が本物と同じ行・文面（試した回数: 0）
-- [ ] P2-016 `#` で始まる名前（`a #b` は本物が `Unexpected identifier '#b'`）と、デコレーター（`@dec class A {}` は本物（Node 22）が `Invalid or unexpected token`。今は誤りにしない）— 例が本物と同じ行・文面（試した回数: 0）
+- [x] P2-016 `#` で始まる名前（`a #b` は本物が `Unexpected identifier '#b'`）と、デコレーター（`@dec class A {}` は本物（Node 22）が `Invalid or unexpected token`。今は誤りにしない）— 例が本物と同じ行・文面（試した回数: 0）
 - [ ] P2-017 値のない分割の宣言（`const {a};`・`let [a];`。`var [a];` も）を、本物と同じ `Missing initializer in destructuring declaration` にする（`for (const [a] of b)` は通す）— 例が本物と同じ行・文面（P2-005 でループが見つけた）（試した回数: 0）
 - [ ] P2-018 引数の名前の重なり（`(a, a) => 1`・`function f(a = 1, a) {}`・`"use strict"; function f(a, a) {}`。分割・残りの引数・メソッドも）を、本物と同じ `Duplicate parameter name not allowed in this context` にする（strict でない単純な引数の関数 `function f(a, a) {}` は本物も通す）— 例が本物と同じ行・文面（P2-006 でループが見つけた）（試した回数: 0）
 - [ ] P2-019 同じラベルの入れ子（`a: a: ;`・`a: { a: ; }`）を、本物と同じ `Label 'a' has already been declared` にする（並べた同じラベル `a: ; a: ;` は通す）— 例が本物と同じ行・文面（P2-007 でループが見つけた）（試した回数: 0）
