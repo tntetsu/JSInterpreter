@@ -942,3 +942,36 @@ test('P2-022：名前と読む await・yield（async・ジェネレーターの�
     sameAsNode(src);
   }
 });
+
+test('P2-023：for の左辺の分割の形・アロー関数のかっこの引数・「...」の後の要素・for-of の async と let は、本物と同じ文面（行）。書ける形は通す', () => {
+  const sameAsNode = (src) => {
+    const real = nodeCheck(src);
+    let mine = null;
+    try { parse(src); } catch (e) { mine = { line: e.loc.line, message: e.messageEn }; assert.ok(e instanceof JSSyntaxError, `${src}\n${e}`); }
+    assert.deepEqual(mine, real, JSON.stringify(src));
+  };
+  for (const src of [
+    // Invalid destructuring assignment target
+    'for ([1] of b);', 'for ([1] in b);', 'for ({a: 1} of b);', 'for ({a: 1} in d);', 'for ([f()] of c);', 'for ([\n1] of b);', 'x = 1;\nfor ([1] of b);',
+    'f((1) => 1);', '((a)) => 1;', '(a, 1) => 1;', '([1]) => 1;', '({a: 1}) => 1;', 'f(([1]) => 1);', '(a.b) => 1;', '("a") => 1;', '((a), b) => 1;',
+    'x = (a, 1) => 1;', 'x = 1 + (1) => 1;', '(a, b = 1, {c: 1}) => 1;', '(a, [b], (c)) => 1;', 'f((a,\n1) => 1);', '(a,\nb,\n(c)) => 1;', '(\n[1]) => 1;',
+    // Rest element must be last element
+    'for ([...a, b] of c);', 'for ([...a,] of c);', 'for ({...a, b} of c);', '([...a, b]) => 1;', '([...a, b] = c);', '[...a,\nb] = c;', '[\n...a,\n] = c;',
+    '({\n...a,\nb} = c);', '[...a.b, c] = d;', 'for ([...a.b, c] of d);', 'let [...a, b] = c;', 'function f([...a, b]) {}', 'for (let [...a, b] of c);', '[[...a, b]] = c;', '({...a,} = c);',
+    // for-of の左辺の async・let
+    'for (async of a);', 'for (\nasync of a);', 'for (let.x of a);', 'for (\nlet.x of a);', 'for (let.x of a) +;',
+    // 前から読んで先に出会う誤り
+    '1 = 2; for ([1] of b);', 'for ([1] of b) +;', 'x +;\n((a)) => 1;',
+    'for ([...a, b] of c) +;', 'let [...a, b] = c; +;', 'x +;\nlet [...a, b] = c;', 'for (async of a) {}\nx +;', '((a)) => 1; +;', 'let [a, [...b, c]] = d\n+;',
+    // 本物が通す
+    'for ([a.b] of c);', 'for ([...a.b] of c);', 'for ([(a)] of c);', 'for ([a = 1] of c);', 'for ([a, ...b.c] of d);', 'for ({a: b.c} of d);', 'for (async.x of a);',
+    'for ((async) of a);', 'for (async in a);', 'for (let.x in a);', 'for (lets of a);', 'for (asyncx of a);', 'async function f(){ for await (async of a); }',
+    'for ([...a] of b);', 'for ({...a} of b);', '[...a] = b;', 'x = [...a, b];', 'for ([a, , b] of c);', 'for ([a,] of c);', '(a = 1) => 1;', '(a, [b], {c}) => 1;',
+  ]) sameAsNode(src);
+  // 通る左辺の AST は acorn と同じ
+  for (const src of ['for ([a.b] of c);', 'for ([...a.b] of c);', 'for ({a: b.c} of d);', 'for (async.x of a);', 'for ((async) of a);', 'for ([a = 1, ...b.c] in d);']) same(src);
+  const ja = (src) => { try { parse(src); } catch (e) { return [e.message, e.loc.line, e.loc.column]; } return null; };
+  assert.deepEqual(ja('x = 1;\n[a, ...b, c] = d;'), ['分割の形の「...」（残りをまとめる所）は、いちばん最後に書きます（後ろに要素も「,」も書けません）', 2, 5]);
+  assert.deepEqual(ja('for (\n  async of a);')?.slice(1), [2, 3]);
+  assert.deepEqual(ja('x = (a,\n  1) => 1;')?.slice(1), [2, 3]);
+});

@@ -210,14 +210,15 @@ function parseWithCovers(source, p = parser) {
 
 /**
  * P2-014：Lezer が for の見出しで誤りにした、for-in・for-of の左辺（`for (1 of a)`・`for (f() in a)`・`for ((a) of b)`）の範囲 { from, to, forLeft }。
- * 本物（V8）は、見出しの「(」の後の、かっこの外の最初の in・of までを左辺にする。宣言（let・const・var）と分割の形（`[`・`{`）は、ここでは扱わない
+ * 本物（V8）は、見出しの「(」の後の、かっこの外の最初の in・of までを左辺にする。宣言（let・const・var）は、ここでは扱わない。
+ * P2-023：Lezer が分割の形と読めない `[`・`{` の左辺（`for ([1] of b)`・`for ([a.b] of c)`）も、ここで拾う（変換で分割の形に直す）
  */
 function forLhs(tree, src, err) {
   let spec = err.parent;
   while (spec && spec.name !== 'ForSpec') spec = spec.parent;
   if (!spec) return null;
   const open = spec.firstChild;
-  if (open?.name !== '(' || ['VariableDeclaration', 'ArrayExpression', 'ObjectExpression'].includes(open.nextSibling?.name)) return null;
+  if (open?.name !== '(' || open.nextSibling?.name === 'VariableDeclaration') return null;
   const leaves = [];
   tree.iterate({
     from: open.to,
@@ -240,6 +241,54 @@ function forLhs(tree, src, err) {
   }
   return null;
 }
+
+/**
+ * P2-023：for-of（for await でない）の左辺の、かっこのない async（名前そのもの）・let で始まる式（`for (async of a)`・`for (let.x of a)`）。
+ * 本物（V8）は左辺の所で誤りにする（for-in・`(async)`・`async.x` は通す）。spec は ForOfSpec の候補、left はその左辺。{ at, ja, en } か null
+ */
+function forOfLeftWord(spec, left, src) {
+  if (spec.name !== 'ForOfSpec' || spec.prevSibling?.name === 'await' || !left || ['let', 'const', 'var'].includes(left.name)) return null;
+  if (left.name === 'VariableName' && src.slice(left.from, left.to) === 'async') {
+    return { at: left.from, ja: 'for-of の左には、かっこで囲まない async は書けません（名前を変えるか、(async) と書きます）', en: "The left-hand side of a for-of loop may not be 'async'." };
+  }
+  if (/^let(?![\p{ID_Continue}$\u200c\u200d])/u.test(src.slice(left.from))) {
+    return { at: left.from, ja: 'for-of の左には、let で始まる式は書けません（let は宣言と読まれます。名前を変えるか、かっこで囲みます）', en: "The left-hand side of a for-of loop may not start with 'let'." };
+  }
+  return null;
+}
+
+/**
+ * P2-023：Lezer が誤りにした所（upTo）より前の、for-of の左辺の async・let と、「...」が最後でない分割の形（最初の 1 つ）。
+ * （`for (let.x of a) +;`・`let [...a, b] = c; +;` は、本物が左辺の所で止める）
+ */
+function forOfLeftWords(tree, src, upTo) {
+  let found = null;
+  tree.iterate({
+    to: upTo,
+    enter(n) {
+      if (found !== null) return false;
+      let bad = null;
+      if (n.name === 'ForOfSpec') bad = forOfLeftWord(n.node, n.node.firstChild?.nextSibling, src);
+      else if (n.name === 'ArrayPattern' || n.name === 'ObjectPattern') {
+        const at = restNotLast(n.node);
+        if (at !== null) bad = { at, ja: REST_LAST_JA, en: 'Rest element must be last element' };
+      }
+      if (bad && bad.at < upTo) found = bad;
+    },
+  });
+  return found;
+}
+
+/** P2-023：Lezer の分割の形（ArrayPattern・ObjectPattern）で、「...」の後に要素か「,」があれば、その「...」の位置（なければ null） */
+function restNotLast(n) {
+  const list = [];
+  for (let c = n.firstChild?.nextSibling; c && c.nextSibling; c = c.nextSibling) list.push(c);
+  const i = list.findIndex(c => c.name === 'Spread' || (c.name === 'PatternProperty' && c.firstChild?.name === 'Spread'));
+  return i >= 0 && list.slice(i).some(c => c.name === ',') ? list[i].from : null;
+}
+
+/** P2-023：分割の形の「...」が最後でない */
+const REST_LAST_JA = '分割の形の「...」（残りをまとめる所）は、いちばん最後に書きます（後ろに要素も「,」も書けません）';
 
 /** P2-005：値のない const（`for (const x of a)` の名前は、宣言の直下でないので当たらない） */
 const CONST_INIT_JA = 'const で宣言する名前には、「=」で値を入れます（const の変数には、後から値を入れられません）';
@@ -719,6 +768,17 @@ function malformedArrow(err) {
     return n.from;
   }
   return n.name === 'ArgList' || n.name === 'AssignmentExpression' ? head.from : null;
+}
+
+/**
+ * P2-023：「=>」の前のかっこの中に、引数に書けないもの（`(1) =>`・`((a)) =>`・`(a, [1]) =>`）があって、Lezer が「=>」で誤りにした。
+ * かっこの式（ParenthesizedExpression）を返す（違う誤りなら null）
+ */
+function parenArrow(err) {
+  if (err.firstChild?.name !== 'Arrow') return null;
+  let head = err.prevSibling;
+  while (head && SKIP.has(head.name)) head = head.prevSibling;
+  return head?.name === 'ParenthesizedExpression' ? head : null;
 }
 
 /** P2-009：1 つの文の所に書けない宣言の文面（[日本語, 英語]） */
@@ -1210,7 +1270,12 @@ class Converter {
         declarations: [this.node('VariableDeclarator', s[1].from, s[1].to, { id, init: null })], kind: s[0].name,
       });
       s.splice(0, 1);
-    } else left = this.forLeft(s[0]);
+    } else {
+      // P2-023：for-of の左辺の、かっこのない async（名前そのもの）・let で始まる式は、本物（V8）が誤りにする（for-in は通す）
+      const bad = forOfLeftWord(spec, s[0], this.src);
+      if (bad) throw this.syntax(bad.ja, bad.at, bad.en);
+      left = this.forLeft(s[0]);
+    }
     const right = this.expr(s[2]);
     if (spec.name === 'ForOfSpec') return this.node('ForOfStatement', n.from, n.to, { await: isAwait, left, right, body: body() });
     return this.node('ForInStatement', n.from, n.to, { left, right, body: body() });
@@ -1378,10 +1443,12 @@ class Converter {
       case 'VariableDefinition': case 'VariableName': return this.ident(n);
       case 'MemberExpression': return this.expr(n);
       case 'ArrayPattern':
+        this.restLastPattern(n);
         return this.node('ArrayPattern', n.from, n.to, {
           elements: this.groups(this.inner(n)).map(g => (g.length ? this.patternElem(g) : null)),
         });
       case 'ObjectPattern':
+        this.restLastPattern(n);
         return this.node('ObjectPattern', n.from, n.to, {
           properties: this.groups(this.inner(n)).map(g => this.patternProp(g[0])),
         });
@@ -1422,13 +1489,50 @@ class Converter {
     return sub.toPattern(sub.expr(this.kids(tree.topNode)[0]));
   }
 
+  /**
+   * P2-023：分割の形の「...」の後に、要素か「,」がある（`[...a, b] = c`・`[...a,] = c`）。本物（V8）は「...」の所で `Rest element must be last element`。
+   * e は配列・オブジェクトの式、items はその要素（穴は null）
+   */
+  restLast(e, items) {
+    const i = items.findIndex(x => x?.type === 'SpreadElement');
+    if (i < 0) return;
+    const rest = items[i];
+    if (i === items.length - 1 && !this.src.slice(rest.range[1], e.range[1] - 1).includes(',')) return;
+    throw this.syntax(REST_LAST_JA, rest.range[0], 'Rest element must be last element');
+  }
+
+  /** P2-023：Lezer の分割の形（ArrayPattern・ObjectPattern）で、「...」の後に要素か「,」がある */
+  restLastPattern(n) {
+    const at = restNotLast(n);
+    if (at !== null) throw this.syntax(REST_LAST_JA, at, 'Rest element must be last element');
+  }
+
+  /**
+   * P2-023：Lezer がアロー関数の引数と読めなかった、かっこの中（paren）の引数を 1 つずつ確かめる。本物（V8）は、名前・分割の形・その「= 既定値」でない
+   * 引数（数・プロパティ・かっこで囲んだ名前など）の所で `Invalid destructuring assignment target`。どれも書ける形なら、ほかの誤り（何もしない）
+   */
+  arrowParams(paren) {
+    const inner = this.inner(paren);
+    const list = inner.length === 1 && inner[0].name === 'SequenceExpression' ? this.kids(inner[0]).filter(c => c.name !== ',') : inner;
+    const check = c => {
+      if (c.name === 'VariableName') return;
+      if (c.name === 'ArrayPattern' || c.name === 'ObjectPattern') { this.pattern(c); return; }
+      if (c.name === 'ArrayExpression' || c.name === 'ObjectExpression') { this.toPattern(this.expr(c)); return; }
+      if (c.name === 'AssignmentExpression' && c.firstChild.nextSibling?.name === 'Equals') { check(c.firstChild); return; }
+      throw this.syntax('アロー関数の引数には、名前か分割の形（[ ]・{ }）を書きます（かっこで囲んだ名前や、数・プロパティは書けません）', c.from, 'Invalid destructuring assignment target');
+    };
+    list.forEach(check);
+  }
+
   /** 式（cover grammar）→ パターン */
   toPattern(e) {
     switch (e.type) {
       case 'Identifier': case 'MemberExpression': return e;
       case 'ArrayExpression':
+        this.restLast(e, e.elements);
         return { ...e, type: 'ArrayPattern', elements: e.elements.map(x => (x === null ? null : this.toPattern(x))) };
       case 'ObjectExpression':
+        this.restLast(e, e.properties);
         return { ...e, type: 'ObjectPattern', properties: e.properties.map(p => (p.type === 'SpreadElement' ? this.toPattern(p) : { ...p, value: this.toPattern(p.value) })) };
       case 'SpreadElement': return { ...e, type: 'RestElement', argument: this.toPattern(e.argument) };
       case 'AssignmentExpression':
@@ -1456,6 +1560,8 @@ class Converter {
    */
   forLeft(n) {
     const e = this.forLefts.has(n.from) ? this.coverTarget(n.from) : this.target(n);
+    // P2-023：かっこのない `[`・`{` は分割の形（`for ([1] of b)` は Invalid destructuring assignment target）
+    if (e.type === 'ArrayExpression' || e.type === 'ObjectExpression') return this.toPattern(e);
     if (['Identifier', 'MemberExpression', 'CallExpression', 'ArrayPattern', 'ObjectPattern'].includes(e.type)) return e;
     throw this.syntax('for の in・of の左には、変数かプロパティを書きます（値を 1 つずつ入れる所です）', n.from, 'Invalid left-hand side in for-loop');
   }
@@ -1897,7 +2003,9 @@ function parseSource(source) {
     const sup = superWord(tree, source, word?.at ?? jump?.at ?? redecl?.at ?? limit);
     // 誤りより前の、テンプレートの誤ったエスケープ（`` `\x` +; `` は、本物がテンプレートで止める）
     const esc = templateEscape(tree, source, sup?.at ?? word?.at ?? jump?.at ?? redecl?.at ?? limit);
-    const stop = esc?.at ?? sup?.at ?? word?.at ?? jump?.at ?? redecl?.at ?? limit;
+    // 誤りより前の、for-of の左辺の async・let（`for (let.x of a) +;` は、本物が let で止める）
+    const ofWord = forOfLeftWords(tree, source, esc?.at ?? sup?.at ?? word?.at ?? jump?.at ?? redecl?.at ?? limit);
+    const stop = ofWord?.at ?? esc?.at ?? sup?.at ?? word?.at ?? jump?.at ?? redecl?.at ?? limit;
     for (const [from] of [...targets].sort((a, b) => a[0] - b[0])) {
       if (from >= stop) break;
       if (forLefts.has(from)) { conv.forLeft({ name: 'VariableName', from }); continue; }
@@ -1909,6 +2017,7 @@ function parseSource(source) {
     tree.iterate({ to: stop, enter(n) { if (open !== null) return false; if (n.name === 'String' && source[n.from] !== '`') { const t = source.slice(n.from, n.to); if (t.length < 2 || t.at(-1) !== t[0]) open = n.from; } } });
     const pm = positions(source);
     if (open !== null) throw Object.assign(new JSSyntaxError('文字列が閉じていません（同じ行のうちに、引用符で閉じます）', pm.loc(open), 'Invalid or unexpected token'), { openString: open });
+    if (ofWord !== null) throw new JSSyntaxError(ofWord.ja, pm.loc(ofWord.at), ofWord.en);
     if (esc !== null) throw new JSSyntaxError(esc.ja, pm.loc(esc.at), esc.en);
     if (sup !== null) throw new JSSyntaxError(sup.ja, pm.loc(sup.at), sup.en);
     if (word !== null) throw new JSSyntaxError(word.ja, pm.loc(word.at), word.en);
@@ -1919,6 +2028,8 @@ function parseSource(source) {
     if (err.hole) throw new JSSyntaxError('引数の並びに、空の所があります（「,」と「,」の間に引数を書くか、「,」を 1 つ消します）', pm.loc(err.from), "Unexpected token ','");
     const arrow = malformedArrow(err);
     if (arrow !== null) throw new JSSyntaxError('「=>」の前に書けるのは、引数の名前か、かっこで囲んだ引数の並び（`(a, b) =>`）だけです', pm.loc(arrow), 'Malformed arrow function parameter list');
+    const paren = parenArrow(err);
+    if (paren !== null) conv.arrowParams(paren);
     const brace = missingBrace(err);
     if (brace !== null) throw new JSSyntaxError('${ } の中には式を 1 つだけ書き、「}」で閉じます', pm.loc(brace), 'Missing } in template expression');
     const argEnd = unclosedArgumentEnd(source, err);
