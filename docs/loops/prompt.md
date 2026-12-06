@@ -18,7 +18,9 @@
    `npm test` が通ったら、要る確認は **前景で（`run_in_background` なし、`timeout` 600000）流し、終わりまで待つ**。`coverage:check` と `mutation:check` は 1 つの Bash の呼び出しで同時に流してよい
    （`run_in_background` で流すと、知らせを待つ間に知らせが来たと思い込む失敗が GoVisualizer で 2 回あったので、ループの hook が止める。GoVisualizer の LOOP-001）。
    形：`npm run coverage:check > <一時ディレクトリ>/cov.log 2>&1 & npm run mutation:check > <一時ディレクトリ>/mut.log 2>&1 & wait`
-   （`<一時ディレクトリ>` はセッションの一時ディレクトリ `/tmp/claude-…`）。終わったらログの終わりを読み、どれかが落ちていれば直して、落ちたものだけを流し直す。
+   （`<一時ディレクトリ>` はセッションの一時ディレクトリ `/tmp/claude-…`）。終わったらログの終わりを読み、どれかが落ちていれば直す。**直すためにファイルを変えたら、通っていた確認も含めて、要る確認をすべて流し直す**
+   （印は確かめた中身のハッシュなので、通った後に変えると古くなる。落ちたものだけを流し直して、通っていた mutation の印が古いまま人に返った。LOOP-001）。
+   コミットの前に `node scripts/harness-stamp.mjs check coverage` と `node scripts/harness-stamp.mjs check mutation` を流し、どちらも `"ok":true` であることを確かめる。
    待つための見張り（Monitor・`while`／`until` のループ）は置かない（GoVisualizer で、`pgrep -f` の見張りが自分に当たって抜けなかった）。
    エンジンの振る舞いを変えたら `npm run compare` も流し、「まだ一覧にない違い」が 0 であることを確かめる。
    進捗ファイル・引継ぎは、確認を流す前に書いておく。確認の結果を見るまではコミットしない

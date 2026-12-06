@@ -2,73 +2,26 @@
 
 この文書は、今の作業の状態だけを書く（過去の分は `docs/handoff-history.md` に移す。80 行まで）。
 
-## 0. 最新（2026-12-06。ループの 3 回目の起動で P2-005（値のない const）・P2-006（同じ名前の宣言）・P2-007（使えない所の break など）・P2-008（await・yield）・P2-009（1 つの文の所の宣言）、4 回目の起動で P2-011（引数の並びの残り）・P2-012（テンプレートの中の誤り）、その後 P2-013（名前の中の \u）・P2-014（for の左辺）・P2-015（閉じていない /*・行の区切り）、5 回目の起動で P2-016（`#b`・デコレーター）・P2-017（値のない分割の宣言）・P2-018（引数の名前の重なり）・P2-019（同じラベルの入れ子）・P2-020（文字列の誤ったエスケープ）・P2-021（閉じていない正規表現）・P2-022（名前と読む await・yield の AST）を済ませた）
+## 0. 最新（2026-12-06。ループで構文エラーを本物にそろえた（P2-001〜022）。残りは P2-023・024・010）
 
 ### 今の状態
 
-- 台帳 XR-029。段階 S・Phase 0・Phase 1 は済み（[phase0-report.md](phase0-report.md)・[phase1-report.md](phase1-report.md)。ADR-101〜103。push 済み。45ff43c まで）
-  - 比べる道具は `tests/tools/`・`npm run compare`。207 本を比べ 176 本が本物と同じ、違いはすべて [differences.md](differences.md) の番号に当たる
-- **段階 L（ループ）の仕組みを作った**（GoVisualizer の段階 L を写した。コミット f2e2d6e・c27237f、push 済み。台帳 XR-029 にも書いた（1e43159、push 済み））
-  - 仕様 [loops/README.md](loops/README.md)・1 回分の指示 [loops/prompt.md](loops/prompt.md)・人に返したこと [loops/inbox.md](loops/inbox.md)（まだ空）
-  - 起動スクリプト `scripts/loop.mjs`（作業ブランチは `feature/js-lezer`。環境変数は `JSL_LOOP`）・ループの間だけ働く hook `.claude/hooks/loop-guard.py`
-    （共通コア `src/core/`・今の JS 版 `src/lexer/`・`src/parser/`・`src/interpreter/`・`web/` なども止める）・テスト `tests/loop.test.js`（20 本）
-  - `handoff-gate.py` は、ループの実行中（`.loop/running`）は人のセッションを止めない。確認の印の対象に `scripts/loop.mjs` を足した
-  - 進捗 [progress.md](progress.md)：最初の項目は、評価器がまだないので、パーサーの構文エラーの残り（P2-001〜010。Phase 0 の 30 件のうち本物とそろわない 13 件から）
-  - 確認：`npm test`（node:test 90・jest 316）・`coverage:check`（行 100%）・わざと壊す確認（mutation）68 通りすべて通った
-- **ループの 1 回目（P2-001）は人に返った**（記録 0001。227 秒・1.5 ドル。[loops/inbox.md](loops/inbox.md) の 2026-12-06 の項目）
-  - 原因は人のセッションの誤り：直下に置くもののテスト（Cpp-HAR-006）が `.loop/` を許さず、ループの間は `npm test` が必ず落ちた → `.loop` を足した（[HAR-002](harness/HAR-002-loop-dir-not-allowed-at-root.md)）
-  - ループの差分（`.loop/P2-001.patch`。`missing ) after argument list`）を当てて確認を流し、人のセッションでコミットした。P2-001 は済み。inbox の項目は「済み」。範囲外の 3 つは P2-011 にした（済み）
-- **ループで P2-002 を済ませた**：書けない文字（`#`・全角のかっこ・全角の記号・絵文字など）を本物と同じ `Invalid or unexpected token` にした（`src/engine/parse.js` の `invalidChar`）
-  - 書けない文字の前で切って読み直し、その前に誤りがあればそれを出す（本物は前から読んで先に出会う誤りで止まる）。`f(1 #` は本物も missing )。閉じていない文字列のすぐ次が書けない文字なら、その字の行（V8 が 1 つ先まで読むため）
-  - 範囲外で見つけたもの：名前の中の `\u`（P2-013 で済み）。`a #b`・デコレーター（`@dec`）は P2-016
-- **ループで P2-003 を済ませた**：代入できない左辺（`1 = x`・`x++ = 1`・`a?.b = 1`・`f() &&= 1` など）を本物と同じ `Invalid left-hand side in assignment`（左辺の行）にした
-  - 回避 9（ADR-101 の決定 10 に追記）：Lezer は `(a) = 1`・`f() = 1` も読めないので、左辺を同じ長さの名前に置き換えて読み直し、左辺は別に読んで確かめる（`assignTarget`）。
-    `f() = 1`・`(a) = 1` は本物と同じく通す（項目の題の `f() = 1` は、本物の Node 22 が通すので本物に合わせた）
-  - 範囲外で見つけたもの（直していない）：for の左辺（`for (1 of a)` は本物が `Invalid left-hand side in for-loop`、`for (f() in a)` は本物が通す。今は `Unexpected token`）
-- **ループで P2-004 を済ませた**：閉じていないテンプレート（`` `a ``）を、本物と同じくファイルの終わりの行の `Unexpected end of input` にした（`src/engine/parse.js` の `errorAt`・`openTemplate`）
-  - 本物は終わりの改行の後の空の行も数える。テンプレートでない `Unexpected end of input`（`x = 1 +\n` など）も同じ行に直した。日本語はテンプレートなら「「`」で閉じます」
-  - 範囲外で見つけたもの（直していない）：閉じていない `${`（`` x = `a${b ``・`` `${ a b }` ``）は本物が `Missing } in template expression`。
-    テンプレートの誤ったエスケープ（P2-012 で済み）。閉じていない `/*`・行の区切り（P2-015 で済み）。終わりが `\` のテンプレート（`` `a\ ``）は本物が行 0 を出す（V8 の癖。合わせない）
-- **ループ（3 回目の起動）で P2-005 を済ませた**：値のない const（`const x;`・`for (const x; ;)`・`const x 1`）を、本物と同じ名前の行の
-  `Missing initializer in const declaration` にした（`src/engine/parse.js` の `varDecl`・`constWithoutInit`。Lezer が後で誤りにしたときも、その前の const を先に出す）
-  - 範囲外で見つけたもの：値のない分割の宣言（`const {a};`・`let [a];`・`var [a];`・`for (let [a]; ;)`）は **P2-017 で済み**：形の始まりの行の `Missing initializer in destructuring declaration`（`constWithoutInit` が形も見る。形の中の誤り（`let a; let [a];`）を先に出すため、境 `cut` は形の終わり）
-- **ループ（3 回目の起動）で P2-006 を済ませた**：同じ名前の宣言（`let x; let x;`・`let` と `var`・`const` と `function`・引数と `let`・`for (let i = 0, i < 3, i++)`）を、
-  本物と同じ 2 回目の名前の行の `Identifier 'x' has already been declared` にした（`src/engine/parse.js` の `redeclared`。Lezer の木で範囲を追う。誤りの前のものも先に出す）
-  - 引数どうしの重なりは **P2-018 で済み**：アロー関数・メソッド・strict・単純でない引数の並び（既定値・分割・残り）で、2 回目の名前の行の `Duplicate parameter name not allowed in this context`（`redeclared` の `func` が見て `dup` を付けて返す。`redeclaredError`）。範囲外（直していない）：単純でない引数の並びの関数の中身の `"use strict"` は本物が `Illegal 'use strict' directive …`
-- **ループ（3 回目の起動）で P2-007 を済ませた**：ループ・switch の外の `break`・`continue`、ないラベル、ループでないラベルへの `continue`、関数の外（static ブロックも）の `return` を、
-  本物と同じキーワードの行の `Illegal break statement` などにした（`src/engine/parse.js` の `illegalJump`。V8 のラベルの規則：if・with はラベルを中に渡す、ラベル付きの try はブロック扱い。誤りの前のものも先に出す）
-  - 同じラベルの入れ子（`a: a: ;`・`a: { a: ; }`）は **P2-019 で済み**：内側のラベルの行の `Label 'a' has already been declared`（`illegalJump` の `active`。関数・static ブロックで空にする。並べた `a: ; a: ;` は通す）。範囲外（直していない）：
-    `continue /*\n*/ a;` は本物が行の変わり目でラベルのない文にするが、Lezer はラベルと読み、AST も label を持つ（誤りの判定だけ直した）。
-    `with` の中の誤った `continue` は、本物は構文エラーだが、今は「with 文はまだ対応していません」が先に出る
-- **ループ（3 回目の起動）で P2-008 を済ませた**：async の外の `await x`（`await is only valid in async functions …`）・ジェネレーターの外の `yield x`（名前と読み、次の字で止まる。`yield 1` は `Unexpected number`）・
-  strict のコードの名前の `yield`（`Unexpected strict mode reserved word`）を本物と同じにした（`src/engine/parse.js` の `contextWords`。V8 の癖：async の関数のすぐ中の、中身が式のアロー関数・クラスのフィールドでは await も名前。誤りの前のものも先に出す）。
-  変換器のアロー関数は、ジェネレーターの中でも `yield` を名前にした
-  - 名前と読む `await`・`yield` の後に `(`・`[`・`` ` ``・`-` などが続く形（`await (1)`・`yield -1`・`x = await\nf`）は **P2-022 で済み**：読む前に同じ長さの名前に置き換える（回避 10。`wordsAsNames`。ADR-101 の決定 11）。
-    範囲外（直していない）：`await\n=> 1` は本物が `Unexpected token '=>'`、今は通す。Lezer は改行を含む `/* */` の後で文を終えない（`x = a /*\n*/ f` が誤り。await・yield の後だけ直した）。`` `${await f()}` `` は本物が `Missing } in template expression`（今は await の文面）。
-    async・ジェネレーターの中の宣言の名前（`var await`・`var yield`）、static ブロックの `await`（`Unexpected reserved word`）、引数の中の await、`async function g(){ await }` は、本物が誤りにするが今は通す
-- **ループ（3 回目の起動）で P2-009 を済ませた**：アロー関数の `{` 忘れ（`f = x =>\n  let y;` は let が名前で `Unexpected identifier 'y'`。strict は `Unexpected strict mode reserved word`）と、1 つの文の所（if・else・ループ・with・ラベルの後）の宣言
-  （let は `Lexical declaration cannot appear in a single-statement context`・const・class は `Unexpected token`・関数は async・ジェネレーター・strict・非 strict の 4 つの文面）を本物と同じにした（`src/engine/parse.js` の `singleStatement`・`letAsName`）。
-  `letAsName` の「`)`・`else`・`do` の後の let は名前」を木で見る形にし、`foo()\nlet x = 1;` が誤りになっていたのも直した
-  - 範囲外で見つけたもの（直していない）：`with (a) function f() {}` は「with 文はまだ対応していません」が先に出る。`if (a) let let`・`let await`・`let get`・`let async` など V8 が別の字句にする語の後は、本物の文面（`Unexpected identifier 'let'`・`Unexpected reserved word` など）とずれるものがある
-- **ループ（4 回目の起動）で P2-011 を済ませた**：引数の並びの空の所（`f(1,,2)`・`f(...,1)`。変換が落ちていた）を `Unexpected token ','`、「=>」の前の誤り（`f(1 =>`・`f(a +\n1 =>`・`x = 1 =>`・`f(-1 =>`）を左の式の始まりの行の
-  `Malformed arrow function parameter list`、使えない所の super（関数の外・function の中・constructor でない所の `super(…)`・`super` だけ）を `'super' keyword unexpected here` にした（`src/engine/parse.js` の `argumentHole`・`malformedArrow`・`superWord`）。文字列の名前の `"constructor"` を constructor に組み直す（kind）のも直した
-  - 範囲外で見つけたもの（直していない）：`f((1) =>` は本物が `Invalid destructuring assignment target`。`f(!a =>`・`x = a +\nb =>` は Lezer が名前のアロー関数と読み、本物の Malformed とずれる。かっこの中の `x = (1 =>` も同じ（本物は Malformed）
-- **ループ（4 回目の起動）で P2-012 を済ませた**：タグの付かないテンプレートの誤ったエスケープ（`\x`・`\u`・`\u{` が 10FFFF 超え・8 進・`\8 \9`。`\u{` で変換が落ちていた）を本物と同じ文面（「\」の行）、
-  ${ } の中の式の後に「}」が来ない（`` `${ a b }` ``・`` x = `a${b ``）を式の始まりの行の `Missing } in template expression` にした（`src/engine/parse.js` の `badEscape`・`templateEscape`・`missingBrace`）。タグ付きは通し cooked を null にする（acorn と同じ）
-  - 範囲外で見つけたものは **P2-020 で済み**：文字列の誤ったエスケープ（`"a\x"`・`\u`）を「\」の行の本物の文面（`stringEscape`。書けない文字と同じく文字列の始まりで切って前を読む）、`` `${\x}` ``・名前のすぐ後の `\`（`a\x`。名前ごと書けない字句）を `Invalid or unexpected token`、書けない所の「`」（`` `${{` ``・`` {`a`: 1} ``）を `Unexpected template string`（`errorAt`）にした。範囲外（直していない）：strict の文字列の 8 進（`"use strict"; "\1"` は本物が `Octal escape sequences are not allowed in strict mode.`、今は通す）・文字列の値の 8 進のエスケープ（`'\1'` の値が `\x01` でなく `1`）
-- **ループで P2-013 を済ませた**：名前の中の `\u`（`a\u0062`・`${\u0062}` の中も）を読み解いた名前と空白に置き換えて読み（行・列は同じ。`identEscapes`）、誤ったエスケープ・名前に使えない字・エスケープで書いたキーワード（`\u0069f`。プロパティの名前は通す。`escapedKeyword`）を本物と同じ文面にした
-  - 範囲外（直していない）：`l\u0065t x = 1`（本物は誤り）・`o.#a`（クラスの外の private）・async の中の `var \u0061wait` は、今は通す
-- **ループで P2-014 を済ませた**：for-in・for-of の書けない左辺（`for (1 of a)`・`for (a?.b in c)`・`for (a, b in c)`）を本物と同じ左辺の行の `Invalid left-hand side in for-loop` にし、`for (f() in a)`・`for ((a) of b)` は通す（回避 9 を広げた。`forLhs`・`forLeft`。ADR-101 の決定 10 に追記）。本体は見出しの後で組み直す
-  - 範囲外（直していない）：`for ([1] of b)`（本物は `Invalid destructuring assignment target`）・`for (async of a)`・`for (let.x of a)`・`for ([...a, b] of c)` は本物が誤り、今は通すか別の文面。`x\n++\n;` は本物が `'++'`、今は `'+'`
-- **ループで P2-015 を済ませた**：閉じていない `/*` を本物と同じ `/*` の行の `Invalid or unexpected token`（書けない文字と同じく前で切って読む。`f(1 /*` は missing )。`codeSkips` の `unclosed`）、`\r` 単独・`\u2028`・`\u2029` を行の区切りに数えた（`positions`。文字列の中も数える）。Lezer の 1 行のコメントは `\n` でしか終わらないので、Lezer に渡す前に、文字列・テンプレートの文字の所の外の区切りを `\n` にする（`lineBreaks`。同じ長さ）
-  - 範囲外で見つけたもの：閉じていない正規表現（`x = /a\n/;`）は **P2-021 で済み**：始まりの「/」の行の `Invalid regular expression: missing /`（`unclosedRegExp`。Lezer の RegExp と、「/」の所の誤りの両方を見る。書けない文字と同じく前で切って読む）。範囲外（直していない）：中身の誤った正規表現の文面（`/a/gg` は本物が `Invalid regular expression flags`、`/(/` は `…: /(/: Unterminated group`。今は `Invalid regular expression: /(/` だけ）
-- **ループ（5 回目の起動）で P2-016 を済ませた**：場所の違う private の名前（`a #b`・`{ #b: 1 }`）を本物と同じ `Unexpected identifier '#b'`（`errorAt`）、デコレーター（`@dec`。どこでも）を本物（Node 22）と同じ `@` の行の `Invalid or unexpected token` にした（`invalidChar` が `@` をいつも書けない字にする。ADR-101 の決定 7 に追記）。範囲外（直していない）：クラスの外の private の名前（`#b`・`x = #b;`・`a.#b`・`f(#b)`）は本物が `Private field '#b' must be declared in an enclosing class`（行 1 を出す）、今は別の文面か通す。`export @dec class A {}` は本物が `Unexpected token 'export'`
+- 台帳 XR-029。段階 S・Phase 0・Phase 1 は済み（[phase0-report.md](phase0-report.md)・[phase1-report.md](phase1-report.md)。ADR-101〜103）。比べる道具は `tests/tools/`・`npm run compare`、違いの一覧は [differences.md](differences.md)
+- **段階 L（ループ）**：仕様 [loops/README.md](loops/README.md)・1 回分の指示 [loops/prompt.md](loops/prompt.md)・[loops/inbox.md](loops/inbox.md)（「まだ」はない）・進捗 [progress.md](progress.md)。
+  起動は田中さんの依頼で、人のセッションが `node scripts/loop.mjs --items N` を裏で流す。ループの失敗の記録は [LOOP-001](loops/LOOP-001-stale-stamp-after-fix.md)、ハーネスの記録は [HAR-002](harness/HAR-002-loop-dir-not-allowed-at-root.md)
+- **パーサーの構文エラーを本物にそろえた**（P2-001〜022。記録 0001〜0021。各回の中身は `docs/handoff-history.md` の「段階 L・ループの 1〜4 回目」、コミットのメッセージ）。
+  Phase 0 の 30 件は、誤りの有無・行・文面がすべて本物と同じ。ADR-101 に決定 10（回避 9：代入・for の左辺）・決定 11（回避 10：名前と読む await・yield）を追記した
+- 各回が範囲外で見つけ、まだ項目にしていないもの（どれも本物は誤り、今は通すか文面が違う）：
+  `with` の中の誤り（「with 文はまだ対応していません」が先に出る）・`await\n=> 1`・`x = a /*\n*/ f`（Lezer が改行を含むコメントで文を終えない）・
+  async・ジェネレーターの中の `var await`・`var yield`、static ブロック・引数の中の `await`・`async function g(){ await }`・`if (a) let let`・`let await` など V8 が別の字句にする語・
+  `f(!a =>`・`x = a +\nb =>`・`x = (1 =>`（本物は Malformed）・`continue /*\n*/ a;` の AST の label
 - 新しい JS 版の列は、評価器ができたら（Phase 2）`scripts/compare-three.mjs` の `ENGINES` と `tests/compare.test.js` に足す
 
 ### 次にやること
 
-1. ループの 3 回目の起動（`--items 10`）は 10 回とも済み（記録 0005〜0014。計 約 63 分・約 15.8 ドル）。e9f080d まで push 済み。上の「範囲外」は、本物を確かめて P2-017〜024 にした（田中さんの了承）
-2. **ループの 4 回目の起動（`--items 10`、2026-12-06、田中さんの依頼で人のセッションが起動）**：P2-016 から P2-017〜024・P2-010 の順。終わったら報告し、push の許可を取る
+1. ループの 4 回目の起動（`--items 10`）は 7 回で止まった：P2-016〜021 は済み、P2-022 は人に返った（記録 0015〜0021。計 約 33 分・約 7.7 ドル）。
+   P2-022 は、直した後に mutation を流し直さなかっただけ（流し直して通った。済みのまま）。指示を直した（[LOOP-001](loops/LOOP-001-stale-stamp-after-fix.md)、台帳 XR-032（コミット済み・push はまだ））
+2. a9f4a87 以降の push の許可と、残りの 3 項目（P2-023・024・010）の起動を田中さんに尋ねている
 3. Phase 2（評価器の作り直し）：ADR-102 の形で `src/engine/` に評価器の骨組みを人のセッションで作り、その後の項目を進捗に足す
 4. 田中さんが選んだもの（2026-12-06）：D-003 は `process.stdout.write` を新しい JS 版に用意する。D-012 は strict でないモードも本物に合わせる（ADR-102 の決定 7）。
    D-011（`let = 5;`）はパーサーの回避 8 で済み（ADR-101 の決定 9）。どれも評価器の分は Phase 2 で作る
