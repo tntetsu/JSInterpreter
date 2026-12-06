@@ -5,7 +5,12 @@
  * 記録する時点は、本物（node:inspector の stepInto）が止まる所に合わせる（stopPoints）：
  *   文の始まり（ブロック・関数とクラスの宣言を除く）、for の条件と更新の式、while・do…while の条件の enter、
  *   strict でないモードで、ブロックの中の関数の宣言を var の側に写す所（Annex B。本物は写す代入で止まる。中かっこのない if の中は止まらない）、
- *   フレームの最初と最後のイベント（本物は関数の閉じかっこでも止まる）、トレースの最後。
+ *   for…of・for…in の毎回の見出し（本物は次の値を取る前に左の変数の所で止まる。エンジンでは本体の exit）、
+ *   フレームの最初と最後のイベント（本物は関数の閉じかっこでも止まる。いちばん外の最初のイベントは除く）、トレースの最後。
+ * ジェネレーター（ADR-104 の決定 8）：再開したジェネレーターは、呼んだ所の上に積んだフレームとして数え（本物のスタックと同じ）、
+ *   再開のたびに新しいフレームにする（本物も、yield の後は呼んだ側で止まり、そのフレームを外す）。再開した所（yield の式の exit）では
+ *   記録しない（本物は yield の次の止まる所で初めて止まる）。配列のスプレッド（[...g]）と配列の分割代入（[a] = g）で動くジェネレーターは、
+ *   本物（V8）の 1 歩ずつの実行が中に入らないので、その間のイベントは記録しない（stopPoints の返す集合の quiet）。
  * その時点で、いまのフレームの変数を見て、そのフレームで前に記録した値から変わったものを出す
  * （1 つの文の途中の値（交換の途中など）は記録しない。本物も文の途中では止まらない）。
  * 比べる変数は、そのフレームの物だけ（取り込んだ外の変数・this・arguments・まだ初期化していないもの（TDZ）は除く）。
@@ -16,10 +21,17 @@ import { annexBDeclarations } from '../../src/engine/interpreter.js';
 
 const NOT_STOPS = new Set(['BlockStatement', 'FunctionDeclaration', 'ClassDeclaration', 'EmptyStatement']);
 
-/** 本物が止まる所（「nodeType@行:桁」の集合）。ast は ESTree（src/engine/parse.js） */
+const key = (n) => `${n.type}@${n.loc.line}:${n.loc.column}`;
+
+/**
+ * 本物が止まる所（enter で止まる「nodeType@行:桁」と、exit で止まる「exit:nodeType@行:桁」の集合）。ast は ESTree（src/engine/parse.js）。
+ * 集合の quiet は、本物がジェネレーターの中に入らない繰り返しの、繰り返す値の式（「nodeType@行:桁」）
+ */
 export function stopPoints(ast) {
   const stops = new Set();
-  const at = (n) => n && stops.add(`${n.type}@${n.loc.line}:${n.loc.column}`);
+  const quiet = new Set();
+  stops.quiet = quiet;
+  const at = (n) => n && stops.add(key(n));
   const annexB = annexBDeclarations(ast);
   const walk = (n) => {
     if (!n || typeof n !== 'object') return;
@@ -32,6 +44,10 @@ export function stopPoints(ast) {
     }
     if (n.type === 'ForStatement') { at(n.test); at(n.update); }
     if (n.type === 'WhileStatement' || n.type === 'DoWhileStatement') at(n.test);
+    if (n.type === 'ForOfStatement' || n.type === 'ForInStatement') stops.add(`exit:${key(n.body)}`);
+    if (n.type === 'ArrayExpression') for (const e of n.elements) if (e?.type === 'SpreadElement') quiet.add(key(e.argument));
+    if (n.type === 'VariableDeclarator' && n.id.type === 'ArrayPattern' && n.init) quiet.add(key(n.init));
+    if (n.type === 'AssignmentExpression' && n.left.type === 'ArrayPattern') quiet.add(key(n.right));
     for (const k of Object.keys(n)) if (k !== 'loc' && k !== 'end' && k !== 'range') walk(n[k]);
   };
   walk(ast);
@@ -50,16 +66,35 @@ export function stateChanges(trace, names, stops = null) {
   // 深くなったら新しいフレーム。本体の exit を過ぎて同じ深さに来たら、別の呼び出し（組み込みから続けて呼ばれた関数）
   const frames = [{ prev: new Map(), end: Infinity }];
   const out = [];
+  let quietAbove = null;   // 本物が中に入らないジェネレーターの再開の間：この深さより深いイベントは飛ばす
   for (let i = 0; i < trace.length; i++) {
     const ev = trace[i];
     const depth = ev.callDepth;
+    if (quietAbove !== null) {
+      if (depth > quietAbove) continue;
+      quietAbove = null;
+    }
+    const before = trace[i - 1];
+    if (stops?.quiet && before && depth > before.callDepth && (ev.flow ?? 1) !== (before.flow ?? 1)
+      && before.phase === 'exit' && stops.quiet.has(key({ type: before.nodeType, loc: before.loc }))) {
+      quietAbove = before.callDepth;
+      continue;
+    }
     frames.length = Math.min(frames.length, depth + 1);
     if (frames.length === depth + 1 && i > frames[depth].end) frames.length = depth;
-    const entered = frames.length < depth + 1 || i === 0;
-    while (frames.length < depth + 1) frames.push({ prev: new Map(), end: ev.matchIdx ?? Infinity });
+    // ジェネレーターの再開（yield の式の exit から続く）は、本物では yield の次の止まる所で初めて止まる。入った所では記録しない
+    // いちばん外は、本物と同じく最初の止まる所で初めて記録する（プログラムの始まりでは記録しない。本物はスクリプトを動かす前に
+    // 止まるが、変数はまだ見えない。クラスの宣言では止まらないので、関数とクラスの宣言だけが続くと、まとめて記録する）
+    const entered = frames.length < depth + 1 && !(ev.phase === 'exit' && ev.nodeType === 'YieldExpression');
+    // 流れが切り替わって入った（ジェネレーターを始めた・再開した）フレームは、深さが下がるまで同じフレーム
+    // （next()・throw() で再開した所の最初のイベントは、yield の式の exit や catch の本体の enter で、関数の本体ではない）
+    const switched = before && (ev.flow ?? 1) !== (before.flow ?? 1);
+    // 例外で抜けたブロックは閉じるイベントがない（matchIdx が -1）。そのフレームは深さが下がるまで同じフレーム
+    const end = ev.matchIdx == null || ev.matchIdx < 0 ? Infinity : ev.matchIdx;
+    while (frames.length < depth + 1) frames.push({ prev: new Map(), end: switched ? Infinity : end });
     const next = trace[i + 1];
     const leaving = !next || next.callDepth < depth || i === frames[depth].end;
-    if (stops && !entered && !leaving && !(ev.phase === 'enter' && stops.has(`${ev.nodeType}@${ev.loc.line}:${ev.loc.column}`))) continue;
+    if (stops && !entered && !leaving && !stops.has(`${ev.phase === 'exit' ? 'exit:' : ''}${ev.nodeType}@${ev.loc.line}:${ev.loc.column}`)) continue;
     let vars;
     if (depth === 0) {
       vars = {};

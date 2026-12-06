@@ -16,11 +16,12 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { repr } from './repr.js';
+import { parse } from '../../src/engine/parse.js';
 
 const ROOT = resolve(new URL('../..', import.meta.url).pathname);
 const CACHE = join(ROOT, 'tests/.cache');
 /** 道具の版。結果の形を変えたら上げる（動かし方（下の RUNNER の文字列）を変えたときは、キャッシュの鍵が自然に変わる） */
-const VERSION = 'node-oracle-8';
+const VERSION = 'node-oracle-9';
 /** 状態を読むとき、止まる回数の上限（超えたら、そこまでの列を truncated として返す） */
 export const MAX_PAUSES = 20000;
 
@@ -87,7 +88,14 @@ const REPR = ${JSON.stringify(`function () { return (${repr.toString()})(this); 
 const GLOBAL_REPR = ${JSON.stringify(`function (names) { const repr = ${repr.toString()}; return names.map(n => [n, repr(this[n])]); }`)};
 const s = new inspector.Session(); s.connect();
 const call = (method, params) => { let out; s.post(method, params, (err, r) => { if (err) throw new Error(err.message); out = r; }); return out; };
-let scriptId = null, pauses = 0, started = false, firstStop = null;
+let scriptId = null, pauses = 0, started = false, firstStop = null, finished = false;
+// ジェネレーター関数の位置（V8 の functionLocation。引数の開きかっこ）
+const generators = new Set(input.generators);
+// 名前付きのクラス式の名前（const A = class N { … N … }）。V8 はクラスの中から N を使うと N だけのブロックのスコープを作り、
+// クラスを作っている途中で止まると、まだ値のない N を undefined と見せる。利用者の宣言した変数ではないので読まない
+const classNames = new Set(input.classNames);
+// すべての止まれる所に置いたブレークポイント（ジェネレーターの中にいる間と、スクリプトを終えた後）
+let everywhere = null;
 const changes = [];
 const stack = [];   // main.js のフレーム（下から）：{ at: 関数の位置, prev: 変数名 → 最後に記録した値 }
 function primitive(v) {
@@ -116,7 +124,7 @@ function frameVars(frame, top) {
       continue;
     }
     for (const p of call('Runtime.getProperties', { objectId: sc.object.objectId, ownProperties: true }).result) {
-      if (vars.has(p.name)) continue;
+      if (vars.has(p.name) || (sc.type === 'block' && classNames.has(p.name))) continue;
       vars.set(p.name, p.value ? valueRepr(p.value) : null);   // 値がない = まだ初期化していない（TDZ）
     }
   }
@@ -133,6 +141,15 @@ s.on('Debugger.paused', ({ params }) => {
     return;
   }
   started = true;
+  // ジェネレーターの中で yield すると、V8 の 1 歩ずつの実行はジェネレーターの再開を追い、呼んだ側では止まらない。
+  // ジェネレーターの中にいる間は、すべての止まれる所にブレークポイントを置いて、yield の後に呼んだ側で止める
+  // （ふつうの関数から戻るときと同じく、呼び出しの後の止まれる所で止まる）。ジェネレーターの外で止まったら外す
+  if (!finished) {
+    const fl = frames[0].functionLocation;
+    const inGenerator = Boolean(fl) && generators.has(\`\${fl.lineNumber}:\${fl.columnNumber}\`);
+    if (inGenerator && !everywhere) breakEverywhere();
+    else if (!inGenerator && everywhere) { for (const id of everywhere) call('Debugger.removeBreakpoint', { breakpointId: id }); everywhere = null; }
+  }
   if (firstStop) { call('Debugger.removeBreakpoint', { breakpointId: firstStop }); firstStop = null; }
   if (++pauses > ${MAX_PAUSES}) done({ changes, truncated: true, error: null });
   const mine = frames.filter(f => f.location.scriptId === scriptId).reverse();   // 下（いちばん外）から
@@ -167,12 +184,52 @@ firstStop = call('Debugger.setInstrumentationBreakpoint', { instrumentation: 'be
 // スクリプトを終えた後の非同期の続き（await の後・setTimeout の中）は、1 歩ずつの流れが切れるので、止まれる所すべてに
 // ブレークポイントを置いて止める（同期の部分の止まり方を変えないように、スクリプトを終えてから置く）
 function breakEverywhere() {
+  if (everywhere) return;
+  everywhere = [];
   const { locations } = call('Debugger.getPossibleBreakpoints', { start: { scriptId, lineNumber: 0, columnNumber: 0 } });
-  for (const l of locations) call('Debugger.setBreakpoint', { location: { scriptId, lineNumber: l.lineNumber, columnNumber: l.columnNumber } });
+  for (const l of locations) everywhere.push(call('Debugger.setBreakpoint', { location: { scriptId, lineNumber: l.lineNumber, columnNumber: l.columnNumber } }).breakpointId);
 }
-try { script.runInThisContext(); breakEverywhere(); finish({ changes, truncated: false }); }
+try { script.runInThisContext(); finished = true; breakEverywhere(); finish({ changes, truncated: false }); }
 catch (e) { s.disconnect(); done({ changes, truncated: false, error: describe(e) }); }
 })();`;
+
+/**
+ * ジェネレーター関数の、V8 の functionLocation（引数の開きかっこ。行・桁は 0 から）の「行:桁」の一覧。
+ * 宣言・式は名前（なければ function*）の後の最初の「(」、メソッドは ESTree の FunctionExpression の始まり（「(」）。
+ * 構文エラーなら空（本物も動かない）
+ */
+export function generatorLocations(src) {
+  let ast;
+  try { ast = parse(src); } catch { return []; }
+  const out = [];
+  const walk = (n) => {
+    if (!n || typeof n !== 'object') return;
+    if (Array.isArray(n)) { n.forEach(walk); return; }
+    if (n.generator && n.range) {
+      const at = src.indexOf('(', n.id ? n.id.range[1] : n.range[0]);
+      const before = src.slice(0, at).split('\n');
+      out.push(`${before.length - 1}:${before.at(-1).length}`);
+    }
+    for (const k of Object.keys(n)) if (k !== 'loc' && k !== 'end' && k !== 'range') walk(n[k]);
+  };
+  walk(ast);
+  return out;
+}
+
+/** 名前付きのクラス式の名前の一覧（構文エラーなら空） */
+export function classExpressionNames(src) {
+  let ast;
+  try { ast = parse(src); } catch { return []; }
+  const out = new Set();
+  const walk = (n) => {
+    if (!n || typeof n !== 'object') return;
+    if (Array.isArray(n)) { n.forEach(walk); return; }
+    if (n.type === 'ClassExpression' && n.id) out.add(n.id.name);
+    for (const k of Object.keys(n)) if (k !== 'loc' && k !== 'end' && k !== 'range') walk(n[k]);
+  };
+  walk(ast);
+  return [...out];
+}
 
 function cached(kind, runner, src, extra, run) {
   const key = createHash('sha256').update(`${VERSION}\0${kind}\0${process.version}\0${JSON.stringify(extra)}\0${runner}\0`).update(src).digest('hex').slice(0, 24);
@@ -209,5 +266,5 @@ export function runNodeReal(src) {
  * @returns {{ changes: string[], truncated: boolean, error: object|null, timeout?: boolean }}
  */
 export function nodeStates(src, globals) {
-  return cached('states', STATES_RUNNER, src, globals, () => child(STATES_RUNNER, { src, globals }, 60_000));
+  return cached('states', STATES_RUNNER, src, globals, () => child(STATES_RUNNER, { src, globals, generators: generatorLocations(src), classNames: classExpressionNames(src) }, 60_000));
 }
