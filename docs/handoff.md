@@ -2,14 +2,14 @@
 
 この文書は、今の作業の状態だけを書く（過去の分は `docs/handoff-history.md` に移す。80 行まで）。
 
-## 0. 最新（2026-12-06。ループの 6 回目の起動で P2-101〜104 を済ませた（P2-104 は時間切れで人に返り、人のセッションで確かめてコミット）。7 回目の起動で P2-105〜107 を済ませた）
+## 0. 最新（2026-12-06 15:25。ループの 6・7 回目の起動で P2-101〜108 をすべて済ませた（Phase 2 の後半の項目は済み）。7 回目の 8 コミットは push の許可待ち）
 
 ### 今の状態
 
 - ループの 6 回目の起動（記録 0025〜0028）：P2-101〜103 は済み。P2-104 は全体の時間の上限（2 時間）で打ち切られ、変更が残った。人のセッションで確かめ（`npm test`・`coverage:check`・わざと壊す確認（mutation）74 通り・`npm run compare`）、
   田中さんの了承を得てコミットした（inbox の P2-104 は済み）。新しい JS 版は 212 本中 209 本で本物と同じ（残り D-013 の async 2 本・D-006）。ここまでを push した（田中さんの許可。2026-12-06）
 - **D-014 は田中さんが (a) を選んだ**（今の `[TypeError: …]`。意図した違い。differences.md に書いた）
-- **ループの 7 回目の起動**（2026-12-06。田中さんの指定で `--items 10 --hours 3`）を人のセッションが裏で流している。結果は docs/loops/runs/ と inbox を見る
+- **ループの 7 回目の起動**（`--items 10 --hours 3`。記録 0029〜0032）：P2-105〜108 の 4 回すべて済み・約 1 時間 40 分・約 8.1 ドル・人に返したものなし。「完了（すべて済み・印がそろう）」で止まった。**push していない**（a32d3f8 の後の 8 コミット）
 - 台帳 XR-029。段階 S・Phase 0・Phase 1・段階 L は済み（[phase0-report.md](phase0-report.md)・[phase1-report.md](phase1-report.md)。ADR-101〜103）。比べる道具は `tests/tools/`・`npm run compare`、違いの一覧は [differences.md](differences.md)
 - ループ：仕様 [loops/README.md](loops/README.md)・指示 [loops/prompt.md](loops/prompt.md)・[loops/inbox.md](loops/inbox.md)（「まだ」はない）・進捗 [progress.md](progress.md)。起動は田中さんの依頼で、人のセッションが `node scripts/loop.mjs --items N` を裏で流す
 - Phase 2 の前半（構文エラーを本物にそろえる。P2-001〜024）は済み。範囲外で見つけた残りは `docs/handoff-history.md` の 2026-12-06 の節（項目にしない）
@@ -67,8 +67,8 @@
 
 ### 次にやること
 
-1. 7 回目の起動が終わったら、結果（docs/loops/runs/・inbox）を田中さんに知らせる。push は改めて許可を取る
-2. 7 回目で残った項目は [progress.md](progress.md)。ループの起動は田中さんの依頼で（`node scripts/loop.mjs --items N`）
+1. 7 回目の 8 コミットの push は、田中さんの許可を取ってから
+2. 進捗の項目はすべて済み。各回が見つけた「残り（項目にしない）」（パーサーの誤り `x++()`・`static\n m()` など）から、次の項目を人のセッションで作るか決める。ループの起動は田中さんの依頼で（`node scripts/loop.mjs --items N`）
 3. Phase 3（ジェネレーター）・Phase 4（async／await）は設計を人のセッションで（ADR-102 の決定 3・6）
 4. 田中さんが選んだもの（2026-12-06）：D-003・D-012 は新しい JS 版で本物に合わせた（D-012 の残りも P2-102 で済み）
 
