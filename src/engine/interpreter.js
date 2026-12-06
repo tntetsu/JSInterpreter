@@ -15,7 +15,9 @@
  *   #private は、クラスごとの名前の表（Env.privateNames）と WeakMap に置く（ホストのオブジェクトのキーにしない。inspect に出ない）。
  *   派生クラスの this は、super(...) を呼ぶまで TDZ（関数のスコープの thisValue）
  *
- * まだ扱わないもの（扱うと JSUnsupportedError。違いの一覧の D-013）：ジェネレーター・async／await・Promise・setTimeout・
+ * ジェネレーター：generators.js（ADR-104）。1 つごとに Trampoline を持ち、`yield` は合図 YieldSignal（PAUSE で止まる）。
+ *
+ * まだ扱わないもの（扱うと JSUnsupportedError。違いの一覧の D-013）：`yield*`・async／await・Promise・setTimeout・
  * with・import／export など。進捗（docs/progress.md）の項目で足していく。
  */
 import { drive, ReturnSignal, BreakSignal, ContinueSignal } from '../core/index.js';
@@ -23,6 +25,7 @@ import { Env, TDZ } from './environment.js';
 import { format, formatTable, inspect } from './inspect.js';
 import { JSUnsupportedError, runtimeError, attachLoc, setThrowLoc } from './errors.js';
 import { binaryOp, unaryOp, toNumeric, jsonParse, hostErrorJa, hostApply, setSource, toPrimitive } from './host-errors.js';
+import { makeGeneratorPrototype, createGenerator, YieldSignal } from './generators.js';
 
 /** ホストの組み込み・演算が投げた例外に、場所と日本語の説明を付ける（評価器・利用者が作った例外は変えない） */
 const hostFail = (e, loc) => attachLoc(e, loc, e instanceof Error ? hostErrorJa(e) : null);
@@ -313,6 +316,8 @@ export class Interpreter {
     this.output = [];
     /** タグ付きテンプレートの文字列の配列（書いた場所 → 配列。同じ場所なら同じ物） */
     this.templateObjects = new WeakMap();
+    /** 自前の %GeneratorPrototype%（ADR-104 の決定 1） */
+    this.generatorPrototype = makeGeneratorPrototype(this);
     this.globalObject = this.makeGlobalObject();
     this.global = new Env(null, 'global', { strict: hasUseStrict(ast.body), thisValue: this.globalObject });
   }
@@ -645,7 +650,8 @@ export class Interpreter {
     const strict = closure.strict || (node.body.type === 'BlockStatement' && hasUseStrict(node.body.body));
     let f;
     if (kind === 'arrow') f = (...args) => interp.callFromHost(f, undefined, args);
-    else if (kind === 'method') f = { m(...args) { return interp.callFromHost(f, this, args); } }.m;
+    // メソッドとジェネレーター関数は new で呼べない（本物と同じく、ホストの関数も constructor を持たない）
+    else if (kind === 'method' || node.generator) f = { m(...args) { return interp.callFromHost(f, this, args); } }.m;
     else if (!strict && makeSloppyHost) {
       // strict でない関数は、本物と同じく自分の arguments・caller（null）を持つ（ホストの strict でない関数として作る。
       // ホストが this の undefined をホストのグローバルに変えるので、元に戻す。プリミティブの箱詰めは call と同じ）
@@ -656,6 +662,8 @@ export class Interpreter {
     for (const p of node.params) { if (p.type === 'AssignmentPattern' || p.type === 'RestElement') break; length++; }
     Object.defineProperty(f, 'name', { value: name, configurable: true });
     Object.defineProperty(f, 'length', { value: length, configurable: true });
+    // ジェネレーター関数の prototype：作るジェネレーターの物のプロトタイプ（%GeneratorPrototype% を継ぐ。ADR-104 の決定 1）
+    if (node.generator) Object.defineProperty(f, 'prototype', { value: Object.create(this.generatorPrototype), writable: true, enumerable: false, configurable: false });
     // 名前のある関数の式は、自分の名前で自分を指せる
     let scope = closure;
     if (node.type === 'FunctionExpression' && node.id) {
@@ -703,9 +711,7 @@ export class Interpreter {
       throw runtimeError(TypeError, `Class constructor ${f.name} cannot be invoked without 'new'`,
         `クラス「${f.name}」は new を付けて呼び出します（new ${f.name}(…)）`, callNode?.loc ?? null);   // 組み込みから呼ばれたときは、組み込みを呼んだ所
     }
-    if (info.node.generator || info.node.async) {
-      throw new JSUnsupportedError(info.node.async ? 'async function' : 'function*', (callNode ?? info.node).loc);
-    }
+    if (info.node.async) throw new JSUnsupportedError('async function', (callNode ?? info.node).loc);
     if (this.callDepth >= this.maxCallDepth) {
       throw runtimeError(RangeError, 'Maximum call stack size exceeded',
         `関数の呼び出しが深くなりすぎました（${this.maxCallDepth.toLocaleString()} 段）。再帰が止まっていないかもしれません（止める条件を確かめます）`,
@@ -721,7 +727,8 @@ export class Interpreter {
       const simple = node.params.every(p => p.type === 'Identifier');
       env.define('arguments', info.strict || !simple ? makeArguments(args) : makeSloppyArguments(args, f, env, node.params));
     }
-    this.rec?.pushFrame({ name: info.name || '(anonymous)', loc: (callNode ?? node).loc, args: args.map(a => this.rec.clone(a)) }, env);
+    if (node.generator) return yield this.startGenerator(f, info, env, args, callNode);
+    this.rec?.pushFrame(this.frameOf(info, node, args, callNode), env);
     this.callDepth++;
     try {
       // 親のないクラスの constructor：フィールドは、引数を結ぶ前に作る（本物は constructor の中から初期化の関数を呼ぶ）
@@ -733,6 +740,47 @@ export class Interpreter {
       // 引数を結ぶ・巻き上げるのは、本体のブロックの enter を記録した後（本物は引数の既定値の式では止まらず、
       // 本体の最初の文で、すべての引数が見える。BlockStatement が pendingCall を取る）
       this.pendingCall = { node, args };
+      yield this.ev(node.body, env);
+      return undefined;
+    } catch (e) {
+      if (e instanceof ReturnSignal) return e.value;
+      throw e;
+    } finally {
+      this.callDepth--;
+      this.rec?.popFrame();
+    }
+  }
+
+  /** 呼び出しのフレーム（Recorder のコールスタックに積むもの） */
+  frameOf(info, node, args, callNode) {
+    return { name: info.name || '(anonymous)', loc: (callNode ?? node).loc, args: args.map(a => this.rec.clone(a)) };
+  }
+
+  /**
+   * ジェネレーター関数を呼ぶ：引数を結び巻き上げてから、本体を動かさずにジェネレーターの物を返す（ADR-104 の決定 1）。
+   * 本物と同じく、引数の既定値の式は呼んだときに動く（例外もそこで投げる）
+   */
+  * startGenerator(f, info, env, args, callNode) {
+    const { node } = info;
+    this.rec?.pushFrame(this.frameOf(info, node, args, callNode), env);
+    this.callDepth++;
+    try {
+      yield this.bindParams(node, args, env);
+      this.hoist(node.body.body, env, true, node.params.flatMap(p => patternNames(p)));
+    } finally {
+      this.callDepth--;
+      this.rec?.popFrame();
+    }
+    return createGenerator(this, f, env, args, callNode, () => this.generatorBody(info, env, args, callNode));
+  }
+
+  /** ジェネレーターの本体（generators.js の Trampoline が動かす。最初の next() で始まる） */
+  * generatorBody(info, env, args, callNode) {
+    const { node } = info;
+    this.rec?.pushFrame(this.frameOf(info, node, args, callNode), env);
+    this.callDepth++;
+    try {
+      this.pendingCall = { bound: true };   // 引数は呼んだときに結んだ
       yield this.ev(node.body, env);
       return undefined;
     } catch (e) {
@@ -827,7 +875,7 @@ export class Interpreter {
   isConstructorValue(v) {
     if (typeof v !== 'function') return false;
     const info = FUNCS.get(v);
-    return info ? info.kind === 'function' || info.kind === 'class' : isConstructor(v);
+    return info ? (info.kind === 'function' && !info.node.generator) || info.kind === 'class' : isConstructor(v);
   }
 
   /** フィールドの初期化の式・静的なブロックを動かすスコープ（this と super の探し始めを持つ） */
@@ -1421,13 +1469,22 @@ const HANDLERS = {
 
   * EmptyStatement() { return undefined; },
 
+  /** yield：値を合図にして、ジェネレーターの Trampoline を止める。next(v) の v が式の値（ADR-104 の決定 2） */
+  * YieldExpression(n, env) {
+    if (n.delegate) throw new JSUnsupportedError('yield*', n.loc);
+    const v = n.argument ? yield this.ev(n.argument, env) : undefined;
+    return yield new YieldSignal(v);
+  },
+
   * BlockStatement(n, env) {
     let scope = env;
     if (FUNCTION_BODIES.has(n)) {
-      const { node, args } = this.pendingCall;
+      const { node, args, bound } = this.pendingCall;
       this.pendingCall = null;
-      yield this.bindParams(node, args, env);
-      this.hoist(n.body, env, true, node.params.flatMap(p => patternNames(p)));
+      if (!bound) {
+        yield this.bindParams(node, args, env);
+        this.hoist(n.body, env, true, node.params.flatMap(p => patternNames(p)));
+      }
     } else {
       scope = new Env(env, 'block');
       this.hoist(n.body, scope, false);

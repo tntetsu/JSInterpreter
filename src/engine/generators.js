@@ -1,0 +1,157 @@
+/**
+ * generators.js — ジェネレーター（ADR-104。Phase 3 の骨組み）
+ *
+ * - `function*` を呼ぶと、引数を結び巻き上げだけをして、本体を動かさずにジェネレーターの物を返す（決定 1）
+ * - ジェネレーター 1 つに Trampoline 1 つ。`yield v` は合図 YieldSignal で、Trampoline が PAUSE で戻る（決定 2。ADR-102 の決定 3）。
+ *   `next(v)` は resume(v)、`throw(e)` は止まった所に e を投げ入れ、`return(v)` は ReturnSignal(v) を投げ入れる（finally が動く）
+ * - 動いているジェネレーターの `next()` は TypeError、終わったジェネレーターは `{ value: undefined, done: true }`（決定 3）
+ * - 記録器が FlowRecorder なら、main とジェネレーターを実行の流れにして、next／yield で切り替える（決定 4。GoVisualizer の ADR-008）
+ * - 評価器の callDepth・depth・pendingLabels は、再開と一時停止のたびに入れ替える。ジェネレーターの中の深さは、
+ *   next() を呼んだ所の深さに、ジェネレーターの中で増えた分を足したもの（決定 5）
+ *
+ * まだ扱わないもの（ADR-104 の「進め方」でループの項目にする）：`yield*`（JSUnsupportedError）
+ */
+import { Trampoline, PAUSE, ReturnSignal } from '../core/index.js';
+import { runtimeError } from './errors.js';
+import { inspect } from './inspect.js';
+
+/** `yield v` の合図（評価器の Trampoline に渡す） */
+export class YieldSignal {
+  constructor(value) { this.value = value; }
+}
+
+const onSignal = (s) => (s instanceof YieldSignal ? PAUSE : undefined);
+
+/** ジェネレーターの物 → 中の状態 */
+const GENS = new WeakMap();
+
+/** ホストの %IteratorPrototype%（[Symbol.iterator]() { return this }） */
+const ITERATOR_PROTOTYPE = Object.getPrototypeOf(Object.getPrototypeOf([][Symbol.iterator]()));
+
+/**
+ * 自前の %GeneratorPrototype%（決定 1。ホストのものは内部の欄が要るので使わない）
+ * @param {import('./interpreter.js').Interpreter} interp
+ */
+export function makeGeneratorPrototype(interp) {
+  const proto = Object.create(ITERATOR_PROTOTYPE);
+  // constructor は %GeneratorFunction.prototype%（ジェネレーター関数の書き方・継ぎ方は ADR-104 の決定 7 で合わせる）
+  const fnProto = Object.create(Function.prototype);
+  Object.defineProperty(fnProto, 'prototype', { value: proto, writable: false, enumerable: false, configurable: true });
+  Object.defineProperty(fnProto, Symbol.toStringTag, { value: 'GeneratorFunction', writable: false, enumerable: false, configurable: true });
+  Object.defineProperty(proto, 'constructor', { value: fnProto, writable: false, enumerable: false, configurable: true });
+  const methods = {
+    next(v) { return resume(interp, this, 'next', v); },
+    return(v) { return resume(interp, this, 'return', v); },
+    throw(e) { return resume(interp, this, 'throw', e); },
+  };
+  for (const k of Object.keys(methods)) {
+    Object.defineProperty(proto, k, { value: methods[k], writable: true, enumerable: false, configurable: true });
+  }
+  Object.defineProperty(proto, Symbol.toStringTag, { value: 'Generator', writable: false, enumerable: false, configurable: true });
+  return proto;
+}
+
+/**
+ * ジェネレーターの物を作る（引数を結び巻き上げた後。本体はまだ動かさない）
+ * @param {import('./interpreter.js').Interpreter} interp
+ * @param {Function} f 利用者のジェネレーター関数
+ * @param {object} env 関数のスコープ（引数を結んだもの）
+ * @param {any[]} args
+ * @param {object|null} callNode 呼んだ所（組み込みから呼ばれたら null）
+ * @param {() => Generator} body 本体を動かす評価器のジェネレーター
+ */
+export function createGenerator(interp, f, env, args, callNode, body) {
+  const p = f.prototype;
+  const gen = Object.create(p !== null && (typeof p === 'object' || typeof p === 'function') ? p : interp.generatorPrototype);
+  const st = {
+    state: 'suspendedStart',
+    tramp: new Trampoline(body()),
+    // 再開したときに使う、ジェネレーターの中で増えた深さ（呼び出しの深さ・AST の深さ）とラベル
+    callDepth: 0, depth: 0, pendingLabels: null,
+    flow: null,
+  };
+  const rec = interp.rec;
+  if (rec) {
+    if (!rec.switchFlow) throw new Error('評価器の誤り：ジェネレーターを記録するには FlowRecorder が要る');
+    if (!rec.currentFlow) {
+      interp.mainFlow = { id: 1, name: 'main', kind: 'main', state: 'running' };
+      rec.addFlow(interp.mainFlow);
+      rec.switchFlow(interp.mainFlow, null);
+    }
+    interp.flowCount = (interp.flowCount ?? 1) + 1;
+    const argText = args.map(a => inspect(a, { depth: 0, breakLength: Infinity })).join(', ');
+    st.flow = { id: interp.flowCount, name: `gen: ${f.name || '(anonymous)'}(${argText})`, kind: 'generator', state: 'suspended',
+      createdAt: callNode?.loc ?? null };
+    rec.addFlow(st.flow);
+  }
+  GENS.set(gen, st);
+  return gen;
+}
+
+/** next・return・throw（mode）でジェネレーターを進める */
+function resume(interp, gen, mode, value) {
+  const st = GENS.get(gen);
+  if (!st) {
+    throw runtimeError(TypeError, `Method [Generator].prototype.${mode} called on incompatible receiver ${describeReceiver(gen)}`,
+      `ジェネレーターでない物（${describeReceiver(gen)}）の ${mode}() を呼びました`, null);
+  }
+  if (st.state === 'executing') {
+    throw runtimeError(TypeError, 'Generator is already running',
+      'ジェネレーターが動いている間に、同じジェネレーターの next()・return()・throw() は呼べません', null);
+  }
+  if (st.state === 'suspendedStart' && mode !== 'next') st.state = 'completed';   // 始まる前の return・throw は、本体を動かさずに終わる
+  if (st.state === 'completed') {
+    if (mode === 'throw') throw value;
+    return { value: mode === 'return' ? value : undefined, done: true };
+  }
+  const t = st.tramp;
+  if (mode === 'next') t.resume(value);
+  else {
+    t.hasErr = true;
+    t.err = mode === 'throw' ? value : new ReturnSignal(value);
+  }
+  return run(interp, st);
+}
+
+/** 止まっているジェネレーターを、次の yield か終わりまで動かす */
+function run(interp, st) {
+  const caller = { callDepth: interp.callDepth, depth: interp.depth, pendingLabels: interp.pendingLabels };
+  interp.callDepth = caller.callDepth + st.callDepth;
+  interp.depth = caller.depth + st.depth;
+  interp.pendingLabels = st.pendingLabels;
+  const rec = interp.rec;
+  const from = rec?.currentFlow;
+  if (rec) {
+    st.flow.state = 'running';
+    rec.switchFlow(st.flow, from, 'next');
+  }
+  st.state = 'executing';
+  let r;
+  try {
+    r = st.tramp.run(onSignal);
+  } catch (e) {
+    st.state = 'completed';
+    throw e;
+  } finally {
+    st.callDepth = interp.callDepth - caller.callDepth;
+    st.depth = interp.depth - caller.depth;
+    st.pendingLabels = interp.pendingLabels;
+    Object.assign(interp, caller);
+    if (st.state === 'executing') st.state = r?.done ? 'completed' : 'suspendedYield';
+    if (rec) {
+      st.flow.state = st.state === 'completed' ? 'done' : 'suspended';
+      rec.switchFlow(from, st.flow, 'yield');
+    }
+  }
+  return r.done ? { value: r.value, done: true } : { value: r.op.value, done: false };
+}
+
+/**
+ * V8 の incompatible receiver の書き方（配列は [object Array]、ほかのオブジェクトは #<Object> など。プリミティブはその値）。
+ * 関数は、本物はソース（長いと途中を省く）だが、まだ合わせていない
+ */
+function describeReceiver(v) {
+  if (Array.isArray(v)) return '[object Array]';
+  if (v !== null && (typeof v === 'object' || typeof v === 'function')) return `#<${v.constructor?.name || 'Object'}>`;
+  return String(v);
+}

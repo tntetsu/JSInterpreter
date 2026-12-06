@@ -54,3 +54,15 @@ Phase 0 の 30 件（`scripts/spike/syntax-errors.mjs`）のうち、本物（No
 
 - [x] P2-109 後置の `++`・`--` の後の呼び出し（`x++();`・`x--();`）を、本物と同じ `Unexpected token '('` の構文エラーにする（`(x++)();`・`++x();` は本物も構文エラーにしない。ADR-101）— 例（後置の後の `(`・`` ` ``・`.`・`[` も試す）が本物と同じ行・文面（`tests/engine-parse.test.js` の `nodeCheck`）（試した回数: 0）
 - [x] P2-110 クラスの `static` の後で改行した要素（`class K { static\n m() {} }` は本物では静的なメソッド。今はプロトタイプのメソッド）を本物と同じにする。`static\n = 1`（`static` という名前のフィールド）・`static\n x = 1`・`static\n {}`・`static\n async m() {}`・`static\n *g() {}` も — AST が acorn と同じで、動かした結果が本物と同じ（試した回数: 0）
+
+## Phase 3：ジェネレーター（2026-12-06。人のセッションが作った）
+
+骨組み（[ADR-104](adr/ADR-104-generators-as-flows.md) の決定 1〜5）は人のセッションで作った：`src/engine/generators.js`（ジェネレーターの物・自前の %GeneratorPrototype%・1 つごとの Trampoline・`next`／`return`／`throw`・流れの切り替え・深さの入れ替え）と、`interpreter.js` の `startGenerator`・`generatorBody`・`YieldExpression`。`JSDebugger` の記録器は `FlowRecorder`（`trackWrites: false`）。
+テストは `tests/engine-eval.test.js` の「ジェネレーター」の 3 つ。ジェネレーターを使わない 215 本のトレースは、変える前と同じ（人のセッションで確かめた）。
+どの項目も、本物と比べる例を先に書く。流れ・深さの約束（決定 4・5）を壊さない（`tests/engine-eval.test.js` の「実行の流れとして記録する」）。今の JS 版と共通コアは変えない。
+
+- [ ] P3-001 `yield*`（ADR-104 の決定 2）：内側の繰り返し（ジェネレーター・配列・文字列・利用者の反復子）を 1 つずつ進めて値を外へ渡し、`next(v)`・`throw(e)`・`return(v)` を内側へ渡す（内側に `throw` がなければ `return()` を呼んでから TypeError）。内側の `return` の値が式の値。内側のジェネレーターは別の流れにして、外側の流れの上につなげる（田中さんの決定 2） — 例が本物と同じ出力・例外で（`tests/engine-eval.test.js` の `same`）、流れの欄で内側が外側につながる（試した回数: 0）
+- [ ] P3-002 決定 3 の約束の残り：`finally` の中の `yield`・`return()` のあとの `finally` での `yield`／`return`・`throw()` を `catch` で受けて続ける・`for…of` を `break`／`return`／例外で抜けたときの `return()`・終わった後の `throw()`、`incompatible receiver` の受け手が関数のとき（本物はソースで、長いと `...<omitted>...`）、`Reflect.construct(ジェネレーター関数)` の文面（今はホストの評価器のソース）、ジェネレーターのメソッド（計算したキー・`static`・getter と組み合わせた誤り） — 例が本物と同じ出力・例外（試した回数: 0）
+- [ ] P3-003 表示（ADR-104 の決定 7）：`console.log(g)` は `Object [Generator] {}`、ジェネレーター関数は `[GeneratorFunction: g]`（`inspect.js` の `fnInfo`）。ジェネレーター関数の [[Prototype]] を自前の %GeneratorFunction.prototype%（`generators.js` の `fnProto`）にする。`%o`・`console.dir`・`util.inspect` と同じ書き方 — `tests/engine-inspect.test.js` と `same` の例が本物と同じ（試した回数: 0）
+- [ ] P3-004 本物との比べ方（ADR-104 の決定 8）：ジェネレーターを使う例を `tests/cases/22_generators.js` に足し、`npm run compare` で変数の状態の変化（`node:inspector`）まで本物と比べる。本物がジェネレーターの中で止まる所・深さに合わせて、比べる道具（`tests/tools/state-changes.js`・`node-oracle.js`）を直す（PyVisualizer の ADR-018 の「影響と限界」と同じ問題が出るはず）。今の JS 版との違いは `tests/compare.test.js` の `EXPECTED` に番号で書く（番号がなければ人に返す） — `npm run compare` の「まだ一覧にない違い」が 0（試した回数: 0）
+- [ ] P3-005 「人」の単位の停止点（ADR-104 の決定 6。PyVisualizer の ADR-018 の 4）：流れのあるトレースでは、流れごとに取り出したイベントの列でも停止点を計算して足し、`yield` で止まる直前にも止める（`JSDebugger._getHumanIndices` を上書き） — `humanStep` がジェネレーターの中の文と `yield` で止まるテスト（試した回数: 0）

@@ -13,6 +13,7 @@ import { stateChanges, stopPoints } from './tools/state-changes.js';
 import { runNext } from './tools/next-js.js';
 import { JSDebugger, ExecutionError, snapshotClone } from '../src/engine/debugger.js';
 import { Interpreter, MAX_CALL_DEPTH, isFatal } from '../src/engine/interpreter.js';
+import { Recorder } from '../src/core/index.js';
 import { errorInfo, JSUnsupportedError } from '../src/engine/errors.js';
 import { parse } from '../src/engine/parse.js';
 
@@ -478,7 +479,7 @@ test('まだ扱わない構文・組み込みは JSUnsupportedError（違いの�
   };
   unsupported('try { setTimeout(() => {}, 0); } catch (e) { console.log("caught"); }', 'setTimeout');
   unsupported('async function f() {}\nf();', 'async function');
-  unsupported('function* g() {}\ng();', 'function*');
+  unsupported('function* g() { yield* [1]; }\ng().next();', 'yield*');
   unsupported('const o = { a: 1 };\nfor await (const x of o) {}', 'for await');
   unsupported('const a = [1]; [a.x] = [1]; setTimeout;', 'setTimeout');
   unsupported('let x; [x = 1] = [];\n({ x } = {});\n({ a: x } = { a: 1 });\nfor ([x] of [[1]]) {}\n[...x] = [1];\n({ ...x } = {});\nlabel: { }\nx = setTimeout;', 'setTimeout');
@@ -864,4 +865,83 @@ compareTest('関数の文字列（P2-106）：String(f)・f.toString()・テン�
   same('function t() { return this === globalThis; }\nconsole.log([1].map(t), t(), t.call(5) instanceof Number, typeof t.call("s"));');
   same('function C(v) { this.v = v; }\nconst c = new C(3);\nconsole.log(c.v, c instanceof C, Object.getPrototypeOf(c) === C.prototype);');
   same("function f() {}\nconsole.log('%o', f);");
+});
+
+// ─── Phase 3：ジェネレーター（ADR-104） ─────────────────────────────────────
+
+compareTest('ジェネレーターの骨組み（ADR-104 の決定 1〜3）：next・return・throw と、繰り返しの道具から動かす', (same) => {
+  const count = 'function* count(n) {\n  for (let i = 1; i <= n; i++) {\n    const got = yield i;\n    if (got) console.log("got", got);\n  }\n  return "end";\n}\n';
+  for (const t of [
+    'const g = count(2);\nconsole.log(g.next(), g.next("a"), g.next(), g.next());',
+    'console.log([...count(3)], Array.from(count(2)), Math.max(...count(4)));',
+    'for (const x of count(5)) { if (x === 3) break; console.log(x); }',
+    'const [a, , b] = count(5); console.log(a, b);',
+    'const h = count(5); h.next();\ntry { h.throw(new Error("boom")); } catch (e) { console.log(e.message); }\nconsole.log(h.next());',
+    'const k = count(5); k.next(); console.log(k.return(7), k.next(), k.return(8));',
+    'const s = count(1); console.log(s.return(1), s.next());',
+    'const s = count(1);\ntry { s.throw(2); } catch (e) { console.log("thrown", e); }\nconsole.log(s.next());',
+    'const g = count(1);\nconsole.log(Object.getPrototypeOf(g) === count.prototype, g[Symbol.iterator]() === g, Object.prototype.toString.call(g));',
+    'console.log(Object.getOwnPropertyNames(Object.getPrototypeOf(count.prototype)), typeof count.prototype.next);',
+    'const d = Object.getOwnPropertyDescriptor(count, "prototype");\nconsole.log(d.writable, d.enumerable, d.configurable, count.hasOwnProperty("caller"));',
+    'const P = Object.getPrototypeOf(count.prototype);\nconsole.log(P.constructor.prototype === P, P[Symbol.toStringTag], P.constructor[Symbol.toStringTag]);',
+    'try { new count(1); } catch (e) { console.log(e.name, e.message); }',
+    'count.prototype = null;\nconsole.log(Object.prototype.toString.call(count(1)), count(2).next());',
+    'const n = count(1).next;\nfor (const r of [{}, 1, "a", null, undefined, [], new Map()]) { try { n.call(r); } catch (e) { console.log(e.message); } }',
+    'count(1).next();\nconst g = count(3);\ng.next();\nnull.x;',
+  ]) same(count + t);
+  same('function* fin() {\n  try { yield 1; yield 2; } finally { console.log("cleanup"); }\n}\nconst f = fin(); f.next(); console.log(f.return(9), f.next());\nfor (const x of fin()) { console.log(x); break; }');
+  same('function* fin() {\n  try { yield 1; } finally { return "fin"; }\n}\nconst f = fin(); f.next(); console.log(f.return(9));');
+  same('function* c() {\n  while (true) { try { yield 1; } catch (e) { console.log("caught", e); } }\n}\nconst g = c(); g.next(); console.log(g.throw("x"), g.throw("y"));');
+  same('function* self() { s.next(); yield 1; }\nconst s = self();\ntry { s.next(); } catch (e) { console.log(e.name, e.message); }\nconsole.log(s.next());');
+  same('function* self2() {\n  try { s2.next(); } catch (e) { console.log("inner", e.message); }\n  yield 1;\n  yield 2;\n}\nconst s2 = self2();\nconsole.log([...s2]);');
+  same('function* bad() { yield 1; throw new TypeError("in gen"); }\nconst g = bad(); g.next();\nconsole.log(1);\ng.next();');
+  same('function* d(a = console.log("default")) { console.log("body"); yield a; }\nconst g = d();\nconsole.log("made");\ng.next();');
+  same('function* d(a = null.x) { yield a; }\nconsole.log(1);\nd();');
+  same('function* t() { yield this; }\nconsole.log(t().next().value === globalThis, t.call(5).next().value);');
+  same('"use strict";\nfunction* t() { yield this; yield arguments.length; }\nconst g = t(1, 2); console.log(g.next(), g.next());');
+  same('const o = { *m(x) { yield x * 2; } };\nclass K { *n() { yield 1; } static *s() { yield 2; } }\nconsole.log(o.m(4).next(), [...new K().n()], [...K.s()]);');
+  same('const e = function* () { yield 1; };\nconst n = function* named() { yield typeof named; };\nconsole.log(e.name, [...e()], [...n()]);');
+  same('function* labels() {\n  outer: for (let i = 0; i < 3; i++) {\n    for (let j = 0; j < 3; j++) { yield [i, j]; if (j === 1) continue outer; }\n  }\n}\nconsole.log(JSON.stringify([...labels()]));');
+  same('function* inner() { yield 1; yield 2; }\nfunction* outer() { const g = inner(); yield g.next().value * 10; yield g.next().value * 10; }\nconsole.log([...outer()]);');
+  same('function* fib() { let [a, b] = [0, 1]; while (true) { yield a; [a, b] = [b, a + b]; } }\nconst out = [];\nfor (const x of fib()) { if (x > 50) break; out.push(x); }\nconsole.log(out.join(" "));');
+  same('function* g() { const x = yield; console.log("x", x); }\nconst it = g(); it.next(1); it.next(2); it.next(3);');
+});
+
+/** トレースの流れの欄を短く書く（id:状態、つながっている流れ） */
+const flowSummary = (ev) => ev.flows && ev.flows.map(f => `${f.id}:${f.name}:${f.state}${f.joinedTo ? `^${f.joinedTo}@${f.base}` : ''}${f.vars ? '+vars' : ''}`).join(' ');
+
+test('ジェネレーターを実行の流れとして記録する（ADR-104 の決定 4・5）', () => {
+  // ジェネレーターを使わないプログラムは、流れの欄を書かない
+  assert.ok(new JSDebugger('let a = 1;\nfunction f() { return a; }\nf();\n').trace.every(e => !('flows' in e) && !('flow' in e)));
+  const src = 'function* count(n) {\n  for (let i = 1; i <= n; i++) {\n    yield i;\n  }\n}\nfunction call() { return g.next(); }\nconst g = count(2);\ncall();\ncall();\ncall();\n';
+  const t = new JSDebugger(src).trace;
+  // 作る前は書かない。作ったら main（流れ 1）と gen（流れ 2）
+  const first = t.findIndex(e => e.flows);
+  assert.ok(first > 0 && t.slice(0, first).every(e => !e.flows));
+  assert.equal(flowSummary(t[first]), '1:main:running 2:gen: count(2):suspended');
+  // ジェネレーターの中：流れ 2、next() を呼んだ関数（深さ 1）の上に積む（深さ 2）。コールスタックは call の上に count
+  const inside = t.filter(e => e.flow === 2);
+  assert.ok(inside.length > 0);
+  assert.ok(inside.every(e => e.callDepth === 2 && e.callStack.map(f => f.name).join('>') === 'call>count'));
+  assert.ok(inside.every(e => flowSummary(e) === '1:main:running 2:gen: count(2):running^1@1'));
+  // yield で止まっている間は、止まった時の変数（i）を持つ。終わったら done で、変数を持たない
+  const paused = t.find(e => e.flow === 1 && flowSummary(e)?.includes('suspended+vars'));
+  assert.equal(paused.flows[1].vars[0].i, 1);
+  assert.equal(paused.flows[1].loc.line, 3);
+  assert.equal(flowSummary(t.at(-1)), '1:main:running 2:gen: count(2):done');
+  // 名前：引数は inspect の書き方、名前のない関数は (anonymous)
+  const t2 = new JSDebugger('const gs = [function* () {}][0];\nfunction* h(a, b) {}\nh("x", [1, 2]);\ngs();\n').trace;
+  assert.deepEqual(t2.at(-1).flows.map(f => f.name), ['main', "gen: h('x', [ 1, 2 ])", 'gen: (anonymous)()']);
+  // ジェネレーターの中で別のジェネレーターを進める：内側は外側の流れにつながる
+  const t3 = new JSDebugger('function* inner() { yield 1; }\nfunction* outer() { const i = inner(); yield i.next().value; }\nconst o = outer();\no.next();\n').trace;
+  const deep = t3.find(e => e.flow === 3);
+  assert.equal(flowSummary(deep), '1:main:running 2:gen: outer():running^1@0 3:gen: inner():running^2@1');
+  assert.equal(deep.callDepth, 2);
+  assert.deepEqual(deep.callStack.map(f => f.name), ['outer', 'inner']);
+});
+
+test('ジェネレーター：記録しないで動かす・記録器が FlowRecorder でないときは評価器の誤り（ADR-104 の決定 4）', () => {
+  const src = 'function* g() { yield 1; yield 2; }\nlet s = 0;\nfor (const x of g()) s += x;\ns;';
+  assert.equal(new Interpreter(parse(src), src).run(), 3);
+  assert.throws(() => new Interpreter(parse(src), src, { recorder: new Recorder(0) }).run(), /評価器の誤り：ジェネレーターを記録するには FlowRecorder が要る/);
 });

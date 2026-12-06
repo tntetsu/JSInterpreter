@@ -41,3 +41,11 @@
 - 人のセッション：決定 1〜5 の骨組み（ジェネレーターの物・Trampoline・`next`／`yield`・FlowRecorder）と、トレースが流れのないプログラムで変わらない確かめ
 - ループの項目：`yield*`・`return`／`throw`・決定 3 の約束・ジェネレーターのメソッド（`*m() {}`・クラスの中）・決定 6・決定 7・決定 8 の比べ方・`tests/cases` の例
 - Phase 4（async／await）は、async 関数も同じ「流れ」にするかを、この ADR の後で別の ADR に（自前のジョブの列。ADR-102 の決定 6）
+
+## 結果（骨組み。2026-12-06、人のセッション）
+
+- `src/engine/generators.js`（ジェネレーターの物・自前の %GeneratorPrototype%・1 つごとの Trampoline・`next`／`return`／`throw`・流れの切り替え・深さの入れ替え）と、`interpreter.js` の `startGenerator`・`generatorBody`・`YieldExpression`。`JSDebugger` の記録器は `FlowRecorder`（`trackWrites: false`）
+- 本物と同じ出力・例外の例 約 35（`tests/engine-eval.test.js`）。ジェネレーターを使わない 215 本のトレースと出力は、変える前と同じ
+- 共通コアの駆動役の `isGenerator` が、`next` と `throw` を持つ物を評価器の処理と取り違えていた（Phase 2 からの誤り。値をホストの値で持つ JS だけに出る）。
+  共通コアで「本物のジェネレーターか」にして、タグ `multilang-core-2026.12.06` を取り込んだ（台帳 XR-033。ほかの言語は変わらない）
+- 残りは進捗の P3-001〜005（`yield*`・約束の残り・表示・本物との比べ方・停止点）

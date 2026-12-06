@@ -10,7 +10,7 @@
 import { parse } from './parse.js';
 import { Interpreter } from './interpreter.js';
 import { errorInfo } from './errors.js';
-import { Recorder, TraceDebugger, ExecutionError, finalizePartialTrace, createCloner } from '../core/index.js';
+import { FlowRecorder, TraceDebugger, ExecutionError, finalizePartialTrace, createCloner } from '../core/index.js';
 
 /** humanStep の停止点の計算に使う、JS のノード型の役割（今の JS 版と同じ） */
 export const JS_NODE_CATEGORIES = Object.freeze({
@@ -116,7 +116,8 @@ export class JSDebugger extends TraceDebugger {
   constructor(source, options = {}) {
     const maxSteps = options.maxSteps ?? 100_000;
     const ast = parse(source);
-    const recorder = new Recorder(maxSteps, { clone: snapshotClone, formatLog: s => s });
+    // ジェネレーターを実行の流れとして記録する（ADR-104 の決定 4。流れを使わないプログラムのトレースは Recorder と同じ）
+    const recorder = new FlowRecorder(maxSteps, { clone: snapshotClone, formatLog: s => s, trackWrites: false });
     const interp = new Interpreter(ast, source, { recorder });
     try {
       interp.run();

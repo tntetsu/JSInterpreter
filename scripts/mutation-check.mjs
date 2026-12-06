@@ -78,6 +78,17 @@ const MUTATIONS = [
     from: "    if (env.strict && !Object.prototype.hasOwnProperty.call(this.globalObject, id.name)) {", to: "    if (!Object.prototype.hasOwnProperty.call(this.globalObject, id.name)) {", test: 'tests/engine-eval.test.js' },
   { name: 'ADR-102：let の for で回ごとに束縛を作らない', file: 'src/engine/interpreter.js',
     from: "      if (!lexical || n.init.kind === 'const') return loopEnv;", to: "      return loopEnv;", test: 'tests/engine-eval.test.js' },
+  // ジェネレーター（ADR-104。Phase 3 の骨組み）
+  { name: 'ADR-104：再開したときに深さを next() を呼んだ所に足さない（決定 5）', file: 'src/engine/generators.js',
+    from: "  interp.callDepth = caller.callDepth + st.callDepth;", to: "  interp.callDepth = st.callDepth;", test: 'tests/engine-eval.test.js' },
+  { name: 'ADR-104：yield で止まった流れを切り離さず、止まった時の変数を写さない（決定 4）', file: 'src/engine/generators.js',
+    from: "      rec.switchFlow(from, st.flow, 'yield');", to: "      rec.switchFlow(from, st.flow);", test: 'tests/engine-eval.test.js' },
+  { name: 'ADR-104：動いているジェネレーターの next() を止めない（決定 3）', file: 'src/engine/generators.js',
+    from: "  if (st.state === 'executing') {", to: "  if (false) {", test: 'tests/engine-eval.test.js' },
+  { name: 'ADR-104：始まる前の return()・throw() で本体を動かす（決定 3）', file: 'src/engine/generators.js',
+    from: "  if (st.state === 'suspendedStart' && mode !== 'next') st.state = 'completed';", to: '', test: 'tests/engine-eval.test.js' },
+  { name: 'ADR-104：引数を、呼んだときでなく最初の next() で結ぶ（決定 1）', file: 'src/engine/interpreter.js',
+    from: "      this.pendingCall = { bound: true };", to: "      this.pendingCall = { node: info.node, args };", test: 'tests/engine-eval.test.js' },
   // このリポジトリの HAR（docs/harness/）
   { name: 'hook：自分のリポジトリも、運用中のリポジトリと同じ場所なら守る（HAR-001）', file: '.claude/hooks/protect-production.py',
     from: ' for name in PROTECTED if os.path.realpath(os.path.join(base, name)) != own}', to: ' for name in PROTECTED}', test: 'tests/harness.test.js' },
