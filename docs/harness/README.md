@@ -1,4 +1,4 @@
-<!-- 反映済み: Cpp-HAR-038 -->
+<!-- 反映済み: Cpp-HAR-039 -->
 # ハーネス（エージェントが動く環境）の記録（feature/js-lezer）
 
 JSInterpreter の作業ブランチ `feature/js-lezer`（JS の Lezer 化と評価器の作り直し。台帳 XR-029）のハーネス（テスト・本物との比較・hooks・権限・CI・スクリプト）と、その変更の記録。

@@ -276,6 +276,19 @@ compareTest('console の残り（P2-103）：table・dir・group・assert・coun
   same('function h() {} h.x = 1; h.y = { z: 2 }; console.log(h); console.log([h]); const af = () => 1; af.p = "q"; console.log(af, { af }); class C { static s = 1; } console.log(C);');
 });
 
+compareTest('表示の残り（P5-009）：strict でない関数の %o・console.dir の showHidden（[arguments]・[caller]）、extends null の物・クラスの inspect', (same) => {
+  // strict でない関数は自分の arguments・caller（null）を持ち、showHidden で書く。strict・アロー・メソッドは持たない
+  same('function f(a, b) { return a; }\nconsole.log("%o", f);\nconsole.dir(f, { showHidden: true });\nconsole.log("%o", [f], { f });');
+  same('function f() {}\nf.x = { y: 1 };\nconsole.dir(f, { showHidden: true, depth: 0 });\nconsole.log("%o", Object.create(f.prototype));');
+  same('const o = { m() {} };\nconst g = () => 1;\nfunction* gen() {}\nasync function h() {}\nconsole.log("%o", o.m, g, gen, h);');
+  // extends null のクラスと、その物
+  same('class N extends null {}\nconsole.log(N, [N], { N });\nconsole.log("%o", N);\nconsole.dir(N, { showHidden: true });\nconsole.log(N.prototype, Object.getPrototypeOf(N.prototype));');
+  same('class N extends null { constructor() { return Object.create(N.prototype); } }\nconst n = new N();\nn.x = 1;\nconsole.log(n, [n], { n });\nconsole.log("%o", n);\nconsole.dir(n, { showHidden: true });');
+  // クラスの inspect：[class A]・[class B extends A]・名前なし・静的なプロパティ・prototype・showHidden
+  same('class A { m() {} }\nclass B extends A { static s = 1; }\nconsole.log(A, B, [B], { B });\nconsole.dir(B, { showHidden: true });\nconsole.log(A.prototype, B.prototype, new B());');
+  same('const C = class {};\nconsole.log(C, class {}, [class {}]);\nclass E extends Error {}\nconsole.log(E);\nconsole.log("%o", E);\nclass D extends C {}\nconsole.log(D, "%O", D);');
+});
+
 test('process.stdout.write に文字列でない値を渡すと、本物（この Node）と同じ TypeError', () => {
   for (const [arg, src] of [[5, '5'], [null, 'null'], [true, 'true']]) {
     let real;

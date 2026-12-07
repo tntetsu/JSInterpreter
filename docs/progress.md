@@ -97,4 +97,4 @@ Phase 0 の 30 件（`scripts/spike/syntax-errors.mjs`）のうち、本物（No
 - [x] P5-006 クラスの `*constructor`・`async constructor`・`get constructor` などの構文エラーの行を本物と同じにする（今は Lezer の誤りより後の行になることがある。Phase 3 の報告書） — 例が本物と同じ行・文面（`nodeCheck`）（試した回数: 0）
 - [x] P5-007 関数を投げた・拒否した値の文字列（`throw function f() {}`・`Promise.reject(() => 1)` の捕まえなかった例外。本物は関数のソース）と、`delete e.stack` した例外の行（本物は行なし）を本物と同じにする（同期・ジョブの両方） — 例が本物と同じ例外（名前・英語の文面・行）（試した回数: 0）
 - [x] P5-008 関数の文字列の残り（P2-106）：ホストの組み込みの中での文字列化（`[f].join()`・`String([f])`・`console.log('%s', f)`・`` `${[f]}` ``）も表のソース（`host-errors.js` の `setSource`）にする — 例が本物と同じ出力（`same`）（試した回数: 0）
-- [ ] P5-009 表示の残り（P2-103・P2-101）：strict でない関数を `%o`・`console.dir(f, { showHidden: true })` で書いたときの `[arguments]: null, [caller]: null`、`class A extends null` の物・クラスの `inspect` — `tests/engine-inspect.test.js` と `same` の例が本物と同じ（試した回数: 0）
+- [x] P5-009 表示の残り（P2-103・P2-101）：strict でない関数を `%o`・`console.dir(f, { showHidden: true })` で書いたときの `[arguments]: null, [caller]: null`、`class A extends null` の物・クラスの `inspect` — `tests/engine-inspect.test.js` と `same` の例が本物と同じ（試した回数: 0）

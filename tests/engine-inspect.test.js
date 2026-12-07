@@ -6,6 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import util from 'node:util';
+import vm from 'node:vm';
 import { inspect, format, formatTable, stringWidth } from '../src/engine/inspect.js';
 
 /** 本物の util.inspect と同じ書き方か（違いはまとめて知らせる） */
@@ -191,4 +192,46 @@ test('async 関数（ADR-105 の決定 8。P4-003）：fnInfo の async で [Asy
   }
   // async でない（fnInfo が async: false と答える）なら、継ぎ先の名前を後ろに書く（ふつうの関数と同じ扱い）
   assert.equal(inspect(mineOf('g', false), { fnInfo }), '[Function: g] AsyncFunction');
+});
+
+test('strict でない関数（P5-009）：showHidden（%o・console.dir の showHidden）で [arguments]: null, [caller]: null も書き、util.inspect と同じ', () => {
+  // このファイル（モジュール）の関数は strict なので、strict でない関数は vm と Function で作る
+  const sloppy = () => {
+    const f = vm.runInNewContext('(function f(a, b) { return a; })');
+    const g = new Function('a', 'return a');   // eslint-disable-line no-new-func
+    const withProp = vm.runInNewContext('(function h() {})');
+    withProp.x = { y: [1] };
+    return [f, g, withProp, [f], { f }, Object.create(f.prototype)];
+  };
+  for (const opts of [{}, { showHidden: true }, { showHidden: true, depth: 4 }, { showHidden: true, depth: 0 }, { showHidden: true, breakLength: 40 }]) {
+    sameAsUtil(sloppy(), opts);
+  }
+  const f = vm.runInNewContext('(function f() {})');
+  assert.equal(format(['%o', f]), util.format('%o', f));
+  assert.match(format(['%o', f]), /\[arguments\]: null,\n {2}\[caller\]: null/);
+});
+
+test('クラス（P5-009）：fnInfo の kind \'class\' で [class A]・[class B extends A]、extends null の物・prototype も util.inspect と同じ', () => {
+  // 評価器のクラスは fnInfo が種類と継いだ名前を答える。ここではホストのクラスに同じ答えを返して、本物の util.inspect と比べる
+  class A {}
+  class B extends A { static s = 1; m() {} }
+  class N extends null { constructor() { return Object.create(N.prototype); } }   // eslint-disable-line constructor-super
+  const Anon = (() => class {})();
+  class E extends Error {}
+  const info = new Map([[A, null], [B, 'A'], [N, null], [Anon, null], [E, 'Error']]);
+  const fnInfo = (f) => info.has(f) ? { kind: 'class', name: f.name, extends: info.get(f) } : null;
+  const n = new N();
+  n.x = 1;
+  const values = [A, B, N, Anon, E, [A, B], { N }, n, [n], { n: { n } }, Object.create(N.prototype), N.prototype, A.prototype, new A(), new B()];
+  const diffs = [];
+  for (const opts of [{}, { showHidden: true }, { showHidden: true, depth: 4 }, { depth: 0 }, { breakLength: 40 }]) {
+    for (const v of values) {
+      const real = util.inspect(v, opts);
+      const mine = inspect(v, { ...opts, fnInfo });
+      if (real !== mine) diffs.push(`${JSON.stringify(opts)}\n${real}\n≠\n${mine}`);
+    }
+  }
+  assert.deepEqual(diffs, [], diffs.join('\n\n'));
+  assert.equal(format(['%o', N], { fnInfo }), util.format('%o', N));
+  assert.equal(format(['%o %O', n, B], { fnInfo }), util.format('%o %O', n, B));
 });
