@@ -101,7 +101,7 @@ const EXPECTED = {
   '17_sloppy_details.js': ['D-007', 'D-012', 'D-017'], '18_strict_details.js': ['D-007', 'D-017'], '19_console.js': ['D-007', 'D-017'],
   '20_host_errors.js': [], '21_tags_and_names.js': ['D-007', 'D-012', 'D-016'], '22_generators.js': ['D-015'],
   '23_syntax_features.js': ['D-007', 'D-012', 'D-016'], '24_functions_builtins.js': ['D-007', 'D-012', 'D-017'], '25_class_more.js': ['D-009'],
-  '26_async.js': ['D-010'],
+  '26_async.js': ['D-010'], '27_async_generators.js': ['D-010', 'D-015'],
 };
 
 /** tests/cases の例ごとの、新しい JS 版の違い（違いの一覧の番号）。空 = 本物と同じ（出力・例外・変数の状態の変化） */

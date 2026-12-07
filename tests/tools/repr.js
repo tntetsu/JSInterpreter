@@ -23,7 +23,8 @@ export function repr(v, depth = 0) {
   const box = v.__type__;
   if (box === 'JSFunction' || box === 'JSClass' || box === 'NativeFunction') return '<function>';
   if (box === 'Accessor') return '<accessor>';
-  if (box === 'JSPromise' || (typeof Promise === 'function' && v instanceof Promise)) return '<Promise>';
+  // 新しい JS 版の写しの印は { __type__: 'Promise', state, value }（ADR-105 の決定 8）
+  if (box === 'JSPromise' || box === 'Promise' || (typeof Promise === 'function' && v instanceof Promise)) return '<Promise>';
   if (depth >= 3) return '…';
   const items = (list) => {
     const s = list.slice(0, MAX).join(', ');

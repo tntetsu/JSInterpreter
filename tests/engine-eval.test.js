@@ -492,8 +492,7 @@ test('まだ扱わない構文・組み込みは JSUnsupportedError（違いの�
     assert.equal(r.error.message, `${what} is not supported yet`, src);
   };
   unsupported('try { fetch("a"); } catch (e) { console.log("caught"); }', 'fetch');
-  unsupported('async function* f() {}\nf();', 'async generator');
-  unsupported('const o = { a: 1 };\nfor await (const x of o) {}', 'for await');
+  unsupported('async function* f() { yield* [1]; }\nf().next();', 'yield* in async generator');   // P4-007 の残り
   unsupported('const a = [1]; [a.x] = [1]; fetch;', 'fetch');
   unsupported('let x; [x = 1] = [];\n({ x } = {});\n({ a: x } = { a: 1 });\nfor ([x] of [[1]]) {}\n[...x] = [1];\n({ ...x } = {});\nlabel: { }\nx = fetch;', 'fetch');
   assert.equal(isFatal(new JSUnsupportedError('x', null)), true);
@@ -1498,4 +1497,79 @@ test('変数の写し（ADR-105 の決定 8。P4-003）：Promise は状態と�
   const c = new JSDebugger('let res;\nconst c = new Promise(x => { res = x; });\nres([c]);\nres = 0;\n');
   const lc = c.trace.at(-1).env.at(-1).c;
   assert.equal(lc.value[0], lc);
+});
+
+compareTest('async ジェネレーター（P4-007）：next() が Promise を返す・頼みの列・await と yield・return(v) と throw(e)・表示', (same) => {
+  same('async function* g(n) {\n  console.log("start", n);\n  const x = yield 1;\n  console.log("got", x);\n  await null;\n  yield Promise.resolve(2);\n  try { yield 3; } finally { console.log("cleanup"); }\n  return "end";\n}\n'
+    + 'const it = g(5);\nconsole.log(it, g, Object.prototype.toString.call(it), Object.prototype.toString.call(g));\nconsole.log(typeof it[Symbol.asyncIterator], it[Symbol.asyncIterator]() === it);\n'
+    + 'const p1 = it.next("a"); const p2 = it.next("b"); const p3 = it.next("c");\nconsole.log(p1);\np1.then(r => console.log("p1", r)); p2.then(r => console.log("p2", r)); p3.then(r => console.log("p3", r));\n'
+    + 'it.return(9).then(r => console.log("ret", r));\nit.next().then(r => console.log("after", r));\nit.throw(new Error("late")).catch(e => console.log("late", e.message));\n'
+    + 'Promise.resolve().then(() => console.log("t1")).then(() => console.log("t2")).then(() => console.log("t3"));');
+  // 始まる前の throw・return、終わった後の return（待ってから決まる）、return の値の拒否、終わった後に残った頼み
+  same('async function* g() { console.log("never"); yield 1; }\ng().throw(1).catch(e => console.log("rej", e));\ng().return(Promise.resolve(4)).then(r => console.log("r", r));\n'
+    + 'const a = g();\na.return(Promise.reject(new Error("x"))).catch(e => console.log("rx", e.message));\na.next().then(r => console.log("an", r));\n'
+    + 'async function* h() { yield 1; }\nconst b = h();\nb.next(); b.next(); b.throw(new Error("q")).catch(e => console.log("q", e.message)); b.return(7).then(r => console.log("b", r)); b.next().then(r => console.log("bn", r));\n'
+    + 'const bad = Promise.resolve(1);\nObject.defineProperty(bad, "constructor", { get() { throw new Error("ctor"); } });\nh().return(bad).catch(e => console.log("ctor", e.message));');
+  // yield の中の return(v)：v を待つ・finally・拒否は yield で投げた例外に。return v も v を待つ。中で投げた例外は拒否
+  same('async function* t() { try { const v = yield 1; console.log("t got", v); } finally { console.log("t fin"); } }\nconst it = t();\n'
+    + 'it.next().then(() => it.return(Promise.reject(new Error("rr")))).catch(e => console.log("rr", e.message));\n'
+    + 'async function* u() { try { yield 1; } catch (e) { console.log("u caught", e); yield 2; } }\nconst ui = u();\nui.next().then(() => ui.return(Promise.resolve(42))).then(r => console.log(r));\n'
+    + 'const u2 = u();\nu2.next().then(() => u2.throw("boom")).then(r => console.log("u2", r));\n'
+    + 'async function* r() { return Promise.resolve(7); }\nr().next().then(v => console.log(v));\nasync function* w() { throw new Error("inside"); }\nw().next().catch(e => console.log("w", e.message));\n'
+    + 'async function* z() { await bad; }\nconst bad = Promise.resolve(1);\nObject.defineProperty(bad, "constructor", { get() { throw new TypeError("c2"); } });\nz().next().catch(e => console.log("z", e.message));\n'
+    + 'async function* e() { return; }\ne().next().then(v => console.log(v));');
+  // メソッド・式・クラス・prototype の継ぎ先・組み込みの this の誤り（拒否になる）
+  same('const o = { async *m() { yield 1; } };\nclass C { static async *s() {} }\nconst f = async function* () {};\nconsole.log(o.m, C.s, f, Object.getPrototypeOf(o.m()) === o.m.prototype);\n'
+    + 'console.log(Object.getPrototypeOf(f).constructor.name, typeof f.prototype.next, f.prototype instanceof Object);\n'
+    + 'f().next.call({}).catch(e => console.log(e.message));\nf.prototype.next.call(1).catch(e => console.log(e.constructor.name));');
+  same('async function* g() { yield 1; }\nnew g();');
+  // 捕まえなかった拒否で止まる（行は投げた所）
+  same('async function* bad() { yield 1; throw new Error("unhandled"); }\n(async () => { for await (const v of bad()) console.log("bad", v); })();');
+});
+
+compareTest('for await（P4-007）：async の取り出し役・同期の取り出し役（Promise を待つ）・break と閉じる・例外', (same) => {
+  same('(async () => {\n  for await (const v of [1, Promise.resolve(2), 3]) console.log("fa", v);\n'
+    + '  async function* h() { try { yield "a"; yield "b"; } finally { console.log("h closed"); } }\n  for await (const v of h()) { console.log("h", v); break; }\n'
+    + '  const obj = { [Symbol.asyncIterator]: async function* () { yield "x"; yield "y"; } };\n  for await (const v of obj) console.log(v);\n'
+    + '  label: for await (const a of [1, 2]) { for await (const b of [3, 4]) { if (b === 4) continue label; console.log(a, b); } }\n'
+    + '  function* s() { try { yield 1; yield Promise.reject(new Error("r")); yield 3; } finally { console.log("sync closed"); } }\n'
+    + '  try { for await (const v of s()) console.log("s", v); } catch (e) { console.log("caught", e.message); }\n'
+    + '  function* s2() { try { yield 1; yield 2; } finally { console.log("s2 closed"); } }\n  for await (const v of s2()) { console.log("s2", v); break; }\n'
+    + '  for await (const v of [1, 2]) { console.log("arr", v); break; }\n'
+    + '  const f = async () => { for await (const v of h()) return v; };\n  console.log("ret", await f());\n'
+    + '  try { for await (const v of h()) throw new Error("body"); } catch (e) { console.log(e.message); }\n'
+    + '})();\nPromise.resolve().then(() => console.log("t1")).then(() => console.log("t2"));');
+  // 取り出せない物の誤り（本物と同じ文面）
+  for (const right of ['x', 'undefined', '{ a: 1 }', '5', '{ [Symbol.asyncIterator]: 1 }', '{ [Symbol.asyncIterator]() { return 1; } }',
+    '{ [Symbol.iterator]() { return 1; } }', '{ [Symbol.asyncIterator]() { return { next() { return 1; } }; } }',
+    '{ [Symbol.iterator]() { return { next() { return 1; } }; } }', '{ [Symbol.iterator]() { return { next() { throw new Error("n"); } }; } }']) {
+    same(`const x = null;\n(async () => {\n  for await (const v of ${right}) {}\n})().catch(e => console.log(e.constructor.name, e.message));`);
+  }
+  // 閉じるときの誤り：return が関数でない・結果がオブジェクトでない（break）。例外で抜けたときは return の誤りを捨てる
+  same('const mk = (ret) => ({ [Symbol.asyncIterator]() { return { next: async () => ({ value: 1, done: false }), return: ret }; } });\n(async () => {\n'
+    + '  try { for await (const v of mk(1)) break; } catch (e) { console.log(e.message); }\n'
+    + '  try { for await (const v of mk(async () => 2)) break; } catch (e) { console.log(e.message); }\n'
+    + '  try { for await (const v of mk(() => { throw new Error("ret"); })) throw new Error("body"); } catch (e) { console.log(e.message); }\n'
+    + '  try { for await (const v of mk(async () => ({}))) break; console.log("closed ok"); } catch (e) { console.log(e.message); }\n'
+    + '  const it = { [Symbol.iterator]() { return { next: () => ({ value: 1, done: false }), return() { console.log("sync ret"); return 5; } }; } };\n'
+    + '  try { for await (const v of it) break; } catch (e) { console.log(e.message); }\n'
+    + '})();');
+});
+
+test('async ジェネレーターを実行の流れとして記録する（P4-007）：kind async-generator・yield で suspended・await で waiting', () => {
+  const src = 'async function* g(n) {\n  await null;\n  yield n;\n  yield n + 1;\n}\nconst it = g(1);\nit.next().then((r) => console.log(r.value));\n';
+  const t = new JSDebugger(src).trace;
+  const flow = t.find(e => e.flows).flows[1];
+  assert.deepEqual([flow.kind, flow.name], ['async-generator', 'async gen: g(1)']);
+  assert.equal(flowSummary(t.find(e => e.flows)), '1:main:running 2:async gen: g(1):suspended');
+  const waiting = t.find(e => e.flow === 1 && e.flows[1].state === 'waiting');
+  assert.equal(waiting.flows[1].wait, 'await');
+  assert.equal(flowSummary(t.at(-1)), '1:main:running 2:async gen: g(1):suspended+vars');   // yield n で止まった（止まった時の変数を持つ）
+  assert.equal(new JSDebugger(src).output.map(o => o.text).join(','), '1');
+  // async ジェネレーターの中の yield* はまだ扱わない
+  const r = runPlain('async function* g() { yield* [1]; }\ng().next();\n');
+  assert.match(r.error.message, /not supported|対応していません/);
+  // 文字列から async ジェネレーター関数を作る %AsyncGeneratorFunction% はまだ扱わない（利用者の try … catch では捕まえない）
+  const agf = 'async function* g() {}\nconst AGF = Object.getPrototypeOf(g).constructor;\ntry { AGF("yield 1"); } catch (e) { console.log("caught"); }';
+  assert.deepEqual(runNext(agf).error, { name: 'UnsupportedError', message: 'AsyncGeneratorFunction is not supported yet', line: 3 });
 });

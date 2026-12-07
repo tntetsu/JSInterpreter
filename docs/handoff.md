@@ -2,7 +2,7 @@
 
 この文書は、今の作業の状態だけを書く（過去の分は `docs/handoff-history.md` に移す。80 行まで）。
 
-## 0. 最新（2026-12-07。ループの 11 回目：P4-001（タイマーと仮の時計）・P4-002（Promise の残り）・P4-003（表示）・P4-004（例外の行）・P4-005（本物との比べ方）・P4-006（await の停止点。ループの 13 回目）が済んだ。残りは P4-007）
+## 0. 最新（2026-12-07。ループの 11 回目：P4-001（タイマーと仮の時計）・P4-002（Promise の残り）・P4-003（表示）・P4-004（例外の行）・P4-005（本物との比べ方）・P4-006（await の停止点。ループの 13 回目）・P4-007（async ジェネレーターと for await）が済んだ。Phase 4 の項目はすべて済み）
 
 ### 今の状態
 
@@ -55,9 +55,15 @@
 - **P4-006（ループの 13 回目）**：`src/engine/debugger.js` の `_getHumanIndices` に、async 関数が await で止まる直前（await のオペランドの exit。ほかに動くものがないと続きのジョブがすぐ動き、トレースでは流れが切り替わらないので、切り替わりでなくオペランドの exit で見る）を足した。流れごとの計算の深さは、その流れのイベントの入れ子で数え直す（再開した所の深さは再開した側で決まり、await の後の for の条件で止まらなかった）。
   テスト `tests/engine-eval.test.js` の「P4-006」。エンジンの振る舞い（出力）は変えていない。残り（項目にしていない）：ジョブから呼んだ `then` の式本体のアロー関数（`v => console.log(v)`）の中では止まらない（同期の `forEach` の中では止まる）。`g(await x)` のように呼び出しの途中で await したときの callDepth は数え直していない（今は g の本体の最初の文で止まる）
 
+- **P4-007（ループの 13 回目）**：`src/engine/async-generators.js`（自前の %AsyncGeneratorPrototype%・頼みの列（AsyncGeneratorEnqueue・CompleteStep・AwaitReturn・DrainQueue）・流れ「async gen: g(1)」（kind `async-generator`。yield で suspended、await で waiting）・
+  for await の同期の取り出し役の包み（本物の Node 22 と同じく、値の拒否で同期の取り出し役を閉じない））。`interpreter.js`：yield と `return v` は値を待つ・return(v) の再開も v を待つ・`for await`（`FOR_AWAIT`）。
+  表示 `Object [AsyncGenerator] {}`・`[AsyncGeneratorFunction: g]`。例 `tests/cases/27_async_generators.js`（変数の状態まで本物と同じ）とテスト（`engine-eval.test.js` の「P4-007」）。`tests/tools/repr.js` は新しい版の Promise の印も `<Promise>` にした。
+  残り（項目にしていない）：async ジェネレーターの中の `yield*`（今は UnsupportedError。D-013）。本物の側の道具は、ジョブで再開した async ジェネレーターの中で止まらない所がある（例から外した。変数の状態の比べ方を直すなら人のセッションで）。
+  確認：`npm test`（node:test 227 本・jest 317 本）・`npm run compare`（218 本が本物と同じ・まだ一覧にない違い 0）・`coverage:check`（行 99.9%）・わざと壊す確認（mutation。変わった 15 通り）が通り、コミットした。push はしていない
+
 ### 次にやること
 
-1. **ループの 13 回目**（`--items 2 --hours 5`。P4-006・P4-007）を田中さんの依頼で起動した。結果（記録 0045〜と inbox）を見る。わざと壊す確認（mutation）が変わった通りだけになって、1 項目の時間がどれだけ縮むかも見る。
+1. **ループの 13 回目**（`--items 2 --hours 5`。P4-006・P4-007）の結果（記録 0045〜と inbox）を見る。Phase 4 を閉じるか（開発計画の表・CLAUDE.md のステータス・ADR-105 の結果）を人のセッションで決める。わざと壊す確認（mutation）が変わった通りだけになって、1 項目の時間がどれだけ縮むかも見る。
    **XR-034・Cpp-HAR-036 の写し（人のセッション、12-07。**bc59ef0 まで push した**（田中さんの許可。台帳も 515cc98 まで））**：わざと壊す確認（mutation）は、ふだんは壊すファイルかテストのファイルが変わった通りだけ、全部（`-- --all`）は高々 1 日 1 回人の手で（田中さんの決定）。
    `mutation-check.mjs`（通りごとの印・`--status`）・`commit-gate.py`・`handoff-show.py`（1 日たったら知らせる）・`harness-stamp.mjs`・`loop.mjs`（関わる通りの印を確かめる）・`tests/harness.test.js`・`tests/loop.test.js`・ループの指示・CLAUDE.md・ハーネスの README（反映済み Cpp-HAR-036）。
    確認：`npm test`（node:test 221 本・jest 317 本）・`coverage:check`・わざと壊す確認（mutation）`--all` 98 通り（6 分 13 秒。印に fullAt）・続けて引数なしは「変わった通りはない」で 1 秒。台帳 XR-034 に JS の写しの済みを書いた

@@ -18,8 +18,9 @@
  * ジェネレーター：generators.js（ADR-104）。1 つごとに Trampoline を持ち、`yield` は合図 YieldSignal（PAUSE で止まる）。
  * async／await と Promise：async.js（ADR-105）。自前の Promise とマイクロタスクの列。async 関数は 1 呼び出し 1 Trampoline で、`await` は合図 AwaitSignal。
  * プログラム（同期の部分）を終えたら runJobs がマイクロタスクを空になるまで動かす。
+ * async ジェネレーターと for await：async-generators.js（P4-007）。
  *
- * まだ扱わないもの（扱うと JSUnsupportedError。違いの一覧の D-013）：async ジェネレーター・`for await`・setTimeout などのタイマー・
+ * まだ扱わないもの（扱うと JSUnsupportedError。違いの一覧の D-013）：async ジェネレーターの中の `yield*`・
  * with・import／export など。進捗（docs/progress.md）の項目で足していく。
  */
 import { drive, ReturnSignal, BreakSignal, ContinueSignal } from '../core/index.js';
@@ -30,6 +31,7 @@ import { binaryOp, unaryOp, toNumeric, jsonParse, hostErrorJa, hostApply, setSou
 import { makeGeneratorPrototype, createGenerator, YieldSignal } from './generators.js';
 import { makePromise, startAsync, AwaitSignal, promiseInfo, makeAsyncFunctionPrototype } from './async.js';
 import { makeTimers } from './timers.js';
+import { makeAsyncGeneratorPrototype, createAsyncGenerator, asyncFromSyncIterator } from './async-generators.js';
 
 /** ホストの組み込み・演算が投げた例外に、場所と日本語の説明を付ける（評価器・利用者が作った例外は変えない） */
 const hostFail = (e, loc) => attachLoc(e, loc, e instanceof Error ? hostErrorJa(e) : null);
@@ -62,8 +64,7 @@ export function functionInfo(f) {
   const info = FUNCS.get(f);
   if (!info) return null;
   if (info.kind === 'class') return { kind: 'class', name: f.name, extends: info.derived ? Object.getPrototypeOf(f)?.name || null : null };
-  // async ジェネレーター関数（P4-007 まで）は、async を付けずにジェネレーター関数と同じに書く
-  return { kind: 'function', name: f.name, generator: info.node.generator === true, async: info.node.async === true && !info.node.generator };
+  return { kind: 'function', name: f.name, generator: info.node.generator === true, async: info.node.async === true };
 }
 
 const isObject = (v) => v !== null && (typeof v === 'object' || typeof v === 'function');
@@ -339,6 +340,8 @@ export class Interpreter {
     /** 自前の %GeneratorPrototype%（ADR-104 の決定 1） */
     this.generatorPrototype = makeGeneratorPrototype(this);
     this.asyncFunctionPrototype = makeAsyncFunctionPrototype();
+    /** 自前の %AsyncGeneratorPrototype%（P4-007） */
+    this.asyncGeneratorPrototype = makeAsyncGeneratorPrototype(this);
     /** マイクロタスクの列（Promise の反応・await の続き・queueMicrotask。ADR-105 の決定 2） */
     this.microtasks = [];
     /** 拒否されて反応のない Promise（マイクロタスクが空になった所で残っていれば、プログラムを止める。ADR-105 の決定 7） */
@@ -741,8 +744,10 @@ export class Interpreter {
     Object.defineProperty(f, 'length', { value: length, configurable: true });
     // ジェネレーター関数の prototype：作るジェネレーターの物のプロトタイプ（%GeneratorPrototype% を継ぐ。ADR-104 の決定 1）
     if (node.generator) {
-      Object.defineProperty(f, 'prototype', { value: Object.create(this.generatorPrototype), writable: true, enumerable: false, configurable: false });
-      Object.setPrototypeOf(f, this.generatorPrototype.constructor);   // %GeneratorFunction.prototype%（ADR-104 の決定 7）
+      // async ジェネレーター関数は %AsyncGeneratorPrototype%・%AsyncGeneratorFunction.prototype%（P4-007）
+      const genProto = node.async ? this.asyncGeneratorPrototype : this.generatorPrototype;
+      Object.defineProperty(f, 'prototype', { value: Object.create(genProto), writable: true, enumerable: false, configurable: false });
+      Object.setPrototypeOf(f, genProto.constructor);   // %GeneratorFunction.prototype%（ADR-104 の決定 7）
     } else if (node.async) Object.setPrototypeOf(f, this.asyncFunctionPrototype);   // %AsyncFunction.prototype%（ADR-105 の決定 8）
     // 名前のある関数の式は、自分の名前で自分を指せる
     let scope = closure;
@@ -811,7 +816,6 @@ export class Interpreter {
       throw runtimeError(TypeError, `Class constructor ${f.name} cannot be invoked without 'new'`,
         `クラス「${f.name}」は new を付けて呼び出します（new ${f.name}(…)）`, callNode?.loc ?? null);   // 組み込みから呼ばれたときは、組み込みを呼んだ所
     }
-    if (info.node.async && info.node.generator) throw new JSUnsupportedError('async generator', (callNode ?? info.node).loc);
     if (this.callDepth >= this.maxCallDepth) {
       throw runtimeError(RangeError, 'Maximum call stack size exceeded',
         `関数の呼び出しが深くなりすぎました（${this.maxCallDepth.toLocaleString()} 段）。再帰が止まっていないかもしれません（止める条件を確かめます）`,
@@ -872,7 +876,9 @@ export class Interpreter {
       this.callDepth--;
       this.rec?.popFrame();
     }
-    return createGenerator(this, f, env, args, callNode, () => this.generatorBody(info, env, args, callNode), node.loc);
+    const body = () => this.generatorBody(info, env, args, callNode);
+    if (node.async) return createAsyncGenerator(this, f, args, callNode, body);
+    return createGenerator(this, f, env, args, callNode, body, node.loc);
   }
 
   /** async 関数の本体（async.js の Trampoline が動かす。呼んだときに始まり、await で止まる。ADR-105 の決定 4） */
@@ -1570,6 +1576,12 @@ function toPropertyKey(v) {
  * @param {object|null} loc 例外の場所（for…of・分割代入のパターン）
  * @param {unknown} [cause] 抜けた理由の例外（ないときは、ふつうに抜けた）
  */
+/** env が async ジェネレーターの本体の中か（yield・return が値を待つ。P4-007） */
+function inAsyncGenerator(env) {
+  const info = FUNCS.get(env.varScope().funcObj);
+  return info !== undefined && info.node.async && info.node.generator;
+}
+
 function closeIterator(it, loc, cause = undefined) {
   const abrupt = cause !== undefined && !(cause instanceof ReturnSignal || cause instanceof BreakSignal || cause instanceof ContinueSignal);
   let r;
@@ -1656,6 +1668,86 @@ function objectLabel(obj) {
 
 // ─── ノードごとの評価（this は Interpreter） ─────────────────────────────────────
 
+/** for await（P4-007）の手順（HANDLERS と同じく評価器を this にして呼ぶ） */
+const FOR_AWAIT = {
+  /**
+   * for await (… of …)（P4-007）：[Symbol.asyncIterator]() の取り出し役（なければ同期の取り出し役を包む）の next() の結果を待って 1 つずつ取り出す。
+   * break・return・例外で抜けたら return() を呼んで結果を待つ（AsyncIteratorClose。例外で抜けたときは return() の誤りを捨てる）
+   */
+  * forAwait(n, env) {
+    const labels = this.takeLabels();
+    const right = yield this.ev(n.right, env);
+    const it = FOR_AWAIT.getAsyncIterator.call(this, right, n.right);
+    const next = it.next;
+    for (;;) {
+      const r = yield new AwaitSignal(Reflect.apply(next, it, []));
+      if (!isObject(r)) {
+        throw runtimeError(TypeError, `Iterator result ${describeValue(r)} is not an object`,
+          `取り出し役の next() が返した値（${jaValue(r)}）を待った結果がオブジェクトではありません（{ value, done } の形で返します）`, n.loc);
+      }
+      if (r.done) break;
+      let cont;
+      try {
+        cont = yield this.forTarget(n, r.value, env, labels);
+      } catch (e) {
+        if (!isFatal(e)) yield FOR_AWAIT.closeAsyncIterator.call(this, it, n.loc, e);
+        throw e;
+      }
+      if (!cont) { yield FOR_AWAIT.closeAsyncIterator.call(this, it, n.loc); break; }
+    }
+    return undefined;
+  },
+
+  /** for await の取り出し役（GetIterator(obj, async)） */
+  getAsyncIterator(value, node) {
+    if (value === null || value === undefined) {
+      throw runtimeError(TypeError, `Cannot read properties of ${value} (reading 'Symbol(Symbol.asyncIterator)')`,
+        `${value} は繰り返せないので、for await で 1 つずつ取り出せません`, node.loc);
+    }
+    const method = value[Symbol.asyncIterator];
+    const sync = method === undefined || method === null;
+    const m = sync ? value[Symbol.iterator] : method;
+    if (sync && (m === undefined || m === null)) {
+      const site = this.callPrinter(node);
+      throw runtimeError(TypeError, `${site} is not async iterable`,
+        `${site} は繰り返せないので、for await で 1 つずつ取り出せません（配列・async ジェネレーターなどではありません）`, node.loc);
+    }
+    if (typeof m !== 'function') {
+      throw runtimeError(TypeError, `${defaultSite(m)} is not a function`,
+        `[Symbol.asyncIterator]（または [Symbol.iterator]）が関数ではありません（${jaValue(m)}）`, node.loc);
+    }
+    const it = m.call(value);
+    if (!isObject(it)) {
+      throw runtimeError(TypeError, `Result of the Symbol.${sync ? 'iterator' : 'asyncIterator'} method is not an object`,
+        '取り出し役を作るメソッドの結果がオブジェクトではありません', node.loc);
+    }
+    return sync ? asyncFromSyncIterator(this, it, it.next) : it;
+  },
+
+  /** AsyncIteratorClose：return() を呼んで結果を待つ（cause が例外なら、return() の誤りを捨てて元の例外を投げ直す） */
+  * closeAsyncIterator(it, loc, cause = undefined) {
+    const abrupt = cause !== undefined && !(cause instanceof ReturnSignal || cause instanceof BreakSignal || cause instanceof ContinueSignal);
+    let r;
+    try {
+      const m = it.return;
+      if (m === undefined || m === null) return undefined;
+      if (typeof m !== 'function') {
+        throw runtimeError(TypeError, `${defaultSite(m)} is not a function`,
+          `取り出し役の return が関数ではないので、繰り返しを閉じられません（${jaValue(m)}）`, loc);
+      }
+      r = yield new AwaitSignal(m.call(it));
+    } catch (e) {
+      if (abrupt && !isFatal(e)) return undefined;
+      throw e;
+    }
+    if (!abrupt && !isObject(r)) {
+      throw runtimeError(TypeError, `Iterator result ${describeValue(r)} is not an object`,
+        `取り出し役の return() を待った結果（${jaValue(r)}）がオブジェクトではありません（{ value, done } の形で返します）`, loc);
+    }
+    return undefined;
+  },
+};
+
 const HANDLERS = {
   * Program(n, env) {
     let last;
@@ -1692,11 +1784,19 @@ const HANDLERS = {
 
   /** yield：値を合図にして、ジェネレーターの Trampoline を止める。next(v) の v が式の値（ADR-104 の決定 2） */
   * YieldExpression(n, env) {
-    if (n.delegate) return yield this.yieldDelegate(n, env);
-    const v = n.argument ? yield this.ev(n.argument, env) : undefined;
+    const isAsync = inAsyncGenerator(env);
+    if (n.delegate) {
+      if (isAsync) throw new JSUnsupportedError('async ジェネレーターの中の yield*', n.loc, 'yield* in async generator');
+      return yield this.yieldDelegate(n, env);
+    }
+    let v = n.argument ? yield this.ev(n.argument, env) : undefined;
+    // async ジェネレーターは、値を待ってから渡す（AsyncGeneratorYield の前の Await。P4-007）
+    if (isAsync) v = yield new AwaitSignal(v);
     try {
       return yield new YieldSignal(v);
     } catch (e) {
+      // async ジェネレーターの return(v) は、v を待ってから終わる（AsyncGeneratorUnwrapYieldResumption）
+      if (isAsync && e instanceof ReturnSignal) throw new ReturnSignal(yield new AwaitSignal(e.value));
       // throw(e) で投げ入れた例外は、本物と同じくこの yield で投げた物（捕まえなかったときの行）
       if (!(e instanceof ReturnSignal) && !isFatal(e)) setThrowLoc(e, n.loc);
       throw e;
@@ -1782,7 +1882,7 @@ const HANDLERS = {
   },
 
   * ForOfStatement(n, env) {
-    if (n.await) throw new JSUnsupportedError('for await', n.loc);
+    if (n.await) return yield FOR_AWAIT.forAwait.call(this, n, env);
     const labels = this.takeLabels();
     const right = yield this.ev(n.right, env);
     const it = this.getIterator(right, n.right, () => this.iterSiteMessage(n.right));
@@ -1857,7 +1957,10 @@ const HANDLERS = {
   * DebuggerStatement() { return undefined; },
 
   * ReturnStatement(n, env) {
-    throw new ReturnSignal(n.argument ? yield this.ev(n.argument, env) : undefined);
+    if (!n.argument) throw new ReturnSignal(undefined);
+    const v = yield this.ev(n.argument, env);
+    // async ジェネレーターの return v は、v を待ってから終わる（P4-007）
+    throw new ReturnSignal(inAsyncGenerator(env) ? yield new AwaitSignal(v) : v);
   },
 
   * BreakStatement(n) { throw new Break(n.label?.name ?? null); },

@@ -31,7 +31,7 @@
 | D-010 | `async`／`await`・`Promise` の順、`setTimeout` がない | 今の JS 版の不具合 | 1 | 本物と同じ（Phase 4 の骨組み・P4-001・P4-002・P4-003・P4-005。ADR-105） | |
 | D-011 | `let = 5;`（`let` を名前に使う）を構文エラーにする | 今の JS 版の不具合 | 0 | 本物と同じ（ADR-101 の回避 8） | 本物に合わせる（2026-12-06。はじめの「構文エラーのまま」から変更） |
 | D-012 | strict でないモードがない（宣言していない変数への代入・関数の `this`） | 今の JS 版の不具合 | 5 | 本物と同じ（残りも P2-102 で） | 本物に合わせる：両方のモードを扱う（2026-12-06） |
-| D-013 | 新しい JS 版がまだ扱わない構文・組み込み（async ジェネレーターなど。タイマーは P4-001、クラスは P2-101、ジェネレーターは Phase 3、async／await と Promise は Phase 4 の骨組みで作った） | 新しく作った所の誤り（直す） | 0 | 進捗（progress.md）の項目で作る | |
+| D-013 | 新しい JS 版がまだ扱わない構文・組み込み（`with` など。async ジェネレーターと `for await` は P4-007、タイマーは P4-001、クラスは P2-101、ジェネレーターは Phase 3、async／await と Promise は Phase 4 の骨組みで作った） | 新しく作った所の誤り（直す） | 0 | 進捗（progress.md）の項目で作る | |
 | D-014 | `console.log` に例外を渡したときの書き方（本物は呼び出しの場所 `stack` も書く） | 意図した違い（残す） | 0 | `[TypeError: …]`（場所を書かない） | 案 (a)：今の形（2026-12-06） |
 | D-015 | ジェネレーター（`function*`・`yield`・`yield*`）と利用者の反復子（`[Symbol.iterator]`）を扱わない | 今の JS 版の不具合 | 1 | 本物と同じ（Phase 3。ADR-104） | |
 | D-016 | 読めない構文（`switch`・ラベル・正規表現のリテラル・タグ付きテンプレート・BigInt のリテラル・`new.target`・オブジェクトの `get`／`set`） | 今の JS 版の不具合 | 2 | 本物と同じ（Phase 2） | |
@@ -152,9 +152,9 @@
 ### D-013 新しい JS 版がまだ扱わない構文・組み込み
 
 - 新しい JS 版（Phase 2 の骨組み。2026-12-06）は、まだ作っていない構文・組み込みに来ると、`UnsupportedError`（`… is not supported yet`・日本語は「… はまだ対応していません」）で止まる。利用者の `try … catch` では捕まえない
-- 今あるもの：async ジェネレーター・`for await`（Phase 4 の P4 の項目）、`with`、`eval`・`Function`、DOM（`document`・`window`）。
+- 今あるもの：async ジェネレーターの中の `yield*`、`with`、`eval`・`Function`、DOM（`document`・`window`）。
   `async`・`await`・`Promise`・`queueMicrotask` は Phase 4 の骨組み（ADR-105）で、タイマーは P4-001 で、`Promise` の残り（`finally`・`all`・`allSettled`・`race`・`any`・`withResolvers`）と `AggregateError` は P4-002 で作り、なくなった（2026-12-06）。
-  タグ付きテンプレート（`String.raw` を含む）と `debugger` 文は P2-107 で作り、なくなった（2026-12-06）。`function*`・`yield` は Phase 3 の骨組み（ADR-104）で、`yield*` は P3-001 で作り、なくなった（2026-12-06）
+  タグ付きテンプレート（`String.raw` を含む）と `debugger` 文は P2-107 で作り、なくなった（2026-12-06）。`function*`・`yield` は Phase 3 の骨組み（ADR-104）で、`yield*` は P3-001 で作り、なくなった（2026-12-06）。async ジェネレーター（`async function*`・`next()`／`return()`／`throw()` の頼みの列）と `for await`（同期の取り出し役も）は P4-007 で作り、なくなった（2026-12-07）
 - 194 本では、async 2 本（`tests/cases/13_async_order.js` も）は Phase 4 の骨組みで本物と同じになり、今は 0 本。クラス（宣言と式・`extends` と `super`・`static`・getter／setter・フィールド・`#private`・`new.target`）は P2-101 で作り、なくなった（2026-12-06）
 - 分け方：新しく作った所の誤り（直す）。進捗（[progress.md](progress.md)）の項目で作り、なくなったら「なくなった」と書く
 
