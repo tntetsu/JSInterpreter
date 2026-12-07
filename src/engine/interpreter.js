@@ -42,6 +42,12 @@ const hostFail = (e, loc) => attachLoc(e, loc, e instanceof Error ? hostErrorJa(
 export const MAX_CALL_DEPTH = 3000;
 
 /**
+ * 記録するとき（JSDebugger。画面）の呼び出しの深さの上限（D-005。2026-12-07、田中さんの決定）。
+ * 記録はイベントごとにすべての枠の変数を写すので、時間が深さの 2 乗で増える（3,000 段の終わらない再帰で約 27 秒、1,000 段で約 4 秒）
+ */
+export const MAX_RECORDED_CALL_DEPTH = 1000;
+
+/**
  * 利用者の関数（ホストの関数）→ { node, closure, name, strict, kind: 'function'|'arrow'|'method'|'class', home? }
  * home はメソッドの持ち主（super.x の探し始め）。クラスは derived（extends がある）・fields（インスタンスのフィールド）・brand も持つ
  */

@@ -3,13 +3,13 @@
  *
  * コンストラクターでプログラムを最後まで動かして記録し（オムニシエント・デバッグ。ADR-001）、ステップ操作は共通コアの TraceDebugger が行う。
  * 構文エラーは JSSyntaxError（errors.js）をそのまま投げる。実行時に捕まえなかった例外は、共通コアの ExecutionError に包んで投げる
- * （cause が例外の値。日本語の説明は messageJa、出力は partialOutput）。
+ * （cause が例外の値。日本語の説明は messageJa、場所は loc（分からなければ null）、出力は partialOutput）。
  *
  * まだ扱わないもの：DOM（options.dom。今の JS 版の仮想 DOM は Phase 5 の後）
  */
 import { parse } from './parse.js';
-import { Interpreter } from './interpreter.js';
-import { errorInfo } from './errors.js';
+import { Interpreter, MAX_RECORDED_CALL_DEPTH } from './interpreter.js';
+import { errorInfo, JSSyntaxError } from './errors.js';
 import { promiseInfo } from './async.js';
 import { markSnapshot } from './values.js';
 import { isGeneratorObject } from './generators.js';
@@ -147,20 +147,22 @@ export class JSDebugger extends TraceDebugger {
 
   /**
    * @param {string} source
-   * @param {{ maxSteps?: number }} [options] maxSteps：記録するイベントの数の上限（既定 10 万。今の JS 版と同じ）
+   * @param {{ maxSteps?: number, maxCallDepth?: number }} [options] maxSteps：記録するイベントの数の上限（既定 10 万。今の JS 版と同じ）。
+   *   maxCallDepth：呼び出しの深さの上限（既定 1,000 段。記録しないときの 3,000 段より浅い。D-005）
    */
   constructor(source, options = {}) {
     const maxSteps = options.maxSteps ?? 100_000;
     const ast = parse(source);
     // ジェネレーターを実行の流れとして記録する（ADR-104 の決定 4。流れを使わないプログラムのトレースは Recorder と同じ）
     const recorder = new FlowRecorder(maxSteps, { clone: snapshotClone, formatLog: s => s, trackWrites: false });
-    const interp = new Interpreter(ast, source, { recorder });
+    const interp = new Interpreter(ast, source, { recorder, maxCallDepth: options.maxCallDepth ?? MAX_RECORDED_CALL_DEPTH });
     try {
       interp.run();
     } catch (err) {
       const tr = finalizePartialTrace(recorder.trace);
       const e = new ExecutionError(err, source, tr, ast, recorder.consoleLogs);
       e.messageJa = errorInfo(err)?.messageJa ?? null;
+      e.loc = errorInfo(err)?.loc ?? (err instanceof JSSyntaxError ? err.loc : null) ?? null;   // 画面がエラーの行を示す（ADR-106 の決定 6。まだ扱わない構文・組み込みも）
       e.partialOutput = interp.output;
       throw e;
     }

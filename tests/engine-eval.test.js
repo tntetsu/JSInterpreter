@@ -12,7 +12,7 @@ import { topLevelNames } from './tools/declared.js';
 import { stateChanges, stopPoints } from './tools/state-changes.js';
 import { runNext, runPlain } from './tools/next-js.js';
 import { JSDebugger, ExecutionError, snapshotClone } from '../src/engine/debugger.js';
-import { Interpreter, MAX_CALL_DEPTH, isFatal } from '../src/engine/interpreter.js';
+import { Interpreter, MAX_CALL_DEPTH, MAX_RECORDED_CALL_DEPTH, isFatal } from '../src/engine/interpreter.js';
 import { Recorder } from '../src/core/index.js';
 import { errorInfo, JSUnsupportedError } from '../src/engine/errors.js';
 import { parse } from '../src/engine/parse.js';
@@ -297,7 +297,7 @@ test('日本語の説明：評価器が作る例外は、英語は本物と同�
   assert.deepEqual(ja('null.x;'), { message: "Cannot read properties of null (reading 'x')", ja: 'null のプロパティ「x」は読めません（null にはプロパティがありません。値が入っているか確かめます）' });
   assert.match(ja('nope;').ja, /「nope」は宣言されていません/);
   assert.match(ja('const c = 1; c = 2;').ja, /const で宣言した「c」/);
-  assert.match(ja('function f() { f(); } f();').ja, /深くなりすぎました（3,000 段）/);
+  assert.match(ja('function f() { f(); } f();').ja, /深くなりすぎました（1,000 段）/, "記録するときの上限（D-005）");
   // 利用者が作った例外には日本語の説明がない。ホストの例外にはある（P2-104）
   assert.equal(ja('throw new Error("x");').ja, null);
   assert.match(ja('JSON.parse("{");').ja, /JSON の書き方が正しくありません：プロパティの名前/);
@@ -783,6 +783,14 @@ test('Interpreter：記録しないで動かす（ステップ数の上限・深
   // JS のスタックを使わない（上限を上げれば、本物があふれる深さでも動く）
   assert.equal(run('function s(n) { return n === 0 ? 0 : n + s(n - 1); }\ns(20000);', { maxCallDepth: 50000 }).value, 200010000);
   assert.equal(MAX_CALL_DEPTH, 3000);
+  // 記録するとき（JSDebugger。画面）は 1,000 段（D-005。記録の時間が深さの 2 乗で増えるので。2026-12-07、田中さんの決定）
+  assert.equal(MAX_RECORDED_CALL_DEPTH, 1000);
+  const started = Date.now();
+  const deep = runNext('function f(n) { return n + f(n - 1); }\nf(3);');
+  assert.equal(deep.error.name, 'RangeError');
+  assert.ok(Date.now() - started < 15_000, `終わらない再帰の記録に ${Date.now() - started} ms かかった`);
+  assert.equal(Math.max(...deep.trace.map(e => e.callDepth)), 1000);
+  assert.doesNotThrow(() => new JSDebugger('function s(n) { return n === 0 ? 0 : n + s(n - 1); }\ns(999);'));
   // 組み込みから呼ばれた関数は、入れ子の drive で動く。組み込みから new で呼ばれても動く
   assert.equal(run('function F(x) { this.x = x; }\nReflect.construct(F, [4]).x;').value, 4);
 });

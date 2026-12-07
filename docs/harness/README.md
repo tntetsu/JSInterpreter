@@ -1,11 +1,11 @@
-<!-- 反映済み: Cpp-HAR-036 -->
+<!-- 反映済み: Cpp-HAR-037 -->
 # ハーネス（エージェントが動く環境）の記録（feature/js-lezer）
 
 JSInterpreter の作業ブランチ `feature/js-lezer`（JS の Lezer 化と評価器の作り直し。台帳 XR-029）のハーネス（テスト・本物との比較・hooks・権限・CI・スクリプト）と、その変更の記録。
 
 **ハーネスの正は CppVisualizer**（[sources-of-truth.md](../sources-of-truth.md) の 1 節）。ここにあるものはその写しで、段階 S（2026-12-06）に写した（対応は [development-plan.md](../development-plan.md) の 5 節）。写したファイルの中の `Cpp-HAR-NNN` は CppVisualizer の `docs/harness/` の記録を指す。先頭の `<!-- 反映済み: Cpp-HAR-NNN -->` は、CppVisualizer のどの HAR まで読んで、こちらに要るかを決めたか（`tests/docs.test.js` が、CppVisualizer が手元にあるときに向こうの最新と比べる）。
 
-Cpp-HAR-001〜035 のうち、画面の道具に付いたもの（Cpp-HAR-004 の画面の比較・012 以外の 013〜015・017・023〜025・033）は、画面に載せる Phase 0・5 で道具と一緒に写す。gcc・gdb に付いたもの（Cpp-HAR-002・018）は、本物の Node との比べ方を決める Phase 0 で考える。マニュアル（Cpp-HAR-019）は、この作業ブランチでは作らない（JSVisualizer のマニュアルへの影響は、違いの一覧に書く）。
+Cpp-HAR-001〜035 のうち、画面の道具に付いたもの（Cpp-HAR-004 の画面の比較・012 以外の 013〜015・017・023〜025・033）は、画面に載せる Phase 0・5 で道具と一緒に写す。gcc・gdb に付いたもの（Cpp-HAR-002・018）は、本物の Node との比べ方を決める Phase 0 で考える。マニュアル（Cpp-HAR-019）は、この作業ブランチでは作らない（JSVisualizer のマニュアルへの影響は、違いの一覧に書く）。 Cpp-HAR-037（わざと壊す確認のテストをグループごと止める）は 2026-12-07 に写した（`mutation-check.mjs` の `spawnGroup`・`killGroup`。台帳 XR-035）。
 
 ## ルールと、それを強制している仕組み
 

@@ -36,6 +36,11 @@ Phase 5 では、JSVisualizer の作業ブランチ（`feature/multilang`）の 
 5. **ブラウザ向けに 1 つにまとめたものでも同じに動く**：画面は esbuild（`--bundle --format=esm --platform=browser`）でまとめた物を読む。
    テストで同じプログラムを両方で動かし、`describeValue`・`flowOf` の答えが同じことを確かめる（`tests/engine-values.test.js`）
 
+6. **エラーの出し方**（5-2 で足した）：捕まえなかった実行時エラーの `ExecutionError` は、日本語の説明 `messageJa` と場所 `loc`（分からなければ `null`）を持つ。
+   構文エラー（`JSSyntaxError`）は日本語の `message`・本物の英語の `messageEn`・`loc`。画面は、日本語は説明、英語は本物の Node と同じ文面（`TypeError: …`）を出す
+7. **記録するときの呼び出しの深さの上限は 1,000 段**（5-2 で足した。2026-12-07、田中さんの決定。違いの一覧の D-005）：記録はイベントごとにすべての枠の変数を写すので、
+   時間が深さの 2 乗で増える（終わらない再帰で、3,000 段は約 27 秒・1,000 段は約 4 秒）。記録しないで動かすときは 3,000 段のまま
+
 ## 結果（5-1。2026-12-07、人のセッション）
 
 - `src/engine/values.js`（`describeValue`・`flowOf`・写しの印の一覧）と、評価器の問い合わせ口（`interpreter.js` の `functionShape`、`generators.js` の `generatorFlowId`・`isGeneratorObject`、
@@ -47,3 +52,12 @@ Phase 5 では、JSVisualizer の作業ブランチ（`feature/multilang`）の 
 - わざと壊す確認（mutation）に、この ADR の約束を壊す 5 通りを足した（印を形で見分ける・`f.name` を読む・差し替えた `forEach` で読む・`toStringTag` のゲッターを呼ぶ・async ジェネレーターの流れの番号を返さない）。すべてテストが見つける
 - まだ扱わないもの：async 関数の呼び出し（流れ「async: f()」）は、それを指す値がない（返した Promise と流れを結ぶかは 5-3 で決める）。
   保存したトレース（`fromTrace`）から読み直した値は、一覧・評価器の表とつながらない（画面が保存・読み込みを JS で使うようになったら決める）
+
+## 結果（5-2。2026-12-07、人のセッション。画面の作業ブランチ a88ca48）
+
+- 画面（`../JSVisualizer-multilang`）の `build:interp` を新しいエンジンに向け、JS の言語プロファイル（`../JSVisualizer-multilang/src/lang/javascript.js`）を `describeValue`・`flowOf` で書き直した。
+  インスタンスは `P { x: 1 }`、Map・Set・Promise・Date・ジェネレーター・ゲッターは本物の console.log に近い書き方。ジェネレーターは Python と同じ形（`flowOf`・`generatorFlows`）、流れの見出しはエンジンが付けた名前
+- 画面の共有の部品に、省ける項目 `valueModel.otherText`（種類 other の値の書き方）を足した。持たない言語は従来どおり `String(v)` なので、ほかの言語の画面は変わらないはず（5-4 で確かめる）
+- 画面のテストの 6 つは、それまで今の JS 版のエンジンを直接読んでいた（組み込みサンプルも今の JS 版で確かめていた）。画面と同じバンドルを読むようにし、237 件すべて通る
+- 新しいエンジンで置換のビューのテストが 2 分かかったことから、記録の時間が深さの 2 乗で増えることが分かり、決定 7 にした
+- まだ：画面を目で見ること（ブラウザで開く操作が権限で止まった）、ほかの言語の画面との比べ（5-4）。画面を比べる道具（CppVisualizer の `check-siblings`）は、比べる相手にも今のバンドルを使うので、JS の比べには手当てが要る

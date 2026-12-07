@@ -81,6 +81,8 @@ const MUTATIONS = [
     from: '  interp.callDepth = caller.callDepth + st.callDepth;', to: '  interp.callDepth = caller.callDepth;', test: 'tests/engine-eval.test.js' },
   { name: 'ADR-105：await で止まった流れを切り離さず、止まった時の変数を写さない（決定 5）', file: 'src/engine/async.js',
     from: "      rec.switchFlow(from, st.flow, 'yield');", to: '      rec.switchFlow(from, st.flow);', test: 'tests/engine-eval.test.js' },
+  { name: 'わざと壊す確認：テストを止めるとき、node --test の親だけを止める（Cpp-HAR-037）', file: 'scripts/mutation-check.mjs',
+    from: "  try { process.kill(-p.pid, " + "'SIGKILL'); }", to: "  try { process.kill(p.pid, 'SIGKILL'); }", test: 'tests/harness.test.js' },
   // 画面への出し口（ADR-106）
   { name: 'ADR-106：写しの印を、一覧でなく形（__type__）で見分ける（利用者の同じ形のオブジェクトを印と取り違える）', file: 'src/engine/values.js',
     from: '  const marker = MARKERS.get(v);', to: "  const marker = v.__type__ === 'Promise' ? 'promise' : v.__type__ === 'Accessor' ? 'accessor' : MARKERS.get(v);", test: 'tests/engine-values.test.js' },
@@ -286,6 +288,17 @@ export function staleMutationDirs(porcelain, alive) {
     return m && !(m[1] && alive(Number(m[1])));
   });
 }
+/** テストを自分のプロセスグループで動かす（止めるときにグループごと止められる。Cpp-HAR-037・台帳 XR-035） */
+export function spawnGroup(cmd, args, opts) {
+  return spawn(cmd, args, { ...opts, detached: true });
+}
+/**
+ * プロセスグループごと止める。node --test の親だけを止めると、子のテストのプロセスが動き続け、
+ * 消した後の作業ツリーに本物の結果（tests/.cache/）を書いてディレクトリを作り直す（CppVisualizer で /tmp に 4 つ残っていた。Cpp-HAR-037）
+ */
+export function killGroup(p) {
+  try { process.kill(-p.pid, 'SIGKILL'); } catch { try { p.kill('SIGKILL'); } catch { /* もう終わった */ } }
+}
 const isAlive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
 
 export function readMutationStamp() {
@@ -337,7 +350,7 @@ async function main() {
   git('worktree', 'prune');
   const dirs = [];
   process.on('exit', () => {
-    for (const p of running) p.kill('SIGKILL');
+    for (const p of running) killGroup(p);
     for (const dir of dirs) { try { git('worktree', 'remove', '--force', dir); } catch { rmSync(dir, { recursive: true, force: true }); } }
   });
   // 止められたときも片付ける（止めた後に一時的な作業ツリーが残った。GoVisualizer の HAR-009。HAR-034）
@@ -362,9 +375,9 @@ async function main() {
    */
   function passes(dir, test) {
     return new Promise((res) => {
-      const p = spawn('node', ['--test', test], { cwd: dir, stdio: 'ignore' });
+      const p = spawnGroup('node', ['--test', test], { cwd: dir, stdio: 'ignore' });
       running.add(p);
-      const timer = setTimeout(() => p.kill('SIGKILL'), 600_000);
+      const timer = setTimeout(() => killGroup(p), 600_000);
       p.on('close', (code, signal) => { clearTimeout(timer); running.delete(p); res(signal === 'SIGKILL' ? 'timeout' : code === 0); });
     });
   }

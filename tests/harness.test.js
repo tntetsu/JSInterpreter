@@ -530,7 +530,7 @@ test('Cpp-HAR-028 の追記：push の実行が、公開の手動の実行を取
 
 // ── わざと壊す確認の表（Cpp-HAR-031） ──
 
-import { MUTATIONS, mutationKey, readMutationStamp, selectStale, staleMutationDirs, touches, writeMutationStamp } from '../scripts/mutation-check.mjs';
+import { MUTATIONS, killGroup, mutationKey, readMutationStamp, selectStale, spawnGroup, staleMutationDirs, touches, writeMutationStamp } from '../scripts/mutation-check.mjs';
 
 test('Cpp-HAR-031：わざと壊す確認の、どの壊し方も、壊す場所がファイルにちょうど 1 か所ある（ソースを変えて古くなったら、全体を流す前にここで分かる）', () => {
   const stale = [];
@@ -630,4 +630,18 @@ test('HAR-004：わざと壊す確認（mutation）は、起動のときに、�
     'worktree /tmp/other-123-x', 'HEAD abc', 'detached', '',                  // ほかの作業ツリー（触らない）
   ].join('\n');
   assert.deepEqual(staleMutationDirs(list, (pid) => pid === 111), ['/tmp/jsl-mutation-222-GhIjKl', '/tmp/jsl-mutation-282mGl']);
+});
+
+test('Cpp-HAR-037：わざと壊す確認でテストを止めるときは、node --test の子のプロセスまで止める（親だけ止めると、子が消した作業ツリーに書き込む）', async () => {
+  const script = "const { spawn } = require('node:child_process'); const c = spawn('sleep', ['30'], { stdio: 'ignore' }); console.log(c.pid); setInterval(() => {}, 1000);";
+  const p = spawnGroup('node', ['-e', script], { stdio: ['ignore', 'pipe', 'ignore'] });
+  const child = await new Promise((res) => p.stdout.once('data', d => res(Number(String(d).trim()))));
+  const closed = new Promise((res) => p.on('close', res));
+  killGroup(p);
+  await closed;
+  const alive = () => { try { process.kill(child, 0); return true; } catch { return false; } };
+  for (let i = 0; i < 50 && alive(); i++) await new Promise(r => setTimeout(r, 20));
+  const still = alive();
+  if (still) process.kill(child, 'SIGKILL');
+  assert.equal(still, false, '子のプロセスが残った');
 });

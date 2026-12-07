@@ -179,3 +179,17 @@ test('ブラウザ向けに 1 つにまとめたもの（esbuild。画面が読�
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('捕まえなかった実行時エラーの ExecutionError は、場所（loc）と日本語の説明を持つ（画面がエラーの行を示す。ADR-106 の決定 6）', () => {
+  const at = (src) => { try { new JSDebugger(src); } catch (e) { return e; } return null; };
+  const e = at('let a = 1;\nx + 1;');
+  assert.equal(e.name, 'ExecutionError');
+  assert.deepEqual(e.loc, { line: 2, column: 1 });
+  assert.equal(e.cause.name, 'ReferenceError');
+  assert.equal(e.cause.message, 'x is not defined');
+  assert.match(e.messageJa, /「x」は宣言されていません/);
+  const thrown = at('throw 5;');
+  assert.equal(thrown.loc, null, 'Error でない値を投げたときは、場所が分からない');
+  assert.equal(thrown.messageJa, null);
+  assert.deepEqual(at('let a = 1;\neval("1");').loc, { line: 2, column: 1 }, 'まだ扱わない組み込み（UnsupportedError）も場所を持つ');
+});
