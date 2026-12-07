@@ -97,7 +97,7 @@ function className(obj) {
  * | 'function' | 関数 | name・user（利用者の関数か）・form（'function'・'arrow'・'method'・組み込みは 'native'）・generator・async |
  * | 'class' | 利用者のクラス | name・extends（継いだクラスの名前。なければ null） |
  * | 'generator' | ジェネレーター・async ジェネレーターの物 | async・flow（実行の流れの番号。記録しないときは null） |
- * | 'promise' | Promise（写しの印も） | state（'pending'・'fulfilled'・'rejected'）・value・flow（async 関数が返した Promise なら、それを決める流れの番号。ほかは null） |
+ * | 'promise' | Promise（写しの印も） | state（'pending'・'fulfilled'・'rejected'）・value・flow（async 関数・async ジェネレーターの next・return・throw が返した Promise なら、それを決める流れの番号。ほかは null） |
  * | 'accessor' | 写しの中のゲッター・セッターの印 | get・set（真偽） |
  * | 'array' | 配列 | length |
  * | 'map' | Map | className・entries（[鍵, 値] の並び） |

@@ -254,6 +254,51 @@ console.log('sync');
   assert.deepEqual(describeValue(interp.globalObject.pr), { type: 'promise', state: 'fulfilled', value: undefined, flow: null });
 });
 
+test('async ジェネレーターの next()・return()・throw() が返した Promise は、その async ジェネレーターの流れの番号を持つ（ADR-106 の決定 9。P5-002）', () => {
+  const src = `async function* tick() {
+  await null;
+  yield 1;
+  yield 2;
+}
+const it = tick();
+const a = it.next();
+const b = it.next();
+const r = it.return(9);
+const t = tick().throw(new Error('x'));
+t.catch(() => {});
+const other = Promise.resolve(1);
+console.log('sync');
+`;
+  const d = new JSDebugger(src);
+  const ev = d.trace.find(e => e.phase === 'enter' && e.loc?.line === 13 && e.callDepth === 0);
+  const g = ev.env.at(-1);
+  const flow = ev.flows.find(f => f.id === flowOf(g.it));
+  assert.equal(flow.name, 'async gen: tick()');
+  assert.equal(flow.state, 'waiting');
+  assert.deepEqual(describeValue(g.a), { type: 'promise', state: 'pending', value: undefined, flow: flow.id });
+  assert.deepEqual(describeValue(g.b), { type: 'promise', state: 'pending', value: undefined, flow: flow.id });
+  assert.deepEqual(describeValue(g.r), { type: 'promise', state: 'pending', value: undefined, flow: flow.id });
+  assert.equal(flowOf(g.a), null, '変数の矢印は Promise の箱へ（流れの箱へは、Promise の箱から）');
+  const other = ev.flows.filter(f => f.name === 'async gen: tick()' && f.id !== flow.id);
+  assert.equal(other.length, 1);
+  assert.equal(describeValue(g.t).flow, other[0].id, '始まる前の throw() が返した Promise も、その async ジェネレーターの流れ');
+  assert.equal(describeValue(g.t).state, 'rejected');
+  assert.equal(describeValue(g.other).flow, null, 'async ジェネレーターが返したのでない Promise は null');
+  const last = d.trace.at(-1).env.at(-1);
+  assert.deepEqual(describeValue(last.a), { type: 'promise', state: 'fulfilled', value: { value: 1, done: false }, flow: flow.id },
+    '決まった後も同じ番号（画面は、流れが止まっているときだけ結ぶ）');
+  assert.equal(describeValue(last.r).flow, flow.id);
+  // async ジェネレーターでない物の next() が返した Promise は、結ぶ流れがないので null
+  const bad = new JSDebugger("async function* g() {}\nconst p = g.prototype.next.call({});\np.catch(() => {});\n");
+  assert.equal(describeValue(bad.trace.at(-1).env.at(-1).p).flow, null);
+  // 記録しないで動かしたときは流れがないので null
+  const live = 'async function* g() { yield 1; }\nvar pr = g().next();\n';
+  const interp = new Interpreter(parse(live), live, {});
+  interp.run();
+  assert.deepEqual(describeValue(interp.globalObject.pr).flow, null);
+  assert.equal(describeValue(interp.globalObject.pr).state, 'fulfilled');
+});
+
 test('ブラウザ向けに 1 つにまとめたもの（esbuild。画面が読む形）でも、同じ答えになる', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'jsl-bundle-'));
   try {

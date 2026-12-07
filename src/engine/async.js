@@ -42,9 +42,14 @@ export function promiseInfo(v) {
   return st ? { state: st.state, value: st.value } : null;
 }
 
-/** async 関数が返した Promise なら、その async 関数の実行の流れの番号（記録しないときや、ほかの Promise は null。ADR-106 の決定 9） */
+/** async 関数が返した Promise（async ジェネレーターの next・return・throw が返した Promise も）なら、それを決める流れの番号（記録しないときや、ほかの Promise は null。ADR-106 の決定 9） */
 export function promiseFlowId(v) {
   return PROMISES.get(v)?.flow?.id ?? null;
+}
+
+/** Promise を、それを決める流れと結ぶ（async ジェネレーターの next・return・throw が返した Promise。記録しないときは flow が null で何もしない。ADR-106 の決定 9） */
+export function linkPromiseFlow(p, flow) {
+  if (flow) PROMISES.get(p).flow = flow;
 }
 
 /**

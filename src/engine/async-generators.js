@@ -13,7 +13,7 @@ import { Trampoline, PAUSE, ReturnSignal } from '../core/index.js';
 import { runtimeError, JSUnsupportedError } from './errors.js';
 import { setSource, noSideEffectsToString } from './host-errors.js';
 import { YieldSignal, addFlow } from './generators.js';
-import { AwaitSignal } from './async.js';
+import { AwaitSignal, linkPromiseFlow } from './async.js';
 import { isFatal } from './interpreter.js';
 
 const onSignal = (s) => (s instanceof YieldSignal || s instanceof AwaitSignal ? PAUSE : undefined);
@@ -94,6 +94,7 @@ function enqueue(interp, gen, type, value) {
       `async ジェネレーターでない物の ${type}() を呼びました（next・return・throw は、async ジェネレーター関数が返した物から呼びます）`, interp.hostCallLoc));
     return cap.promise;
   }
+  linkPromiseFlow(cap.promise, st.flow);   // 画面が Promise と async ジェネレーターの流れを結ぶ（ADR-106 の決定 9。P5-002）
   let state = st.state;
   if (type === 'throw' && state === 'suspendedStart') st.state = state = 'completed';   // 本体を動かさずに終わる（流れの欄は、ジェネレーターと同じく変えない）
   if (state === 'completed' && type !== 'return') {

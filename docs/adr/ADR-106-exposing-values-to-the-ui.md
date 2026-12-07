@@ -121,7 +121,9 @@ Phase 5 では、JSVisualizer の作業ブランチ（`feature/multilang`）の 
   コールスタックのビューの流れの見出しは、見出しと名前が同じなら重ねない（JS の流れは見出しが名前そのもの。「gen: count(3) · gen: count(3)」と出ていた）
 - 画面を見て分かった、トレースの終わりの抜け（決定 10）と、`yield*` の行（決定 11）は、エンジンの側で直した。比べる道具は同期の部分の終わりを `syncEnd` で見分ける
 - 例は `tests/adr-examples.test.js` の ADR-106 例 1〜3・`tests/engine-values.test.js`・`tests/engine-eval.test.js`、画面は `../JSVisualizer-multilang/tests/utils/js-flows.test.js`
-- まだ：async ジェネレーターの `next()` が返した Promise と流れは結んでいない（変数は async ジェネレーターの物から流れの箱へ矢印が出る）
+- ~~まだ：async ジェネレーターの `next()` が返した Promise と流れは結んでいない~~ → **直した**（2026-12-08。ループの P5-002）：async ジェネレーターの `next()`・`return()`・`throw()` が返した Promise も、
+  async 関数と同じく `describeValue` の `flow` がその async ジェネレーターの流れの番号（記録しないとき・async ジェネレーターでない物から呼んだときは `null`）。
+  評価器は `async.js` の `linkPromiseFlow` で結ぶ（`async-generators.js` の `enqueue`）。例は `tests/engine-values.test.js`
 
 
 ## 結果（5-4。2026-12-07、人のセッション）
