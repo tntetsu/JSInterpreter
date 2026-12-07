@@ -20,12 +20,13 @@
 - **印の扱い（田中さんが案 1 を選んだ。HAR-005）**：このリポジトリに `scripts/check-siblings.mjs` を作った（CppVisualizer の道具はあちらのセッションで変える決まり。写しは台帳 XR-038）。
   6 つの言語（JS・Python・Java・C・C++・Go）を前のタグと比べ、違いがすべて認めた違いの一覧 `scripts/siblings-accepted.json`（前と後の表示のハッシュと理由）に載っていれば印を書く。
   一覧は JS 48・Go 4・Java 2・C++ 2 本（C++ の `pair<int, string>`・`Stack<int>` はエスケープの直し）。印の対象に、エンジンと一覧も入れた（`harness-stamp.mjs` の `also`）
-  - 言語を選ばずに流し直し、認めていない違い 0 で印を書いた（C 26・Python 28 本は同じ）。コミットした（push はまだ。台帳の XR-038 は 2b7469c、push はまだ）
+  - 言語を選ばずに流し直し、認めていない違い 0 で印を書いた（C 26・Python 28 本は同じ）。エンジン 9afa0b3・台帳 2b7469c（XR-038）まで push した（12-07、田中さんの許可）
 - ループ：仕様 [loops/README.md](loops/README.md)・[loops/inbox.md](loops/inbox.md)（「まだ」はない）。起動は田中さんの依頼
 
 ### 次にやること
 
-1. **5-5（タグ）**：`node scripts/check-siblings.mjs` の印を確かめ、画面の作業ブランチにタグ `multilang-YYYY.MM.DD[.N]` を付ける（タグの push は田中さんの確認を取る）。
+1. **5-5（タグ）は新しいセッションで始める**（12-07、田中さん）。印（`.harness/siblings.json`）は手元にあり、`node scripts/harness-stamp.mjs check siblings` で今のソースと合うかを確かめる
+   （合わなければ `node scripts/check-siblings.mjs` を流し直す。1 時間ほど）。`node scripts/check-siblings.mjs` の印を確かめ、画面の作業ブランチにタグ `multilang-YYYY.MM.DD[.N]` を付ける（タグの push は田中さんの確認を取る）。
    ほかの言語の CI がタグを上げるときの手当ては台帳 XR-037
 2. 5-6（閉じる）：報告書 `phase5-report.md`・開発計画・CLAUDE.md・引継ぎ
 3. 残り（項目にしていない）：async ジェネレーターの `next()` が返した Promise と流れを結ぶか（5-3 の「まだ」）・async ジェネレーターの中の `yield*`（D-013）・停止点の残り 2 つ（P4-006）・P4-007 の道具・
