@@ -1363,6 +1363,54 @@ compareTest('捕まえなかった拒否・ジョブの中の例外の行と文�
   ]) same(t);
 });
 
+compareTest('関数を投げた・拒否した値の文字列（本物は関数のソース）と、stack を変えた例外の行（P5-007）', (same) => {
+  // 関数・クラス・アロー関数・async ジェネレーター関数を投げる・拒否する（同期・マイクロタスク・タイマー）
+  same('throw function f() {}');
+  same('throw function f(a,  b) { return a; }');
+  same('throw () => 1');
+  same('throw class A { m() {} }');
+  same('throw async function* g() { yield 1; }');
+  same('const o = { m() { return 1; } };\nthrow o.m;');
+  same('Promise.reject(() => 1);');
+  same('Promise.reject(function g() { /*c*/ });');
+  same('Promise.resolve().then(() => { throw function h() {}; });');
+  same('setTimeout(() => { throw (x) => x * 2; });');
+  same('async function a() { throw class B {}; }\na();');
+  // 関数の toString・Symbol.toPrimitive を変えた物は、それを呼ぶ
+  same('function f() {}\nf.toString = () => "T";\nthrow f;');
+  same('function f() {}\nf[Symbol.toPrimitive] = () => "P";\nPromise.reject(f);');
+  same('throw { toString() { return "o"; } }');
+  same('throw Symbol("s")');
+  // delete e.stack した例外は行なし（同期・マイクロタスク・タイマー・async 関数・評価器が作った例外）
+  same('const e = new Error("x");\ndelete e.stack;\nthrow e;');
+  same('const e = new TypeError("y");\ndelete e.stack;\nPromise.reject(e);');
+  same('setTimeout(() => {\n const e = new Error("z");\n delete e.stack;\n throw e; });');
+  same('async function h() {\n const e = new Error("a");\n delete e.stack; throw e; }\nh();');
+  same('const e = new Error("x");\ndelete e.stack;\nsetTimeout(() => { throw e; });');
+  same('class E extends Error {}\nconst e = new E("x");\ndelete e.stack;\nthrow e;');
+  same('try { null.x } catch (e) {\n delete e.stack;\n throw e; }');
+  same('Promise.resolve().then(() => {\n null.x; }).catch(e => {\n delete e.stack;\n throw e; });');
+  // stack を変えた例外：同期の部分は書き換えられるデータなら投げた行、ジョブは作ったときのままなら作った行
+  same('const e = new Error("x");\ne.stack = "";\nthrow e;');
+  same('const e = new Error("w");\ne.stack = "nope";\nthrow e;');
+  same('const e = new Error("x");\ne.stack = "nope";\nPromise.reject(e);');
+  same('const e = new Error("x");\ne.stack = e.stack;\nPromise.reject(e);');
+  same('const e = new Error("x");\nObject.defineProperty(e, "stack", { get() { return "g"; } });\nthrow e;');
+  same('const e = new Error("x");\nObject.defineProperty(e, "stack", { value: "v", writable: false });\nthrow e;');
+  same('const e = new Error("x");\ndelete e.stack;\ne.stack = "s";\nthrow e;');
+});
+
+test('捕まえなかった例外の画面の文面と行：関数はソース、stack を消した例外は行なし（P5-007）', () => {
+  const fail = (src) => { try { new JSDebugger(src); } catch (e) { assert.ok(e instanceof ExecutionError); return e; } assert.fail('例外にならない'); };
+  assert.equal(fail('throw function f() {}').message, 'function f() {}');
+  assert.equal(fail('Promise.reject(() => 1);').message, '() => 1');
+  assert.equal(fail('function f() {}\nf.toString = () => "T";\nthrow f;').message, 'T');
+  assert.equal(fail('const e = new Error("x");\ndelete e.stack;\nthrow e;').loc, null);
+  assert.equal(fail('const e = new Error("x");\nthrow e;').loc.line, 2);
+  assert.equal(fail('const e = new Error("x");\ndelete e.stack;\nPromise.reject(e);').loc, null);
+  assert.equal(fail('const e = new Error("x");\nPromise.reject(e);').loc.line, 1);
+});
+
 compareTest('タイマーと仮の時計（ADR-105 の決定 2・3。P4-001）：起きる時刻・作った順・タイマーごとのマイクロタスク・Node の文面', (same) => {
   for (const t of [
     "setTimeout(() => console.log(\"b0\"), 0);\nsetTimeout(() => console.log(\"a1\"), 1);\nsetTimeout(() => console.log(\"c2\"), 2);\nsetTimeout(() => console.log(\"b0b\"), 0);",

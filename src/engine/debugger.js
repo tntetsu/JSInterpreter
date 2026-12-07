@@ -9,7 +9,8 @@
  */
 import { parse } from './parse.js';
 import { Interpreter, MAX_RECORDED_CALL_DEPTH } from './interpreter.js';
-import { errorInfo, JSSyntaxError } from './errors.js';
+import { errorInfo, uncaughtLoc, JSSyntaxError } from './errors.js';
+import { thrownFunctionText } from './host-errors.js';
 import { promiseInfo } from './async.js';
 import { markSnapshot } from './values.js';
 import { isGeneratorObject } from './generators.js';
@@ -261,7 +262,8 @@ export class JSDebugger extends TraceDebugger {
       const tr = finalizePartialTrace(recorder.trace);
       const e = new ExecutionError(err, source, tr, ast, recorder.consoleLogs);
       e.messageJa = errorInfo(err)?.messageJa ?? null;
-      e.loc = errorInfo(err)?.loc ?? (err instanceof JSSyntaxError ? err.loc : null) ?? null;   // 画面がエラーの行を示す（ADR-106 の決定 6。まだ扱わない構文・組み込みも）
+      e.loc = uncaughtLoc(err) ?? (err instanceof JSSyntaxError ? err.loc : null) ?? null;   // 画面がエラーの行を示す（ADR-106 の決定 6。まだ扱わない構文・組み込みも。stack を消した例外は行なし。P5-007）
+      e.message = thrownFunctionText(err) ?? e.message;   // 関数を投げた・拒否した：本物と同じく関数のソース（P5-007）
       e.partialOutput = interp.output;
       e.syncEnd = interp.syncEnd ?? null;
       throw e;

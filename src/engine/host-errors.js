@@ -41,6 +41,16 @@ function functionText(f) {
 }
 
 /**
+ * 捕まえなかった例外が関数のとき、本物（String(値)）と同じ文字列（P5-007）。関数のソース（表）を返す。
+ * 関数の toString・Symbol.toPrimitive を変えていれば null（呼ぶ側がホストの String で文字列にする。利用者の関数をもう一度呼ばない）
+ */
+export function thrownFunctionText(v) {
+  if (typeof v !== 'function' || !SOURCES.has(v)) return null;
+  if (dataProperty(v, Symbol.toPrimitive) !== undefined || dataProperty(v, 'toString') !== FN_TO_STRING) return null;
+  return SOURCES.get(v);
+}
+
+/**
  * 例外の文面に値を書く V8 の書き方（Object::NoSideEffectsToString。incompatible receiver・Reflect.construct の「is not a constructor」）。
  * - 関数はソース。128 文字より長いと、始めの 111 文字・「...<omitted>...」・終わりの 2 文字
  * - Error は「名前: 文面」（データのプロパティで、文字列のものだけ。片方が空ならもう片方だけ）。toString が Object.prototype.toString の物は「#<constructor の名前>」。ほかは「[object 種類]」

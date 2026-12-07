@@ -25,7 +25,7 @@ export class JSUnsupportedError extends JSSyntaxError {
  * 実行時の例外（ADR-102 の決定 4）。利用者の try … catch が受け取る値はホストの例外（TypeError など）そのもの
  * （e.name・e.message は本物と同じ英語）。日本語の説明と場所は、利用者に見えないように WeakMap に置く。
  */
-const INFO = new WeakMap();   // 例外 → { messageJa, loc, created }（created は作った場所。ADR-105 の決定 7・P4-004）
+const INFO = new WeakMap();   // 例外 → { messageJa, loc, created, stack, job }（created は作った場所。ADR-105 の決定 7・P4-004。stack・job は P5-007）
 
 /** 例外の日本語の説明と場所（評価器が作った例外・利用者が new Error で作った例外。ほかは null） */
 export function errorInfo(e) {
@@ -44,8 +44,9 @@ export function attachLoc(e, loc, messageJa = null) {
     info.created ??= loc;
     return e;
   }
-  INFO.set(e, { messageJa, loc, created: loc });
-  Object.defineProperty(e, 'stack', { value: `${e.name}: ${e.message}`, writable: true, configurable: true, enumerable: false });
+  const stack = `${e.name}: ${e.message}`;
+  INFO.set(e, { messageJa, loc, created: loc, stack, job: false });
+  Object.defineProperty(e, 'stack', { value: stack, writable: true, configurable: true, enumerable: false });
   return e;
 }
 
@@ -64,7 +65,23 @@ export function setThrowLoc(e, loc) {
  */
 export function useCreatedLoc(e) {
   const info = errorInfo(e);
-  if (info) info.loc = info.created;   // 組み込みの中で作った例外（Promise.any の AggregateError）は、行がない
+  if (!info) return;
+  info.loc = info.created;   // 組み込みの中で作った例外（Promise.any の AggregateError）は、行がない
+  info.job = true;
+}
+
+/**
+ * 捕まえなかった例外の、画面に見せる場所（P5-007）。本物の Node の行は stack から出る：
+ * - 同期の部分：Node が stack の頭に投げた所（main.js:行）を書き足す。stack が書き換えられるデータのプロパティでなければ
+ *   （delete e.stack・getter にした）書き足せず、行がない
+ * - ジョブ：stack の中の行（作った所）。stack を作ったときのものから変えた（消した・別の文字列にした）ら、行がない
+ */
+export function uncaughtLoc(e) {
+  const info = errorInfo(e);
+  if (!info) return null;
+  const d = Object.getOwnPropertyDescriptor(e, 'stack');
+  const ok = d !== undefined && 'value' in d && (info.job ? d.value === info.stack : d.writable);
+  return ok ? info.loc : null;
 }
 
 /**

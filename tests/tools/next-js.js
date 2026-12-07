@@ -5,18 +5,19 @@
  * 例外の文面は、本物と同じ英語の文面（messageEn・例外の message）で比べる。
  */
 import { JSDebugger, ExecutionError } from '../../src/engine/debugger.js';
-import { errorInfo } from '../../src/engine/errors.js';
+import { uncaughtLoc } from '../../src/engine/errors.js';
+import { thrownFunctionText } from '../../src/engine/host-errors.js';
 import { Interpreter } from '../../src/engine/interpreter.js';
 import { parse } from '../../src/engine/parse.js';
 
 /** 捕まえなかった例外を、本物の側（node-oracle.js の describe）と同じ形にする */
 export function describeError(e) {
   if (e instanceof Error) {
-    const line = e.loc?.line ?? errorInfo(e)?.loc?.line ?? null;
+    const line = e.loc?.line ?? uncaughtLoc(e)?.line ?? null;
     if (e.message.startsWith('[MaxSteps]')) return { name: e.name, message: e.message.replace(/^\[MaxSteps\]\s*/, ''), line: null };
     return { name: e.name, message: e.messageEn ?? e.message, line };
   }
-  return { name: null, message: String(e), line: null };
+  return { name: null, message: thrownFunctionText(e) ?? String(e), line: null };
 }
 
 /** トレースに、同期の部分の最後のイベントの番号を添える（state-changes.js がジョブを見分ける。数えない欄にする） */
