@@ -69,8 +69,8 @@ export const snapshotClone = createCloner((val, clone, seen) => {
 });
 
 const { apply } = Reflect;
-const mapForEach = Map.prototype.forEach, mapSet = Map.prototype.set, mapHas = Map.prototype.has;
-const setForEach = Set.prototype.forEach, setAdd = Set.prototype.add, setHas = Set.prototype.has;
+const mapForEach = Map.prototype.forEach, mapSet = Map.prototype.set, mapHas = Map.prototype.has, mapClear = Map.prototype.clear;
+const setForEach = Set.prototype.forEach, setAdd = Set.prototype.add, setHas = Set.prototype.has, setClear = Set.prototype.clear;
 const dateGetTime = Date.prototype.getTime;
 
 /** 中身を本当に持っているか（プロトタイプだけを借りた偽物・Symbol.toStringTag の書き換えに惑わされない） */
@@ -107,6 +107,8 @@ function builtinTag(val) {
 
 /** seen（1 つのイベントの写し）ごとの、Map・Set・Date の元の物 → 写し */
 const hostCopies = new WeakMap();
+/** Map・Set の写し → 写したときの元の中身（[鍵, 値] の列。Set は [要素]）。共有の後に付け替えるため（relinkHostCopies） */
+const liveEntries = new WeakMap();
 
 /** Map・Set・Date の写し（それ以外は undefined） */
 function cloneHostCollection(val, clone, seen) {
@@ -117,11 +119,15 @@ function cloneHostCollection(val, clone, seen) {
   if (hasSlot(mapHas, val, undefined)) {
     c = new Map();
     seen.set(val, c);
-    apply(mapForEach, val, [(v, k) => apply(mapSet, c, [clone(k), clone(v)])]);
+    const entries = [];
+    apply(mapForEach, val, [(v, k) => { entries.push([k, v]); apply(mapSet, c, [clone(k), clone(v)]); }]);
+    liveEntries.set(c, entries);
   } else if (hasSlot(setHas, val, undefined)) {
     c = new Set();
     seen.set(val, c);
-    apply(setForEach, val, [(v) => apply(setAdd, c, [clone(v)])]);
+    const entries = [];
+    apply(setForEach, val, [(v) => { entries.push([v]); apply(setAdd, c, [clone(v)]); }]);
+    liveEntries.set(c, entries);
   } else if (hasSlot(dateGetTime, val)) {
     c = new Date(apply(dateGetTime, val, []));
     seen.set(val, c);
@@ -134,6 +140,48 @@ function cloneHostCollection(val, clone, seen) {
   if (!copies) hostCopies.set(seen, copies = new Map());
   copies.set(val, c);
   return c;
+}
+
+/**
+ * 共通コアの写しの共有（SnapshotSharer）は、前のイベントと変わらない物を前の写しに差し替え、中の参照も付け替えるが、
+ * Map・Set の中身までは見ない。そのままだと、Set の中の p と変数 p が別の写しになり、画面のメモリのビューで同じ物が 2 つに見える。
+ * そこで共有の後に、このイベントで作った Map・Set の写しの中身を、正の写し（sharer.canon）に付け替える（ADR-106 の決定 8）
+ */
+function relinkHostCopies(seen, sharer) {
+  const copies = hostCopies.get(seen);
+  if (!copies || !sharer) return;
+  const canonical = (x) => {
+    if (x === null || typeof x !== 'object') return x;
+    return sharer.canon.get(x) ?? copies.get(x) ?? x;
+  };
+  for (const c of copies.values()) {
+    const entries = liveEntries.get(c);
+    if (entries === undefined) continue;   // Date
+    if (hasSlot(mapHas, c, undefined)) {
+      apply(mapClear, c, []);
+      for (const [k, v] of entries) apply(mapSet, c, [canonical(k), canonical(v)]);
+    } else {
+      apply(setClear, c, []);
+      for (const [v] of entries) apply(setAdd, c, [canonical(v)]);
+    }
+  }
+}
+
+/** 新しいエンジンの記録：写しの共有の後に、Map・Set の中身を付け替える（relinkHostCopies） */
+class EngineRecorder extends FlowRecorder {
+  #seen = null;
+
+  snapshotVars(env, seen) {
+    this.#seen = seen;
+    return super.snapshotVars(env, seen);
+  }
+
+  snapshotEvent(env, withValue, rawValue) {
+    const r = super.snapshotEvent(env, withValue, rawValue);
+    relinkHostCopies(this.#seen, this.sharer);
+    this.#seen = null;
+    return r;
+  }
 }
 
 function copyProperty(obj, key, clone) {
@@ -154,7 +202,7 @@ export class JSDebugger extends TraceDebugger {
     const maxSteps = options.maxSteps ?? 100_000;
     const ast = parse(source);
     // ジェネレーターを実行の流れとして記録する（ADR-104 の決定 4。流れを使わないプログラムのトレースは Recorder と同じ）
-    const recorder = new FlowRecorder(maxSteps, { clone: snapshotClone, formatLog: s => s, trackWrites: false });
+    const recorder = new EngineRecorder(maxSteps, { clone: snapshotClone, formatLog: s => s, trackWrites: false });
     const interp = new Interpreter(ast, source, { recorder, maxCallDepth: options.maxCallDepth ?? MAX_RECORDED_CALL_DEPTH });
     try {
       interp.run();

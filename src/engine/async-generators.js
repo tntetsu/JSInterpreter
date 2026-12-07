@@ -41,6 +41,7 @@ export function makeAsyncGeneratorPrototype(interp) {
   Object.defineProperty(AsyncGeneratorFunction, 'length', { value: 1, configurable: true });
   Object.defineProperty(AsyncGeneratorFunction, 'prototype', { value: fnProto, writable: false, enumerable: false, configurable: false });
   setSource(AsyncGeneratorFunction, 'function AsyncGeneratorFunction() { [native code] }');
+  Object.defineProperty(AsyncGeneratorFunction, 'name', { value: 'AsyncGeneratorFunction' });   // ブラウザ向けにまとめても AsyncGeneratorFunction2 などにならない（ADR-106 の決定 5）
   const hidden = (o, k, value) => Object.defineProperty(o, k, { value, writable: false, enumerable: false, configurable: true });
   hidden(fnProto, 'prototype', proto);
   hidden(fnProto, 'constructor', AsyncGeneratorFunction);

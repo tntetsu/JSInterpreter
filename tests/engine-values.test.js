@@ -159,6 +159,32 @@ test('記録しないで動かした生きた値も、同じに見分ける（Pr
   assert.deepEqual(describeValue(o.q), { type: 'promise', state: 'pending', value: undefined });
 });
 
+test('同じ物は、Map・Set の中でも変数でも同じ写しを指す（前のイベントの写しを使い回しても。ADR-106 の決定 8）', () => {
+  const src = `class P { constructor(x) { this.x = x; } }
+const p = new P(1);
+const inner = new Set([p]);
+const m = new Map([[p, { q: p }], ['in', inner]]);
+const s = new Set([p, inner]);
+const arr = [p];
+p.x = 5;
+1;
+`;
+  const d = new JSDebugger(src);
+  for (const line of [7, 8]) {
+    const g = d.trace.find(e => e.phase === 'enter' && e.loc?.line === line && e.callDepth === 0).env.at(-1);
+    const [[mk, mv], [, mInner]] = describeValue(g.m).entries;
+    const [sp, sInner] = describeValue(g.s).values;
+    assert.equal(mk, g.p, `${line} 行：Map の鍵`);
+    assert.equal(mv.q, g.p, `${line} 行：Map の値の中`);
+    assert.equal(sp, g.p, `${line} 行：Set の要素`);
+    assert.equal(describeValue(g.inner).values[0], g.p, `${line} 行：Set の中の Set`);
+    assert.equal(mInner, g.inner, `${line} 行：Map の中の Set は、変数の Set と同じ写し`);
+    assert.equal(sInner, g.inner, `${line} 行：Set の中の Set も同じ写し`);
+    assert.equal(g.arr[0], g.p, `${line} 行：配列の要素`);
+    assert.equal(sp.x, line === 7 ? 1 : 5, '書き換えた後は、新しい写しを指す');
+  }
+});
+
 test('ブラウザ向けに 1 つにまとめたもの（esbuild。画面が読む形）でも、同じ答えになる', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'jsl-bundle-'));
   try {
@@ -175,6 +201,20 @@ test('ブラウザ向けに 1 つにまとめたもの（esbuild。画面が読�
     assert.equal(show(bundled.describeValue, bundled.flowOf, there), show(describeValue, flowOf, here));
     assert.equal(bundled.flowOf(there.it), 2);
     assert.equal(bundled.describeValue(there.b).className, 'B');
+    // まとめるときに esbuild が名前を付け替えても、利用者に見える組み込みの名前・console.log の文面は変わらない
+    // （5-2 の画面で `Promise3 [Promise] { 42 }` と出た）
+    const NAMES = `const proto = Object.getPrototypeOf;
+console.log(Promise.name, String(Promise), Promise.resolve(42), new Promise(() => {}));
+console.log(proto(function* () {}).constructor.name, proto(async () => {}).constructor.name,
+  proto(async function* () {}).constructor.name);
+console.log(proto(function* () {}).constructor, proto(async () => {}).constructor, proto(async function* () {}).constructor);
+console.log(queueMicrotask.name, setTimeout.name, Date.now.name);
+class P extends Promise {}
+console.log(P.resolve(1), Object.prototype.toString.call(Promise.resolve(1)));
+`;
+    const logs = (Debugger) => new Debugger(NAMES).consoleLogs.map(l => l.text).join('\n');
+    assert.equal(logs(bundled.JSDebugger), logs(JSDebugger));
+    assert.doesNotMatch(logs(bundled.JSDebugger), /[A-Za-z]\d\b/, '名前の後ろに番号が付かない');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

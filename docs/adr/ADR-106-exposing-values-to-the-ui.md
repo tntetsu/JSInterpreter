@@ -34,12 +34,16 @@ Phase 5 では、JSVisualizer の作業ブランチ（`feature/multilang`）の 
 4. **写しの印は、形でなく一覧で見分ける**：写し（`snapshotClone`）が作った Promise と Accessor の印を `values.js` の一覧（`WeakMap`）に入れ、`describeValue` は一覧で見分ける。
    印の形（`{ __type__: 'Promise', state, value }`・`{ __type__: 'Accessor', get, set }`）は ADR-105 の決定 8 のまま（比べる道具 `tests/tools/repr.js` は形で読む）
 5. **ブラウザ向けに 1 つにまとめたものでも同じに動く**：画面は esbuild（`--bundle --format=esm --platform=browser`）でまとめた物を読む。
-   テストで同じプログラムを両方で動かし、`describeValue`・`flowOf` の答えが同じことを確かめる（`tests/engine-values.test.js`）
+   テストで同じプログラムを両方で動かし、`describeValue`・`flowOf` の答えと、`console.log` の文面（組み込みの名前を含む）が同じことを確かめる（`tests/engine-values.test.js`）。
+   esbuild はまとめるときに名前がぶつかる関数を付け替える（`function Promise` → `Promise3`）ので、利用者に見える組み込みの名前は `name` を明示する
 
 6. **エラーの出し方**（5-2 で足した）：捕まえなかった実行時エラーの `ExecutionError` は、日本語の説明 `messageJa` と場所 `loc`（分からなければ `null`）を持つ。
    構文エラー（`JSSyntaxError`）は日本語の `message`・本物の英語の `messageEn`・`loc`。画面は、日本語は説明、英語は本物の Node と同じ文面（`TypeError: …`）を出す
 7. **記録するときの呼び出しの深さの上限は 1,000 段**（5-2 で足した。2026-12-07、田中さんの決定。違いの一覧の D-005）：記録はイベントごとにすべての枠の変数を写すので、
    時間が深さの 2 乗で増える（終わらない再帰で、3,000 段は約 27 秒・1,000 段は約 4 秒）。記録しないで動かすときは 3,000 段のまま
+8. **同じ物は、Map・Set の中でも同じ写しを指す**（画面を目で見て足した）：共通コアの写しの共有（SnapshotSharer）は、前のイベントと変わらない物を前の写しに差し替え、
+   中の参照も付け替えるが、Map・Set の中身までは見ない。エンジンの記録（`debugger.js` の `EngineRecorder`）は、共有の後に、そのイベントで作った Map・Set の写しの中身を
+   正の写し（`sharer.canon`）に付け替える（`relinkHostCopies`）。共通コアは変えない
 
 ## 結果（5-1。2026-12-07、人のセッション）
 
@@ -61,3 +65,16 @@ Phase 5 では、JSVisualizer の作業ブランチ（`feature/multilang`）の 
 - 画面のテストの 6 つは、それまで今の JS 版のエンジンを直接読んでいた（組み込みサンプルも今の JS 版で確かめていた）。画面と同じバンドルを読むようにし、237 件すべて通る
 - 新しいエンジンで置換のビューのテストが 2 分かかったことから、記録の時間が深さの 2 乗で増えることが分かり、決定 7 にした
 - まだ：画面を目で見ること（ブラウザで開く操作が権限で止まった）、ほかの言語の画面との比べ（5-4）。画面を比べる道具（CppVisualizer の `check-siblings`）は、比べる相手にも今のバンドルを使うので、JS の比べには手当てが要る
+
+## 結果（画面を目で見た。2026-12-07、人のセッション）
+
+- 画面をブラウザ（Playwright の Chromium）で開き、組み込みサンプル・自作の例（Map・Set・Promise・Date・正規表現・ジェネレーター・async 関数・実行時エラー）でビューごとに見た。
+  ページのエラーはない。日本語の表示ではエラーの欄に初学者向けの説明、英語では本物と同じ文面が出る
+- 見つけて直した誤り（どれもテストでは見えていなかった）：
+  - ブラウザ向けにまとめたものだけ、`console.log(Promise.resolve(42))` が `Promise3 [Promise] { 42 }` になった（`Promise`・`GeneratorFunction`・`AsyncFunction`・`AsyncGeneratorFunction` の名前。決定 5 に足した）
+  - メモリのビューで、Set の中の `p` と変数の `p` が別の箱になった（決定 8）
+  - 決まっていない Promise が `Promise { }` と出た。画面の共有の部品が、言語プロファイルの書き方（`Promise { <pending> }`）を HTML にそのまま入れていた。
+    画面の `wrapItems`・`elided` に `html` を足し、HTML に入れる所ではかっこをエスケープする（C++ の `pair<int, int>{…}` のような型名も同じく消えていたはず。5-4 で確かめる）
+- 5-3 で決めること（見えたもの）：async 関数の止まった流れが、メモリのビューで「generator load (paused at yield, line 5)」と出る（await で止まった async 関数）。
+  決まっていない Promise のヒープの箱は中身が空。Map のビューの書き方は `Map(1) { P{…}: 2 }`（本物は `=>`。5-4 で D-番号に当てる）
+

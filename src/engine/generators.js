@@ -70,6 +70,7 @@ function makeGeneratorFunction(fnProto) {
   Object.defineProperty(GeneratorFunction, 'length', { value: 1, configurable: true });
   Object.defineProperty(GeneratorFunction, 'prototype', { value: fnProto, writable: false, enumerable: false, configurable: false });
   setSource(GeneratorFunction, 'function GeneratorFunction() { [native code] }');
+  Object.defineProperty(GeneratorFunction, 'name', { value: 'GeneratorFunction' });   // ブラウザ向けにまとめても GeneratorFunction2 などにならない（ADR-106 の決定 5）
   return GeneratorFunction;
 }
 

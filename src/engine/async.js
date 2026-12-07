@@ -53,6 +53,7 @@ export function makeAsyncFunctionPrototype() {
   Object.defineProperty(AsyncFunction, 'length', { value: 1, configurable: true });
   Object.defineProperty(AsyncFunction, 'prototype', { value: fnProto, writable: false, enumerable: false, configurable: false });
   setSource(AsyncFunction, 'function AsyncFunction() { [native code] }');
+  Object.defineProperty(AsyncFunction, 'name', { value: 'AsyncFunction' });   // ブラウザ向けにまとめても AsyncFunction2 などにならない（ADR-106 の決定 5）
   Object.defineProperty(fnProto, 'constructor', { value: AsyncFunction, writable: false, enumerable: false, configurable: true });
   Object.defineProperty(fnProto, Symbol.toStringTag, { value: 'AsyncFunction', writable: false, enumerable: false, configurable: true });
   return fnProto;
@@ -373,6 +374,7 @@ export function makePromise(interp) {
   Object.defineProperty(proto, Symbol.toStringTag, { value: 'Promise', writable: false, enumerable: false, configurable: true });
   Object.defineProperty(Promise, 'prototype', { writable: false, enumerable: false, configurable: false });
   setSource(Promise, 'function Promise() { [native code] }');
+  Object.defineProperty(Promise, 'name', { value: 'Promise' });   // ブラウザ向けにまとめても Promise2 などにならない（ADR-106 の決定 5）
 
   return { Promise, proto, capability, performThen, promiseResolve, reasonOf: (p) => PROMISES.get(p).value };
 }

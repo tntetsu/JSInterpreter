@@ -94,6 +94,10 @@ const MUTATIONS = [
     from: '  const tag = builtinTag(val);', to: '  const tag = Object.prototype.toString.call(val);', test: 'tests/engine-eval.test.js' },
   { name: 'ADR-106：async ジェネレーターの流れの番号を返さない', file: 'src/engine/values.js',
     from: '  return generatorFlowId(v) ?? asyncGeneratorFlowId(v);', to: '  return generatorFlowId(v);', test: 'tests/engine-values.test.js' },
+  { name: 'ADR-106：共有の後に、Map・Set の写しの中身を正の写しに付け替えない（同じ物が画面で 2 つに見える）', file: 'src/engine/debugger.js',
+    from: '    relinkHostCopies(this.#seen, this.sharer);\n', to: '', test: 'tests/engine-values.test.js' },
+  { name: 'ADR-106：組み込みの Promise の名前を明示しない（ブラウザ向けにまとめると Promise3 になる）', file: 'src/engine/async.js',
+    from: "  Object.defineProperty(Promise, 'name', { value: 'Promise' });", to: '', test: 'tests/engine-values.test.js' },
   // 比べる道具のジェネレーターと、扱わない機能の例で見つけた誤り（ADR-104 の「結果（本物との比べ方）」）
   { name: 'ADR-104：本物の側で、ジェネレーターの中にいる間にブレークポイントを置かない（yield の後の記録が消える）', file: 'tests/tools/node-oracle.js',
     from: 'if (inGenerator && !everywhere) breakEverywhere();', to: 'if (false) breakEverywhere();', test: 'tests/compare.test.js' },

@@ -451,6 +451,7 @@ export class Interpreter {
       this.microtasks.push(() => { callback(); });
     };
     setSource(queueMicrotask, 'function queueMicrotask(callback) { [native code] }');
+    Object.defineProperty(queueMicrotask, 'name', { value: 'queueMicrotask' });
     def('queueMicrotask', queueMicrotask);
     def('console', this.makeConsole());
     // process.stdout.write だけを用意する（違いの一覧の D-003。田中さんの選択 (a)）
