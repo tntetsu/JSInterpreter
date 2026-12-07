@@ -21,10 +21,11 @@
 - **サンプルのタグと公開の更新**（12-07、田中さんの許可）：前のタグにないサンプルを比べられるよう `check-siblings` を直した（5adc4a1。HAR-005 に追記）。
   6 つの言語を `multilang-2026.12.07` と比べて違い 0 本（JS 56 本＋新しい題材 7 本はページのエラーなし）で印を書き、画面 ddba05a にタグ `multilang-2026.12.07.2` を付けて push した。
   公開（JSVisualizer-preview 806d613）の `VISUALIZER_REF` を上げて push し、公開されたページで新しいグループが選べて動くことを確かめた（エンジンのタグは `multilang-lezer-2026.12.07` のまま）
-- **ヒートマップの試し**（12-07、田中さんの依頼。画面 fd20c7d。**まだ push していない・タグも付けていない**）：幅が変わったら連結線を描き直す（ResizeObserver。直す前は位置が変わらなかった）。
-  流れがあるとき（JS はいつも。Go・Python のジェネレーターも）、線は 1 本の折れ線で区間を行き先の流れの色に、線と点は実行した所を濃く・まだの所を薄く（それまでは動いていない流れを薄く）。
-  元の流れごとの線には `../JSVisualizer-multilang/src/views/heatmap/index.js` の `JOIN_FLOWS` を false で戻せる。画面のテスト 261 件（`tests/views/heatmap.test.js` を足した）。
-  田中さんが見て残すと決めたら、push → `check-siblings`（Go・Python の画面が変わるので、見て `--accept`）→ タグ → 公開の更新
+- **ヒートマップの直し**（12-07、田中さんの依頼。画面 fd20c7d は push 済み、ef5ce2e は**まだ push していない**。タグはまだ）：
+  幅が変わったら連結線を描き直す（ResizeObserver）。流れがあるとき（JS のジェネレーター・async、Go、Python のジェネレーター）、線と点は実行した所を濃く・まだの所を薄く（それまでは動いていない流れを薄く）。
+  1 本の折れ線は試して取りやめ、流れごとの線に戻した（`../JSVisualizer-multilang/src/views/heatmap/index.js` の `JOIN_FLOWS = false`）。画面のテスト 261 件
+  - タグの前の比べは、田中さんがほかにも直したいので今はしない（12-07）。1 本の折れ線の版で比べたときは、流れのあるヒートマップの題材だけが違った（JS 6・Python 1・Go 7 本）。
+    次にタグを付けるときは `node scripts/check-siblings.mjs` → 違いを読んで `--accept` → 流し直して印 → タグ `multilang-2026.12.07.3`（日が変わればその日の名前）→ preview の `VISUALIZER_REF`
 - ループ：仕様 [loops/README.md](loops/README.md)・[loops/inbox.md](loops/inbox.md)（「まだ」はない）。起動は田中さんの依頼
 
 ### 次にやること
