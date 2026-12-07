@@ -99,6 +99,14 @@ export function createGenerator(interp, f, env, args, callNode, body, fnLoc = nu
   return gen;
 }
 
+/** ジェネレーターの実行の流れの番号（ジェネレーターでない・記録しないときは null。画面への出し口 values.js の flowOf） */
+export function generatorFlowId(v) {
+  return GENS.get(v)?.flow?.id ?? null;
+}
+
+/** 評価器のジェネレーターか */
+export const isGeneratorObject = (v) => GENS.has(v);
+
 /**
  * 実行の流れを足す（記録しないときは null）。最初の 1 つのときは、プログラムを流れ 1（main）にする（ADR-104 の決定 4・ADR-105 の決定 5）。
  * 名前は「gen: count(3)」「async: load()」（関数の名前と、作ったときの引数を inspect の書き方で）

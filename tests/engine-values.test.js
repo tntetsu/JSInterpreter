@@ -1,0 +1,181 @@
+/**
+ * engine-values.test.js — 画面への出し口（src/engine/values.js。ADR-106）
+ *
+ * - トレースの値（変数の写し）を、種類ごとに見分ける（describeValue）
+ * - 利用者のコードを動かさない（ゲッター・static get name()・Symbol.hasInstance・差し替えた forEach など）
+ * - 写しの印（Promise・Accessor）は形でなく一覧で見分ける
+ * - ジェネレーター・async ジェネレーターの流れの番号（flowOf）が、トレースの flows の id と合う
+ * - ブラウザ向けに 1 つにまとめたもの（esbuild）でも、同じ答えになる
+ */
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { pathToFileURL, fileURLToPath } from 'node:url';
+import { build } from 'esbuild';
+import { JSDebugger, describeValue, flowOf } from '../src/engine/debugger.js';
+import { Interpreter } from '../src/engine/interpreter.js';
+import { parse } from '../src/engine/parse.js';
+
+/** プログラムの最後の行の手前（その行の文の enter）のグローバルの変数の写し */
+function globalsBefore(Debugger, src, line) {
+  const d = new Debugger(src);
+  const ev = d.trace.find(e => e.phase === 'enter' && e.loc?.line === line && e.callDepth === 0);
+  return { vars: ev.env.at(-1), event: ev, trace: d.trace };
+}
+
+const KINDS = `class A {}
+class B extends A { constructor() { super(); this.x = 1; } }
+function f() {}
+const arrow = () => 1;
+const obj = { m() {}, n: 1 };
+function* gen() { yield 1; }
+async function* agen() { yield 1; }
+async function af() {}
+const it = gen(); it.next();
+const ai = agen();
+const b = new B();
+const m = new Map([[1, 'a'], ['k', { z: 2 }]]);
+const s = new Set([2, 3]);
+const d = new Date(0);
+const r = /a+/gi;
+const e = new TypeError("bad");
+const pr = Promise.resolve(3);
+const pending = new Promise(() => {});
+const rejected = Promise.reject(4); rejected.catch(() => {});
+const acc = { get z() { return 1; }, set w(v) {} };
+const plain = { a: 1 };
+const nul = Object.create(null);
+const arr = [1, , 3];
+const big = 10n;
+const sym = Symbol("s");
+const log = console.log;
+let notYet = 0;
+`;
+
+test('describeValue：トレースの値を種類ごとに見分ける', () => {
+  const { vars: g } = globalsBefore(JSDebugger, KINDS, 27);
+  const dv = (k) => describeValue(g[k]);
+  assert.deepEqual(dv('A'), { type: 'class', name: 'A', extends: null });
+  assert.deepEqual(dv('B'), { type: 'class', name: 'B', extends: 'A' });
+  assert.deepEqual(dv('f'), { type: 'function', name: 'f', user: true, form: 'function', generator: false, async: false });
+  assert.deepEqual(dv('arrow'), { type: 'function', name: 'arrow', user: true, form: 'arrow', generator: false, async: false });
+  assert.deepEqual(describeValue(g.obj.m), { type: 'function', name: 'm', user: true, form: 'method', generator: false, async: false });
+  assert.deepEqual(dv('gen'), { type: 'function', name: 'gen', user: true, form: 'function', generator: true, async: false });
+  assert.deepEqual(dv('agen'), { type: 'function', name: 'agen', user: true, form: 'function', generator: true, async: true });
+  assert.deepEqual(dv('af'), { type: 'function', name: 'af', user: true, form: 'function', generator: false, async: true });
+  assert.deepEqual(dv('log'), { type: 'function', name: 'log', user: false, form: 'native', generator: false, async: false });
+  assert.equal(dv('it').type, 'generator');
+  assert.equal(dv('it').async, false);
+  assert.equal(dv('ai').type, 'generator');
+  assert.equal(dv('ai').async, true);
+  assert.deepEqual(dv('b'), { type: 'object', className: 'B' });
+  assert.deepEqual(dv('m'), { type: 'map', className: 'Map', entries: [[1, 'a'], ['k', { z: 2 }]] });
+  assert.deepEqual(dv('s'), { type: 'set', className: 'Set', values: [2, 3] });
+  assert.deepEqual(dv('d'), { type: 'date', className: 'Date', time: 0 });
+  assert.deepEqual(dv('r'), { type: 'regexp', className: 'RegExp', text: '/a+/gi' });
+  assert.deepEqual(dv('e'), { type: 'error', className: 'TypeError', message: 'bad' });
+  assert.deepEqual(dv('pr'), { type: 'promise', state: 'fulfilled', value: 3 });
+  assert.deepEqual(dv('pending'), { type: 'promise', state: 'pending', value: undefined });
+  assert.deepEqual(dv('rejected'), { type: 'promise', state: 'rejected', value: 4 });
+  assert.deepEqual(describeValue(g.acc.z), { type: 'accessor', get: true, set: false });
+  assert.deepEqual(describeValue(g.acc.w), { type: 'accessor', get: false, set: true });
+  assert.deepEqual(dv('plain'), { type: 'object', className: 'Object' });
+  assert.deepEqual(dv('nul'), { type: 'object', className: null });
+  assert.deepEqual(dv('arr'), { type: 'array', length: 3 });
+  assert.deepEqual(dv('big'), { type: 'bigint' });
+  assert.deepEqual(dv('sym'), { type: 'symbol' });
+  assert.deepEqual(dv('notYet'), { type: 'tdz' });
+  for (const [v, type] of [[undefined, 'undefined'], [null, 'null'], [true, 'boolean'], [1, 'number'], ['a', 'string']]) {
+    assert.deepEqual(describeValue(v), { type });
+  }
+  // 写しの印は形でなく一覧で見分ける：利用者が同じ形のオブジェクトを作っても印ではない
+  const look = globalsBefore(JSDebugger, 'const p = { __type__: "Promise", state: "fulfilled", value: 1 };\nconst q = { __type__: "Accessor", get: true, set: true };\n0;\n', 3).vars;
+  assert.deepEqual(describeValue(look.p), { type: 'object', className: 'Object' });
+  assert.deepEqual(describeValue(look.q), { type: 'object', className: 'Object' });
+});
+
+test('describeValue：継いだクラスの名前・自分の欄・名前のない関数', () => {
+  const src = 'class M extends Map {}\nclass S extends Set {}\nclass E extends RangeError {}\nconst x = { f: function () {} };\n'
+    + 'const mm = new M([[1, 2]]);\nconst ss = new S([1]);\nconst ee = new E("r");\nconst ee2 = new Error("m"); ee2.message = 5;\n'
+    + 'class N extends null { constructor() { return Object.create(N.prototype); } }\nconst dd = new (class D extends Date {})(5);\n'
+    + 'const g0 = (function* () {})();\nfunction del() {}\ndelete del.name;\n0;\n';
+  const { vars: g } = globalsBefore(JSDebugger, src, 14);
+  assert.deepEqual(describeValue(g.mm), { type: 'map', className: 'M', entries: [[1, 2]] });
+  assert.deepEqual(describeValue(g.ss), { type: 'set', className: 'S', values: [1] });
+  assert.deepEqual(describeValue(g.ee), { type: 'error', className: 'E', message: 'r' });
+  assert.deepEqual(describeValue(g.ee2), { type: 'error', className: 'Error', message: '' }, '文字列でない message は空');
+  assert.deepEqual(describeValue(g.N), { type: 'class', name: 'N', extends: null }, 'extends null は継いだ名前なし');
+  assert.deepEqual(describeValue(g.dd), { type: 'date', className: 'D', time: 5 });
+  assert.equal(describeValue(g.x.f).name, 'f');
+  assert.equal(describeValue(g.g0).type, 'generator');
+  assert.equal(describeValue(g.del).name, '', 'name の欄を消した関数は、本物と同じく名前なし');
+  assert.deepEqual(describeValue(RegExp.prototype), { type: 'object', className: 'Object' }, 'RegExp.prototype は正規表現ではない');
+  assert.deepEqual(describeValue(new Error('x', {})), { type: 'error', className: 'Error', message: 'x' });
+  assert.equal(describeValue(Object.defineProperty(new Error('x'), 'message', { get() { throw new Error('呼ばない'); } })).message, '');
+});
+
+test('describeValue：利用者のコードを動かさない（ゲッター・static get name()・Symbol.hasInstance・差し替えたメソッド）', () => {
+  const src = 'const no = () => { throw new Error("呼ばない"); };\n'
+    + 'class P { static get name() { return no(); } static [Symbol.hasInstance]() { return no(); } get [Symbol.toStringTag]() { return no(); } }\n'
+    + 'class M extends Map { forEach() { no(); } entries() { no(); } get size() { return no(); } }\n'
+    + 'class S extends Set { forEach() { no(); } values() { no(); } }\n'
+    + 'class R extends RegExp { get global() { return no(); } get flags() { return no(); } get source() { return no(); } }\n'
+    + 'class D extends Date { getTime() { return no(); } }\n'
+    + 'const p = new P();\nconst m = new M([[1, 2]]);\nconst s = new S([3]);\nconst r = new R("b", "gy");\nconst d = new D(7);\n0;\n';
+  const { vars: g } = globalsBefore(JSDebugger, src, 12);
+  assert.deepEqual(describeValue(g.P), { type: 'class', name: 'P', extends: null }, 'ゲッターの name は呼ばず、作ったときの名前');
+  assert.deepEqual(describeValue(g.p), { type: 'object', className: 'P' });
+  assert.deepEqual(describeValue(g.m), { type: 'map', className: 'M', entries: [[1, 2]] });
+  assert.deepEqual(describeValue(g.s), { type: 'set', className: 'S', values: [3] });
+  assert.deepEqual(describeValue(g.r), { type: 'regexp', className: 'R', text: '/b/gy' });
+  assert.deepEqual(describeValue(g.d), { type: 'date', className: 'D', time: 7 });
+});
+
+test('flowOf：ジェネレーター・async ジェネレーターの流れの番号は、トレースの flows の id（ほかの値は null）', () => {
+  const src = 'function* count(n) { yield n; }\nasync function* tick() { yield 1; }\nconst a = count(1);\nconst b = tick();\nconst c = count(2);\na.next();\n0;\n';
+  const { vars: g, event } = globalsBefore(JSDebugger, src, 7);
+  const byId = new Map(event.flows.map(fl => [fl.id, fl]));
+  assert.equal(byId.get(flowOf(g.a)).name, 'gen: count(1)');
+  assert.equal(byId.get(flowOf(g.a)).kind, 'generator');
+  assert.equal(byId.get(flowOf(g.b)).name, 'async gen: tick()');
+  assert.equal(byId.get(flowOf(g.b)).kind, 'async-generator');
+  assert.equal(byId.get(flowOf(g.c)).name, 'gen: count(2)');
+  assert.equal(describeValue(g.c).flow, flowOf(g.c));
+  assert.equal(describeValue(g.b).flow, flowOf(g.b));
+  for (const v of [g.count, g.tick, 1, null, undefined, {}, []]) assert.equal(flowOf(v), null);
+});
+
+test('記録しないで動かした生きた値も、同じに見分ける（Promise は印でなく評価器の物。流れの番号は null）', () => {
+  const src = 'function* g() { yield 1; }\nasync function* ag() {}\nvar it = g();\nvar ai = ag();\nvar p = Promise.resolve(2);\nvar q = new Promise(() => {});\n';
+  const interp = new Interpreter(parse(src), src, {});
+  interp.run();
+  const o = interp.globalObject;
+  assert.deepEqual(describeValue(o.it), { type: 'generator', async: false, flow: null });
+  assert.deepEqual(describeValue(o.ai), { type: 'generator', async: true, flow: null });
+  assert.equal(flowOf(o.it), null);
+  assert.deepEqual(describeValue(o.p), { type: 'promise', state: 'fulfilled', value: 2 });
+  assert.deepEqual(describeValue(o.q), { type: 'promise', state: 'pending', value: undefined });
+});
+
+test('ブラウザ向けに 1 つにまとめたもの（esbuild。画面が読む形）でも、同じ答えになる', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'jsl-bundle-'));
+  try {
+    const outfile = join(dir, 'engine.bundle.js');
+    await build({
+      entryPoints: [fileURLToPath(new URL('../src/engine/debugger.js', import.meta.url))],
+      bundle: true, format: 'esm', platform: 'browser', outfile, logLevel: 'silent',
+    });
+    const bundled = await import(pathToFileURL(outfile).href);
+    const show = (describe, flow, vars) => JSON.stringify(Object.entries(vars).map(([k, v]) => [k, describe(v), flow(v)]),
+      (k, v) => (typeof v === 'bigint' ? `${v}n` : v === undefined ? '<undefined>' : v));
+    const here = globalsBefore(JSDebugger, KINDS, 27).vars;
+    const there = globalsBefore(bundled.JSDebugger, KINDS, 27).vars;
+    assert.equal(show(bundled.describeValue, bundled.flowOf, there), show(describeValue, flowOf, here));
+    assert.equal(bundled.flowOf(there.it), 2);
+    assert.equal(bundled.describeValue(there.b).className, 'B');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

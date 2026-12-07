@@ -59,6 +59,14 @@ export function makeAsyncGeneratorPrototype(interp) {
   return proto;
 }
 
+/** async ジェネレーターの実行の流れの番号（async ジェネレーターでない・記録しないときは null。画面への出し口 values.js の flowOf） */
+export function asyncGeneratorFlowId(v) {
+  return AGENS.get(v)?.flow?.id ?? null;
+}
+
+/** 評価器の async ジェネレーターか */
+export const isAsyncGeneratorObject = (v) => AGENS.has(v);
+
 /**
  * async ジェネレーターの物を作る（引数を結び巻き上げた後。本体はまだ動かさない）
  * @param {() => Generator} body 本体を動かす評価器のジェネレーター

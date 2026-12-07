@@ -55,3 +55,4 @@ ADR・CLAUDE.mdの記述と日付を突き合わせて再構成しました（AD
 | [103](ADR-103-comparison-with-real-node.md) | 本物との比べ方：Node でスクリプトとして動かし、`node:inspector` で変数の状態の変化を読む | 2026-12-06 | 採用 |
 | [104](ADR-104-generators-as-flows.md) | ジェネレーター：1 つごとにトランポリンを持たせ、共通コアの `FlowRecorder` で実行の流れとして記録する | 2026-12-06 | 採用 |
 | [105](ADR-105-async-await-and-jobs.md) | async／await と Promise：自前の Promise とジョブの列・仮の時計で本物の Node と同じ順に動かし、async 関数を実行の流れとして記録する | 2026-12-06 | 採用 |
+| [106](ADR-106-exposing-values-to-the-ui.md) | 画面への出し方：値の見分けはエンジンの関数 `describeValue`・`flowOf` だけを通し、画面はエンジンの中に手を入れない | 2026-12-07 | 採用 |

@@ -11,6 +11,9 @@ import { parse } from './parse.js';
 import { Interpreter } from './interpreter.js';
 import { errorInfo } from './errors.js';
 import { promiseInfo } from './async.js';
+import { markSnapshot } from './values.js';
+import { isGeneratorObject } from './generators.js';
+import { isAsyncGeneratorObject } from './async-generators.js';
 import { FlowRecorder, TraceDebugger, ExecutionError, finalizePartialTrace, createCloner } from '../core/index.js';
 
 /** humanStep の停止点の計算に使う、JS のノード型の役割（今の JS 版と同じ） */
@@ -29,14 +32,16 @@ export const JS_NODE_CATEGORIES = Object.freeze({
  * 変数の写しの作り方（共通コアの deepClone に足す）：
  * - 配列は穴（empty）と長さを残す（違いの一覧の D-008）
  * - 中身を持たない（[object Object] の）オブジェクトは、プロトタイプを残して写す（関数で作ったインスタンスの名前が見える）
- * - getter・setter は呼ばない（写しが利用者のコードを動かさない）。代わりに { __type__: 'Accessor', get, set } の印を置く
+ * - getter・setter は呼ばない（写しが利用者のコードを動かさない）。代わりに { __type__: 'Accessor', get, set } の印を置く。
+ *   種類を見るときも、ゲッターの Symbol.toStringTag は呼ばない（builtinTag）
  * - Map・Set・Date は、同じプロトタイプ（継承したクラスも残る）で中身を写す。Map の鍵・値と Set の要素も写す。
  *   中身は組み込みのメソッド（読み込んだときに取っておいたもの）で読み、利用者が差し替えた forEach などを呼ばない。
  *   自分のプロパティ（m.x = 1 など）も写す。
  *   共通コアの写しの共有（SnapshotSharer。ADR-018）は自分のプロパティしか比べないので、Map などの写しを seen に残すと、
  *   中身が変わっても前のイベントの写しを使い回してしまう。そこで写し終えたら seen から外し（共有の対象にしない）、
  *   同じイベントの中で同じ物が同じ写しを指す約束は、seen ごとの別の表（hostCopies）で守る
- * - 評価器の Promise は、状態と値を持つ印 { __type__: 'Promise', state, value }（then・ゲッターを呼ばない。値も写す。ADR-105 の決定 8）
+ * - 評価器の Promise は、状態と値を持つ印 { __type__: 'Promise', state, value }（then・ゲッターを呼ばない。値も写す。ADR-105 の決定 8）。
+ *   印（Promise と Accessor）は values.js の一覧に入れる（画面は形でなく一覧で見分ける。ADR-106）
  * - それ以外（WeakMap・RegExp など、ホストの中身を持つもの）は参照のまま
  */
 export const snapshotClone = createCloner((val, clone, seen) => {
@@ -48,14 +53,14 @@ export const snapshotClone = createCloner((val, clone, seen) => {
   }
   const promise = promiseInfo(val);
   if (promise !== null) {
-    const c = { __type__: 'Promise', state: promise.state, value: undefined };
+    const c = markSnapshot({ __type__: 'Promise', state: promise.state, value: undefined }, 'promise');
     seen.set(val, c);
     c.value = clone(promise.value);
     return c;
   }
   const host = cloneHostCollection(val, clone, seen);
   if (host !== undefined) return host;
-  const tag = Object.prototype.toString.call(val);
+  const tag = builtinTag(val);
   if (tag !== '[object Object]' && tag !== '[object Arguments]') return undefined;   // arguments も、getter を呼ばずに写す
   const c = Object.create(Object.getPrototypeOf(val));
   seen.set(val, c);
@@ -76,6 +81,28 @@ function hasSlot(method, val, ...args) {
   } catch {
     return false;
   }
+}
+
+const getOwn = Object.getOwnPropertyDescriptor;
+const valueOfs = [Boolean.prototype.valueOf, Number.prototype.valueOf, String.prototype.valueOf];
+const regexpSource = getOwn(RegExp.prototype, 'source').get;
+const weakHas = [WeakMap.prototype.has, WeakSet.prototype.has];
+
+/**
+ * Object.prototype.toString の答え。ただし Symbol.toStringTag がゲッターなら呼ばない（写しが利用者のコードを動かさない。
+ * 本物では起きない例外・記録を生まない）。そのときは、ホストの中身を持つ物（例外・正規表現・箱に入れたプリミティブ・WeakMap・
+ * WeakSet・ジェネレーター）を '[object Host]'（参照のまま）、ほかを '[object Object]'（写す）とする
+ */
+function builtinTag(val) {
+  for (let p = val; p !== null; p = Object.getPrototypeOf(p)) {
+    const d = getOwn(p, Symbol.toStringTag);
+    if (d === undefined) continue;
+    if ('value' in d) break;
+    const host = Error.prototype.isPrototypeOf(val) || valueOfs.some(f => hasSlot(f, val)) || hasSlot(regexpSource, val)
+      || weakHas.some(f => hasSlot(f, val, {})) || isGeneratorObject(val) || isAsyncGeneratorObject(val);
+    return host ? '[object Host]' : '[object Object]';
+  }
+  return Object.prototype.toString.call(val);
 }
 
 /** seen（1 つのイベントの写し）ごとの、Map・Set・Date の元の物 → 写し */
@@ -112,7 +139,7 @@ function cloneHostCollection(val, clone, seen) {
 function copyProperty(obj, key, clone) {
   const d = Object.getOwnPropertyDescriptor(obj, key);
   if ('value' in d) return clone(d.value);
-  return { __type__: 'Accessor', get: d.get !== undefined, set: d.set !== undefined };
+  return markSnapshot({ __type__: 'Accessor', get: d.get !== undefined, set: d.set !== undefined }, 'accessor');
 }
 
 export class JSDebugger extends TraceDebugger {
@@ -213,3 +240,5 @@ function humanIndicesOf(trace, nodeCategories) {
 }
 
 export { ExecutionError };
+/** 画面への出し口（ADR-106）：トレースの値の見分け方と、ジェネレーターの流れの番号 */
+export { describeValue, flowOf } from './values.js';

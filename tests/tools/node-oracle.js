@@ -60,6 +60,7 @@ function captureConsole(logs) {
   for (const l of ['log', 'info', 'debug', 'warn', 'error']) {
     const orig = console[l];
     console[l] = (...a) => { const outer = level; level = level ?? l; try { return orig(...a); } finally { level = outer; } };
+    Object.defineProperty(console[l], 'name', { value: l, configurable: true });   // 本物と同じ名前（console.log.name は 'log'）
   }
   const kWrite = sym('kWriteToConsole');
   const writeToConsole = console[kWrite];

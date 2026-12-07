@@ -67,6 +67,18 @@ export function functionInfo(f) {
   return { kind: 'function', name: f.name, generator: info.node.generator === true, async: info.node.async === true };
 }
 
+/**
+ * 利用者の関数の形（画面への出し口 values.js が使う。利用者の関数でなければ null）。
+ * f.name は読まない（利用者の static get name() を動かしうる）。name は作ったときに付けた名前
+ * @returns {{ name: string, form: 'function'|'arrow'|'method'|'class', generator: boolean, async: boolean, derived: boolean }|null}
+ */
+export function functionShape(f) {
+  const info = FUNCS.get(f);
+  if (!info) return null;
+  if (info.kind === 'class') return { name: info.name, form: 'class', generator: false, async: false, derived: info.derived === true };
+  return { name: info.name, form: info.kind, generator: info.node.generator === true, async: info.node.async === true, derived: info.derived === true };
+}
+
 const isObject = (v) => v !== null && (typeof v === 'object' || typeof v === 'function');
 
 class Break extends BreakSignal { constructor(label) { super(); this.label = label; } }
@@ -460,7 +472,7 @@ export class Interpreter {
     let indent = '';
     this.groupIndent = () => indent;
     const group = (...data) => { if (data.length > 0) log(...data); indent += '  '; };
-    return {
+    const methods = {
       log, info: out('info'), debug: out('debug'), warn: out('warn'), error: out('error'),
       dirxml: (...data) => log(...data),
       dir: (value, options) => {
@@ -489,6 +501,13 @@ export class Interpreter {
       groupCollapsed: group,
       groupEnd: () => { indent = indent.slice(0, -2); },
     };
+    // 本物と同じく、それぞれの名前（console.log.name は 'log'。log・group は 2 つの名前で使うので、包んで別の関数にする）
+    for (const k of Object.keys(methods)) {
+      const fn = methods[k];
+      methods[k] = (...args) => fn(...args);
+      Object.defineProperty(methods[k], 'name', { value: k, configurable: true });
+    }
+    return methods;
   }
 
   /** 出力を残す（記録するときは Recorder にも。write は改行で区切る。console の出力には group の字下げを付ける） */
@@ -813,8 +832,8 @@ export class Interpreter {
       }
     }
     if (info.kind === 'class' && newTarget === undefined) {
-      throw runtimeError(TypeError, `Class constructor ${f.name} cannot be invoked without 'new'`,
-        `クラス「${f.name}」は new を付けて呼び出します（new ${f.name}(…)）`, callNode?.loc ?? null);   // 組み込みから呼ばれたときは、組み込みを呼んだ所
+      throw runtimeError(TypeError, `Class constructor ${info.name} cannot be invoked without 'new'`,
+        `クラス「${info.name}」は new を付けて呼び出します（new ${info.name}(…)）`, callNode?.loc ?? null);   // 組み込みから呼ばれたときは、組み込みを呼んだ所
     }
     if (this.callDepth >= this.maxCallDepth) {
       throw runtimeError(RangeError, 'Maximum call stack size exceeded',
@@ -1028,7 +1047,7 @@ export class Interpreter {
     if (!info.derived) {
       const obj = Object.create(protoOf(newTarget));
       if (!info.node) {
-        yield this.inFrame(f.name, info.classNode.body, this.memberEnv(info.closure, obj, info.home), () => this.initFields(f, info, obj));
+        yield this.inFrame(info.name, info.classNode.body, this.memberEnv(info.closure, obj, info.home), () => this.initFields(f, info, obj));
         return obj;
       }
       const r = yield this.call(f, obj, args, newNode, newTarget, { thisValue: obj, initBase: true });
@@ -1036,7 +1055,7 @@ export class Interpreter {
     }
     // constructor を書かない子クラスは、親の constructor を同じ引数で呼ぶ（D-009）。本物は、書かなくても constructor の関数があり、呼び出しが 1 段深くなる
     if (!info.node) {
-      return yield this.inFrame(f.name, info.classNode.body, this.memberEnv(info.closure, undefined, info.home),
+      return yield this.inFrame(info.name, info.classNode.body, this.memberEnv(info.closure, undefined, info.home),
         () => this.superConstruct(f, info, args, newNode, newTarget, null));
     }
     const ctx = { thisValue: TDZ };
@@ -1056,7 +1075,7 @@ export class Interpreter {
     if (!this.isConstructorValue(parent)) {
       // extends null のクラスの親は Function.prototype（本物の文面は null）
       const what = parent === Function.prototype ? 'null' : describeValue(parent);
-      throw runtimeError(TypeError, `Super constructor ${what} of ${f.name || 'anonymous class'} is not a constructor`,
+      throw runtimeError(TypeError, `Super constructor ${what} of ${info.name || 'anonymous class'} is not a constructor`,
         `親のクラス（${what}）は new で呼び出せません`, (node ?? info.classNode).loc);
     }
     const obj = yield this.construct(parent, args, node, newTarget);
@@ -1112,8 +1131,8 @@ export class Interpreter {
   * initFields(f, info, obj) {
     if (info.hasPrivateMethods) {
       if (info.brand.has(obj)) {
-        throw runtimeError(TypeError, `Cannot initialize private methods of class ${f.name} twice on the same object`,
-          `同じオブジェクトに、クラス「${f.name}」の #private のメソッドを 2 回は作れません`, info.classNode.loc);
+        throw runtimeError(TypeError, `Cannot initialize private methods of class ${info.name} twice on the same object`,
+          `同じオブジェクトに、クラス「${info.name}」の #private のメソッドを 2 回は作れません`, info.classNode.loc);
       }
       info.brand.add(obj);
     }

@@ -81,6 +81,17 @@ const MUTATIONS = [
     from: '  interp.callDepth = caller.callDepth + st.callDepth;', to: '  interp.callDepth = caller.callDepth;', test: 'tests/engine-eval.test.js' },
   { name: 'ADR-105：await で止まった流れを切り離さず、止まった時の変数を写さない（決定 5）', file: 'src/engine/async.js',
     from: "      rec.switchFlow(from, st.flow, 'yield');", to: '      rec.switchFlow(from, st.flow);', test: 'tests/engine-eval.test.js' },
+  // 画面への出し口（ADR-106）
+  { name: 'ADR-106：写しの印を、一覧でなく形（__type__）で見分ける（利用者の同じ形のオブジェクトを印と取り違える）', file: 'src/engine/values.js',
+    from: '  const marker = MARKERS.get(v);', to: "  const marker = v.__type__ === 'Promise' ? 'promise' : v.__type__ === 'Accessor' ? 'accessor' : MARKERS.get(v);", test: 'tests/engine-values.test.js' },
+  { name: 'ADR-106：関数の名前を f.name で読む（利用者の static get name() を動かす）', file: 'src/engine/values.js',
+    from: "  const d = f == null ? undefined : getOwn(f, 'name');", to: "  const d = f == null ? undefined : { value: f.name };", test: 'tests/engine-values.test.js' },
+  { name: 'ADR-106：Map の中身を、利用者が差し替えた forEach で読む', file: 'src/engine/values.js',
+    from: "    apply(mapForEach, v, [(val, key) => { entries.push([key, val]); }]);", to: "    v.forEach((val, key) => { entries.push([key, val]); });", test: 'tests/engine-values.test.js' },
+  { name: 'ADR-106：写しが種類を見るときに、ゲッターの Symbol.toStringTag を呼ぶ', file: 'src/engine/debugger.js',
+    from: '  const tag = builtinTag(val);', to: '  const tag = Object.prototype.toString.call(val);', test: 'tests/engine-eval.test.js' },
+  { name: 'ADR-106：async ジェネレーターの流れの番号を返さない', file: 'src/engine/values.js',
+    from: '  return generatorFlowId(v) ?? asyncGeneratorFlowId(v);', to: '  return generatorFlowId(v);', test: 'tests/engine-values.test.js' },
   // 比べる道具のジェネレーターと、扱わない機能の例で見つけた誤り（ADR-104 の「結果（本物との比べ方）」）
   { name: 'ADR-104：本物の側で、ジェネレーターの中にいる間にブレークポイントを置かない（yield の後の記録が消える）', file: 'tests/tools/node-oracle.js',
     from: 'if (inGenerator && !everywhere) breakEverywhere();', to: 'if (false) breakEverywhere();', test: 'tests/compare.test.js' },

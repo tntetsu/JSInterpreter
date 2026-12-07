@@ -1328,7 +1328,8 @@ compareTest('タイマーと仮の時計（ADR-105 の決定 2・3。P4-001）�
     "const t = setTimeout(() => console.log(\"u\"), 1).unref();\nt.ref();\nconsole.log(t.hasRef());",
     "let k = 0; const t = setTimeout(() => { console.log(\"fired\", ++k); if (k < 3) t.refresh(); }, 2);",
     "setTimeout(() => {}, Symbol());",
-    "setTimeout(() => console.log(\"v\"), { valueOf() { console.log(\"valueOf\"); return 3; } });\nsetTimeout(() => console.log(\"w\"), 2);",
+    // 3 ms と 2 ms では、本物は 2 つの setTimeout の間に 1 ms 過ぎると順が入れ替わる（キャッシュを作り直して出た。HAR-004）。差を広げる
+    "setTimeout(() => console.log(\"v\"), { valueOf() { console.log(\"valueOf\"); return 40; } });\nsetTimeout(() => console.log(\"w\"), 2);",
     "const t = setTimeout(() => console.log(\"x\"), 1);\nclearTimeout(String(+t));",
     "console.log(Date);",
     "console.log(typeof Date.now(), new Date(0).toISOString(), Date.UTC(2020, 0), typeof Date(), new Date() instanceof Date);",
@@ -1573,4 +1574,18 @@ test('async ジェネレーターを実行の流れとして記録する（P4-00
   // 文字列から async ジェネレーター関数を作る %AsyncGeneratorFunction% はまだ扱わない（利用者の try … catch では捕まえない）
   const agf = 'async function* g() {}\nconst AGF = Object.getPrototypeOf(g).constructor;\ntry { AGF("yield 1"); } catch (e) { console.log("caught"); }';
   assert.deepEqual(runNext(agf).error, { name: 'UnsupportedError', message: 'AsyncGeneratorFunction is not supported yet', line: 3 });
+});
+
+compareTest('記録も評価器も、利用者のゲッターの toStringTag・クラスの name を呼ばない。console のメソッドの名前（Phase 5 の 5-1。ADR-106）', (same) => {
+  // 写し（snapshotClone）が種類を見るとき、ゲッターの Symbol.toStringTag を呼ぶと、本物では起きない例外になる
+  same('class P { get [Symbol.toStringTag]() { throw new Error("呼ばない"); } }\nconst p = new P();\nconsole.log("ok");');
+  same('const o = { get [Symbol.toStringTag]() { throw new Error("呼ばない"); }, a: 1 };\nconst e = Object.defineProperty(new Error("m"), Symbol.toStringTag, { get() { throw 1; } });\nconsole.log(o.a, e.message);');
+  // クラスのフィールドの初期化・エラーの文面は、作ったときの名前（static get name() を呼ばない）
+  same('class P { x = 1; static get name() { throw new Error("呼ばない"); } }\nconst p = new P();\nconsole.log(p.x);');
+  same('class P { static get name() { throw new Error("呼ばない"); } }\nclass Q extends P {}\nnew Q();\nconsole.log("ok");');
+  same('class P { static get name() { return "X"; } }\ntry { P(); } catch (e) { console.log(e.message); }');
+  same('class P { #m() {} static get name() { return "X"; } constructor(o) { return o; } }\nclass Q extends P { constructor(o) { super(o); } }\nconst o = {};\nnew Q(o);\ntry { new Q(o); } catch (e) { console.log(e.message); }');
+  same('const C = class { static name = "Y"; };\ntry { C(); } catch (e) { console.log(e.message, C.name); }');
+  same('for (const k of ["log", "info", "warn", "error", "debug", "dir", "table", "group", "groupCollapsed", "groupEnd", "count", "countReset", "assert", "dirxml"]) console.log(k, console[k].name, console[k].length);');
+  same('console.log(console.log);\nconsole.log([console.group]);');
 });
