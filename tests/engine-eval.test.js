@@ -1170,6 +1170,50 @@ test('「人」の単位の停止点（ADR-104 の決定 6。P3-005）：humanSt
   assert.equal(plain._getHumanIndices(), plain._getHumanIndices());   // 1 回だけ計算する
 });
 
+test('「人」の単位の停止点（ADR-105 の決定 9。P4-006）：humanStep が async 関数の中の文と await で止まる', () => {
+  const stops = (src) => {
+    const d = new JSDebugger(src);
+    const r = [];
+    while (!d.humanStep().done) {
+      const e = d.getCurrentEvent();
+      r.push(`${e.loc.line}:${e.flow ?? 1}:${e.phase}:${e.nodeType}`);
+    }
+    const back = [];
+    for (;;) {
+      d.humanStepBack();
+      if (!d._getHumanIndices().has(d.cursor)) break;
+      const e = d.getCurrentEvent();
+      back.unshift(`${e.loc.line}:${e.flow ?? 1}:${e.phase}:${e.nodeType}`);
+    }
+    assert.deepEqual(back, r);
+    return r;
+  };
+  const src = 'async function f(n) {\n  let s = 0;\n  for (let i = 0; i < n; i++) {\n    await null;\n    s += i;\n  }\n  return s;\n}\n'
+    + 'async function main() {\n  const r = await f(2);\n  console.log(r);\n}\nmain();\nconsole.log("sync");\n';
+  assert.deepEqual(stops(src), [
+    // main() の呼び出し・main の最初の文・f(2) の呼び出し・f の文と for の条件
+    '13:1:enter:CallExpression', '10:2:enter:VariableDeclaration', '10:2:enter:CallExpression',
+    '2:3:enter:VariableDeclaration', '2:3:exit:VariableDeclaration', '3:3:exit:VariableDeclaration', '3:3:exit:BinaryExpression',
+    // f が await で止まる直前（await のオペランド）・main が await で止まる直前（f(2) の値が出た所）・main に戻って同期の残り
+    '4:3:exit:Literal', '10:2:exit:CallExpression', '13:1:exit:CallExpression', '13:1:exit:ExpressionStatement', '14:1:exit:ExpressionStatement',
+    // ジョブで f の続き。2 回目の for の条件と await（ほかの流れに切り替わらずに続きが動くときも、await で止まる直前に止まる）
+    '4:3:exit:ExpressionStatement', '5:3:exit:AssignmentExpression', '3:3:exit:UpdateExpression', '3:3:exit:BinaryExpression',
+    '4:3:exit:Literal', '4:3:exit:ExpressionStatement', '5:3:exit:AssignmentExpression', '3:3:exit:UpdateExpression', '3:3:exit:BinaryExpression',
+    '7:3:exit:ReturnStatement',
+    // main の続き
+    '10:2:exit:VariableDeclaration', '11:2:exit:ExpressionStatement',
+  ]);
+  // await の式文：式文の enter（同じ行）の後なので、直前には足さない。オペランドに例外が出たら止まる所を足さない
+  assert.deepEqual(stops('async function h(x) {\n  await x;\n  return 1;\n}\nh(2);\n'), [
+    '5:1:enter:CallExpression', '2:2:enter:ExpressionStatement', '5:1:exit:CallExpression', '5:1:exit:ExpressionStatement',
+    '2:2:exit:ExpressionStatement', '3:2:exit:ReturnStatement',
+  ]);
+  assert.deepEqual(stops('async function h() {\n  let a = 1;\n  await a.b.c;\n}\nh().catch(e => 0);\n'), [
+    '5:1:enter:CallExpression', '2:2:enter:VariableDeclaration', '2:2:exit:VariableDeclaration', '3:2:enter:ExpressionStatement',
+    '5:1:exit:CallExpression', '5:1:exit:ExpressionStatement',
+  ]);
+});
+
 test('ジェネレーター：記録しないで動かす・記録器が FlowRecorder でないときは評価器の誤り（ADR-104 の決定 4）', () => {
   const src = 'function* g() { yield 1; yield 2; }\nlet s = 0;\nfor (const x of g()) s += x;\ns;';
   assert.equal(new Interpreter(parse(src), src).run(), 3);

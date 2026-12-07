@@ -170,17 +170,34 @@ export class JSDebugger extends TraceDebugger {
       // 対のイベントがこの流れにない（まだ終わっていない）enter は、流れの終わりまで続くとする
       const sub = idx.map(g => ({ ...trace[g], matchIdx: local.get(trace[g].matchIdx) ?? -1 }));
       for (const ev of sub) if (ev.matchIdx === -1 && ev.phase === 'enter') ev.matchIdx = sub.length;
+      // 深さは、この流れのイベントの入れ子で数え直す。流れを再開した所（next() の呼び出し・await の続きのジョブ）の深さは、
+      // 再開した側で決まり、止まる前と違う（await の後の for の条件が、for の深さ＋1 にならない）
+      let open = 0;
+      for (const ev of sub) {
+        if (ev.phase === 'enter') ev.depth = open++;
+        else ev.depth = --open;
+      }
       const part = humanIndicesOf(sub, cat);
       for (const l of part) if (l < idx.length) set.add(idx[l]);
     }
+    // async 関数が await で止まる直前（ADR-105 の決定 9）：await の式の値（オペランド）を求め終えた所。await は必ず止まるが、
+    // ほかに動くものがないと、すぐ続きのジョブが動いて、トレースではほかの流れに切り替わらない。そこで、切り替わりでなく
+    // オペランドの exit で見る（オペランドの途中で例外が出たときは exit がなく、止まらない）
+    const awaitPauses = new Set();
+    trace.forEach((ev, i) => {
+      if (ev.phase === 'enter' && ev.nodeType === 'AwaitExpression' && trace[i + 1]?.phase === 'enter') {
+        const m = trace[i + 1].matchIdx;
+        if (m > i) awaitPauses.add(m);
+      }
+    });
     // ジェネレーターが yield で止まる直前（切り替わった後にその流れが suspended。終わって戻るとき・例外で抜けるときは足さない）。
-    // その前の停止点が同じ流れの同じ行なら（yield の式文の enter など）、足さない
+    // その前の停止点が同じ流れの同じ行なら（yield・await の式文の enter など）、足さない
     let last = -1;
     for (let i = 0; i + 1 < trace.length; i++) {
       const ev = trace[i];
       const next = trace[i + 1];
-      if (ev.flow != null && ev.flow !== 1 && next.flow !== ev.flow
-          && next.flows?.find(f => f.id === ev.flow)?.state === 'suspended') {
+      if (awaitPauses.has(i) || (ev.flow != null && ev.flow !== 1 && next.flow !== ev.flow
+          && next.flows?.find(f => f.id === ev.flow)?.state === 'suspended')) {
         const p = trace[last];
         if (!(p && p.flow === ev.flow && p.loc?.line === ev.loc?.line)) set.add(i);
       }
