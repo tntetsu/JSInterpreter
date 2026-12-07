@@ -20,6 +20,7 @@ Cpp-HAR-001〜035 のうち、画面の道具に付いたもの（Cpp-HAR-004 �
 | `src/`・`tests/` を変えたら、コミットの前に `npm run coverage:check` を通す | 印（`.harness/coverage.json`）と hook [`.claude/hooks/commit-gate.py`](../../.claude/hooks/commit-gate.py) | `tests/harness.test.js` |
 | 新しいエンジンを変えたら、コミットの前に画面の回帰テスト（`test:dom`）を流す | `commit-gate.py`。画面の回帰テストの道具を作る（Phase 0）までは求めない | `tests/harness.test.js` |
 | テスト・hook・ソースを変えたら、わざと壊したコードをテストが見つけることを確かめる（わざと壊す確認（mutation）） | [`scripts/mutation-check.mjs`](../../scripts/mutation-check.mjs)（`npm run mutation:check`。2026-12-07 の時点で 98 通り）が、前に通ってから壊し方・壊すファイル・テストのファイルが変わった通りだけを流し、見つけた通りの鍵を印（`.harness/mutation.json`）に書く。`commit-gate.py` とループの起動スクリプトが、変えたファイルに関わる通りの印を `--status` で照らし合わせる。全部の通り（`--all`）は高々 1 日 1 回、人の手で流し、1 日以上たったら SessionStart の hook が知らせる（Cpp-HAR-001・010・031・036、台帳 XR-034） | `tests/harness.test.js`・`tests/loop.test.js` |
+| 画面（JSVisualizer の作業ブランチ）にタグを付ける前に、6 つの言語の画面の違いがすべて意図したものだと確かめる | [`scripts/check-siblings.mjs`](../../scripts/check-siblings.mjs) が JS・Python・Java・C・C++・Go を前のタグと比べ、違いがすべて認めた違いの一覧（[`scripts/siblings-accepted.json`](../../scripts/siblings-accepted.json)。前と後の表示のハッシュと理由）に載っていれば印（`.harness/siblings.json`）を書く。`commit-gate.py` が `../JSVisualizer-multilang` での `git tag` の前に照らし合わせる（HAR-005。Cpp-HAR-004・015） | `tests/siblings.test.js` |
 | 文書が指すファイルは実在する。HAR は索引にある。他のリポジトリに回す課題は台帳の番号で指す | テスト。文書を変えたコミットの前に、`commit-gate.py` がその場で流す（Cpp-HAR-016・022） | [`tests/docs.test.js`](../../tests/docs.test.js) |
 | 他のリポジトリに回した課題を見落とさない | SessionStart の hook [`.claude/hooks/cross-repo-ledger.py`](../../.claude/hooks/cross-repo-ledger.py)（台帳の、JSInterpreter に関係する「まだ」の項目を見せる） | `tests/harness.test.js` |
 | 利用者が頼まずにセッションを終えても、次のセッションで続きができる | Stop の hook [`.claude/hooks/handoff-gate.py`](../../.claude/hooks/handoff-gate.py)（Cpp-HAR-020）と SessionStart の hook [`.claude/hooks/handoff-show.py`](../../.claude/hooks/handoff-show.py)（Cpp-HAR-027） | `tests/harness.test.js` |
@@ -40,6 +41,7 @@ Cpp-HAR-001〜035 のうち、画面の道具に付いたもの（Cpp-HAR-004 �
 | [002](HAR-002-loop-dir-not-allowed-at-root.md) | ループの 1 回目：直下に置くもののテストが `.loop/` を許さず、`npm test` が必ず落ちて人に返った（写すときに GoVisualizer との差を見なかった） | `tests/harness.test.js` の許す一覧に `.loop`・1 回分の指示に一時ファイルの置き場所 | 済み |
 | [003](HAR-003-recorded-compare-too-slow-for-mutation.md) | 本物と比べるテスト（`compareTest`）が毎回記録して動かし、深い再帰の例で `engine-eval.test.js` が 8 分。わざと壊す確認（mutation）がループの時間に収まらず、P4-005 が人に返った | `tests/tools/next-js.js` の `runPlain`（記録しないで比べる）・小さな例は記録しても同じことを確かめる | 済み |
 | [004](HAR-004-ci-failed-only-on-ci.md) | 手元では通るのに CI だけで 18 回落ち続けた（`.gitignore` の生成物を指す文書・本物を動かす子がカバレッジの設定を受け継ぎ V8 の文面が変わった。手元はキャッシュが隠した）。わざと壊す確認（mutation）の一時的な作業ツリーが SIGKILL で /tmp に 18 個残った | `tests/docs.test.js`（無視されるパスを除く・`.node-version` の版で流す）・`node-oracle.js` の `childEnv`・`.node-version` と CI の `node-version-file`・`npm run doctor`・`mutation-check.mjs` の `staleMutationDirs` | 済み |
+| [005](HAR-005-siblings-stamp-with-accepted-diffs.md) | 画面のタグの前の印が、意図した違い（Phase 5 の JS・Java・Go）があると書けない。このリポジトリには印を書く道具もなかった | `scripts/check-siblings.mjs`・認めた違いの一覧 `scripts/siblings-accepted.json`（`scripts/lib/siblings.mjs`）・印の対象にエンジンと一覧（`harness-stamp.mjs` の `also`）・`tests/siblings.test.js`・わざと壊す確認（mutation）に 4 通り | 済み |
 
 ## エージェントが使う道具
 
@@ -48,7 +50,8 @@ Cpp-HAR-001〜035 のうち、画面の道具に付いたもの（Cpp-HAR-004 �
 | 全テスト | `npm test`（`node:test` の `tests/*.test.js` と、今の JS 版の jest のテスト） |
 | 今の JS 版のテストだけ | `npm run test:jest` |
 | カバレッジの抜け | `npm run coverage:check`（新しいエンジン `src/engine/` を測る） |
-| 印の確認 | `node scripts/harness-stamp.mjs check coverage｜mutation` |
+| 印の確認 | `node scripts/harness-stamp.mjs check coverage｜siblings` |
+| 画面のタグの前の比べ | `node scripts/check-siblings.mjs`（6 つの言語。1 時間ほど）。意図した違いは `--accept <言語>=<理由>` で一覧に入れてから流し直す（HAR-005） |
 | 環境の点検 | `npm run doctor` |
 | わざと壊す確認（mutation） | `npm run mutation:check`（前に通ってから変わった通りだけ）・`-- --all`（全部。約 6 分。高々 1 日 1 回、人の手で）・`-- 名前の一部`・`node scripts/mutation-check.mjs --status [ファイル…]`（関わる通りの印の確かめ） |
 | 本物との比較 | `npm run compare`（3 つで比べ、違いの一覧に当てる） |

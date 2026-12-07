@@ -1,0 +1,1993 @@
+{
+ "base": "multilang-2026.12.05.2",
+ "entries": {
+  "js|sample:linearSearch": {
+   "why": "D-007・D-018〜022（ADR-106 の結果（5-4））",
+   "scenes": {
+    "start|memory": {
+     "before": "4699ec35f61c4ddf3c8f460fb516b86809696af16aadcc16b463cda4aab036c9",
+     "after": "7a265a0d4a9373da3052a874d9539a6d59e99d87e1abb3ebc3910b6ce678923d"
+    },
+    "start|state": {
+     "before": "3ba37251960f1ef2438d8c77fc805c2e683676487bfa0c7089f399ced1dce1a6",
+     "after": "b11e1a02595aa2dd2eebf127e3572eef126bf0ade22a0f542716f94e989dfe24"
+    }
+   }
+  },
+  "js|sample:binarySearch": {
+   "why": "D-007・D-018〜022（ADR-106 の結果（5-4））",
+   "scenes": {
+    "end|exprtrace": {
+     "before": "bfb5609576cd896a776dddf2697ccde411126a8e90c7ac0414698a91d94fd38b",
+     "after": "ba72e25952e336b94ee62eb036dd90edd391dc206c274028e9b989e0030e5a0c"
+    },
+    "expr3|exprtrace": {
+     "before": "0ba2cc14678ace48be5a74df46f87511bf3591ff76b51ee1625588546c3eb89d",
+     "after": "0c7bcf4ecf38d204efba2893e4ec5e1391fef13e06a15eb033980e73fc324325"
+    },
+    "human20|exprtrace": {
+     "before": "bfb5609576cd896a776dddf2697ccde411126a8e90c7ac0414698a91d94fd38b",
+     "after": "ba72e25952e336b94ee62eb036dd90edd391dc206c274028e9b989e0030e5a0c"
+    },
+    "human5|exprtrace": {
+     "before": "44b64ede361a4a4dc83ddc0b976bdd688780f336b5ec5bfdcaa8c729aaa9c8b9",
+     "after": "e34fa725e0acac59007510fcb05dfb7e54907b0e562c9fcabbae0ac109fd76eb"
+    },
+    "start|exprtrace": {
+     "before": "bfb5609576cd896a776dddf2697ccde411126a8e90c7ac0414698a91d94fd38b",
+     "after": "ba72e25952e336b94ee62eb036dd90edd391dc206c274028e9b989e0030e5a0c"
+    },
+    "start|memory": {
+     "before": "4699ec35f61c4ddf3c8f460fb516b86809696af16aadcc16b463cda4aab036c9",
+     "after": "4c9eaa54269552e00276651859d66e3117812006e8c2d1f07ea61363eff7f257"
+    },
+    "start|state": {
+     "before": "3ba37251960f1ef2438d8c77fc805c2e683676487bfa0c7089f399ced1dce1a6",
+     "after": "61b56cbd5ac1796499e81916740ce45205538ee01c7f1d6cb23b676dff7fa378"
+    }
+   }
+  },
+  "js|sample:bubbleSort": {
+   "why": "D-007・D-018〜022（ADR-106 の結果（5-4））",
+   "scenes": {
+    "end|exprtrace": {
+     "before": "7d1084eeee865bf9209c20c58dd2c0b53c3d8db89aebaed4344dad17a82ac016",
+     "after": "a75a58936b5e09300979a4746addaeaf555993fd4fd8435f2195cb9577633700"
+    },
+    "expr3|exprtrace": {
+     "before": "4844fa110a5bde517205b8fffbbdbe9b788170f99db902788cbb01683a75ec9f",
+     "after": "8c4b6f1b0788e20f2f1fd96e39b3f39e2bc6e413810d7218ac831c2f4b675557"
+    },
+    "expr3|memory": {
+     "before": "7e7218f769ef8ec787bdb5429c2790a4b54847d35b14dd408101d74c0d721d21",
+     "after": "c1f7ad804f0a6c9cafab678cc46d4387ad11cb6f2ff5c1b9344d2fdd90bf6b14"
+    },
+    "expr3|objgraph": {
+     "before": "d0aeb869cdc05981b71ed3f92b64a154cc7bbd41f2c2597658b84a9456df499f",
+     "after": "e94841031b8034b65f528de11a9bd067dde53a231272acfe0febc5608b358498"
+    },
+    "expr3|state": {
+     "before": "c2b83230dfb630ac70e2b3f9027bf05521a036d4b0269a152fece5acf34bee4c",
+     "after": "e54c142238b5a87aa785e091616799d84763af466ab8e23869cfac63b69e97f7"
+    },
+    "human20|exprtrace": {
+     "before": "03a3195337cfbc8a29361628baf1a471b043b07543d93066a2bbb24c75686303",
+     "after": "141e0c177ec839aacd74d9e234b931a99fa96612c2e25cdd94c86e4e2f958976"
+    },
+    "human5|exprtrace": {
+     "before": "de8d95ec8581eadf3a6a2d6a9a9e397a8bbaec076b44bfe25dfc930c7774d8e6",
+     "after": "13aa9ea8362bbdaa4bb32ebdd17c07f95b001ad8cff94571daa7b2f9d12fda1d"
+    },
+    "start|exprtrace": {
+     "before": "7d1084eeee865bf9209c20c58dd2c0b53c3d8db89aebaed4344dad17a82ac016",
+     "after": "a75a58936b5e09300979a4746addaeaf555993fd4fd8435f2195cb9577633700"
+    },
+    "start|memory": {
+     "before": "4699ec35f61c4ddf3c8f460fb516b86809696af16aadcc16b463cda4aab036c9",
+     "after": "41e83b921274787bb57a0ef942d9d9440c0c44d2aa1393810838116cb0f07383"
+    },
+    "start|state": {
+     "before": "3ba37251960f1ef2438d8c77fc805c2e683676487bfa0c7089f399ced1dce1a6",
+     "after": "63711d39642b600bd3ffe7abb59c0142ee10c7f0aa71c80b4c4c3f1b787ca0ff"
+    }
+   }
+  },
+  "js|sample:selectionSort": {
+   "why": "D-007・D-018〜022（ADR-106 の結果（5-4））",
+   "scenes": {
+    "end|exprtrace": {
+     "before": "18c87994947973bc2b28bf7721c03dc8f998b9ed4a9bf8c639af2c5ccd0a8f3f",
+     "after": "b0854c3a0d7bfab27124913d973822ae8d1ef6aec2fae7bddacf4e78f924655d"
+    },
+    "expr3|exprtrace": {
+     "before": "e8e10e881fbc69b7ac5d4ac37c883c598a868331aa9b43af609146458e76ff3a",
+     "after": "aca8f38586da968addbee1f9540634478ded740b891e0f1cead2b4d4ba25a343"
+    },
+    "human20|exprtrace": {
+     "before": "3853331ae430bbefda6f57ab4c2e7f783188629166cd44fe86e130581233d283",
+     "after": "52512e7ba548c37d0f6c6f49b1d01fc8e3fc18d137a5d0a759c73a7186c47d3f"
+    },
+    "human5|exprtrace": {
+     "before": "c1d5010394555a935d0e62aff6f143b7871fcbf99cbab598728da09dd08ff71f",
+     "after": "0dd5dc19af0be6142395135dd5b6479170bc8e8fdc21e48cbacb2b1c1236d4b9"
+    },
+    "start|exprtrace": {
+     "before": "18c87994947973bc2b28bf7721c03dc8f998b9ed4a9bf8c639af2c5ccd0a8f3f",
+     "after": "b0854c3a0d7bfab27124913d973822ae8d1ef6aec2fae7bddacf4e78f924655d"
+    },
+    "start|memory": {
+     "before": "4699ec35f61c4ddf3c8f460fb516b86809696af16aadcc16b463cda4aab036c9",
+     "after": "0a85fcf87e0f620e27413c85966e4bb99b41bebdb1acb78cd1b14cb49c38f91c"
+    },
+    "start|state": {
+     "before": "3ba37251960f1ef2438d8c77fc805c2e683676487bfa0c7089f399ced1dce1a6",
+     "after": "bd084c150a4626a212f92a071ccf44722f46843ab516c0e65d2b8794cfd5b7bf"
+    }
+   }
+  },
+  "js|sample:quickSort": {
+   "why": "D-007・D-018〜022（ADR-106 の結果（5-4））",
+   "scenes": {
+    "end|exprtrace": {
+     "before": "feef0edeb79c53ff38d4a2f1a19994564afc6340086bcc1a9f29834d2b385410",
+     "after": "9c99c6a5b5670cc41d1a26ffad02ce987aed0dcdf448414505b0434adfa95464"
+    },
+    "expr3|exprtrace": {
+     "before": "1a27adcb11249bfec86a2b04b66e8219351cf356aaf9921e40d3bb7086398f6d",
+     "after": "03eece3f1912be798080a6dfc5d0c125f22c9a134b5bac00591d181a7ad2bb4b"
+    },
+    "expr3|memory": {
+     "before": "d5de86bbd85e6e4bbbcaf54e0fb1524c0c005aeb5d16eeca479324c2d789225b",
+     "after": "2da9bfc3a5dc0985db36de57499cd084126a7f82330f64c7af4cfdd69b80caf3"
+    },
+    "expr3|objgraph": {
+     "before": "c2cf3bf018a43e7d51ce7a6da5e5a234264c6ab02d04d492913956d77ecf4f9b",
+     "after": "4f97b07ec1191f9fdea7635195bef306d7fe73e12c1f29bba2f4bc16404b0aac"
+    },
+    "expr3|state": {
+     "before": "4a905fac9fa6a39fbcd02d77e48603eaa9910d7c5fa10665c74c1d45ed9f1e5a",
+     "after": "c65805b7fe5747c0e991986466074f8d6cb2d733fafe8db048d86e72cc638204"
+    },
+    "human20|exprtrace": {
+     "before": "baa27e59e8e14696b568c4c3787144bf265f510ee5805110e01a63010e693da5",
+     "after": "c0aa6e2e0e0522c1be9120f0dd88c1851c5581e2bc032dd8cef51e629853577e"
+    },
+    "human5|exprtrace": {
+     "before": "faefcd79b3b2f1045355b42c80d7340a9a3dff9506f238c8d2148e1d75935022",
+     "after": "08feb9078f6cc0ac36b7c589caa40eb828f4f424ef551e88ce8fc03fb100853d"
+    },
+    "start|exprtrace": {
+     "before": "feef0edeb79c53ff38d4a2f1a19994564afc6340086bcc1a9f29834d2b385410",
+     "after": "9c99c6a5b5670cc41d1a26ffad02ce987aed0dcdf448414505b0434adfa95464"
+    },
+    "start|memory": {
+     "before": "4699ec35f61c4ddf3c8f460fb516b86809696af16aadcc16b463cda4aab036c9",
+     "after": "ef7c99692003b27563bebab22a50cbf425f6612f60513d45b509bb7c864f1365"
+    },
+    "start|state": {
+     "before": "3ba37251960f1ef2438d8c77fc805c2e683676487bfa0c7089f399ced1dce1a6",
+     "after": "9bc5723fa6ca7cf8215815f9003f5bd55ca34aa8484235cc5bc7d34621aeae3f"
+    }
+   }
+  },
+  "js|sample:mergeSort": {
+   "why": "D-007・D-018〜022（ADR-106 の結果（5-4））",
+   "scenes": {
+    "end|exprtrace": {
+     "before": "08b78d76774e8e5571a7723348b02c85c8070cce5cdc7674bb38a0a7fafa235e",
+     "after": "54f3014f2f98a6e844ddafda34bf804c46f270c3c329bb1647254184e72f9f46"
+    },
+    "expr3|exprtrace": {
+     "before": "46446da6e49327a1d9e1d7ead8f8f0257b1288f3790ec640f2890849faccdf2b",
+     "after": "24532e905ca96b4bfc6cdb6fed87fdd53c63a8fa8f97bd5aaffd975ecc6d652b"
+    },
+    "human20|exprtrace": {
+     "before": "d50d09db4882228a9cd1a52d36a2d1499b0607afb694b6eda6d20fb6e354aee6",
+     "after": "29bc3759f23cafc5c13417ebaac3ade38ca0c387c0e1a140d78aadafe6695ef3"
+    },
+    "human20|memory": {
+     "before": "397bba378fc8dfaad628df64a628d22a316c196b206e038c9b9a0371fb5e99dc",
+     "after": "e48f3d012c9f0c3949999ea60bc19b1b9238497061ba1b1ccd0251c719e90e92"
+    },
+    "human5|exprtrace": {
+     "before": "46446da6e49327a1d9e1d7ead8f8f0257b1288f3790ec640f2890849faccdf2b",
+     "after": "24532e905ca96b4bfc6cdb6fed87fdd53c63a8fa8f97bd5aaffd975ecc6d652b"
+    },
+    "start|exprtrace": {
+     "before": "08b78d76774e8e5571a7723348b02c85c8070cce5cdc7674bb38a0a7fafa235e",
+     "after": "54f3014f2f98a6e844ddafda34bf804c46f270c3c329bb1647254184e72f9f46"
+    },
+    "start|memory": {
+     "before": "4699ec35f61c4ddf3c8f460fb516b86809696af16aadcc16b463cda4aab036c9",
+     "after": "140081ca168d178facbb2e2f154d19b30a39dbee0f9db54ff7df16490b9dfa39"
+    },
+    "start|state": {
+     "before": "3ba37251960f1ef2438d8c77fc805c2e683676487bfa0c7089f399ced1dce1a6",
+     "after": "84776fd6194b3a6247f2dc351e58b414cd980486eddb7c0849ac1f40f498b7e4"
+    }
+   }
+  },
+  "js|sample:sortByNumericKey": {
+   "why": "D-007・D-018〜022（ADR-106 の結果（5-4））",
+   "scenes": {
+    "end|calltree": {
+     "before": "67546bb8b1cf814ef895e3ba210231f29060b3517aacf0de3eb9352ceedda108",
+     "after": "572d4ae73e8056c6cc6323a08570afb249bed9ffbc321e293ed7758285fbf8d3"
+    },
+    "end|exprtrace": {
+     "before": "53d30bc2951de58595fe8b0cbe1ca3a5ad701ba3676c87e2986593e74f0f64ff",
+     "after": "da194be50bdf052e7e6b0e59895a357b905f5fa2088ceef4f554e92b75dcbd1a"
+    },
+    "expr3|calltree": {
+     "before": "67546bb8b1cf814ef895e3ba210231f29060b3517aacf0de3eb9352ceedda108",
+     "after": "572d4ae73e8056c6cc6323a08570afb249bed9ffbc321e293ed7758285fbf8d3"
+    },
+    "expr3|exprtrace": {
+     "before": "90cfdf2ca66eb8a9e788b387038385109c3404560d3d74c5368019d8b935d4cb",
+     "after": "da4a5309282b75b60dc1570a409bff9b387175003e6ddddc101011f86a042671"
+    },
+    "human20|calltree": {
+     "before": "67546bb8b1cf814ef895e3ba210231f29060b3517aacf0de3eb9352ceedda108",
+     "after": "572d4ae73e8056c6cc6323a08570afb249bed9ffbc321e293ed7758285fbf8d3"
+    },
+    "human20|exprtrace": {
+     "before": "53d30bc2951de58595fe8b0cbe1ca3a5ad701ba3676c87e2986593e74f0f64ff",
+     "after": "da194be50bdf052e7e6b0e59895a357b905f5fa2088ceef4f554e92b75dcbd1a"
+    },
+    "human5|calltree": {
+     "before": "67546bb8b1cf814ef895e3ba210231f29060b3517aacf0de3eb9352ceedda108",
+     "after": "572d4ae73e8056c6cc6323a08570afb249bed9ffbc321e293ed7758285fbf8d3"
+    },
+    "human5|exprtrace": {
+     "before": "df3d49cdfd36b424665b4a84cacc21be9ff8023defeba0648c5f52f3b3d7dc49",
+     "after": "d533bb1a49755a7d53a705815b1cdcc1fd27203352aa35ce80673f5049e0f38d"
+    },
+    "start|calltree": {
+     "before": "ca847026d37eff1b645203176a9a0ff118c9b2dd4a63d249acfab4823bd42b1f",
+     "after": "199da3f1c83f325a7ed712f50181c8c9399c96a66ef75491b97593bb1e2525fb"
+    },
+    "start|exprtrace": {
+     "before": "53d30bc2951de58595fe8b0cbe1ca3a5ad701ba3676c87e2986593e74f0f64ff",
+     "after": "da194be50bdf052e7e6b0e59895a357b905f5fa2088ceef4f554e92b75dcbd1a"
+    },
+    "start|memory": {
+     "before": "4699ec35f61c4ddf3c8f460fb516b86809696af16aadcc16b463cda4aab036c9",
+     "after": "9ccd1dda14119bac3560fbeb33dd2f20502d6536db9bc55db4cdd46e37bcc1ac"
+    },
+    "start|state": {
+     "before": "3ba37251960f1ef2438d8c77fc805c2e683676487bfa0c7089f399ced1dce1a6",
+     "after": "2513a222441f21066efb40e6e6031335986b27d7e7330551730d82795836b1ed"
+    },
+    "start|trace": {
+     "before": "5db7da6d578410e9796d4e5ab7f9f28c8a659e4980e965cc3f517860f36ef99d",
+     "after": "37dccee7dc2eba05707daff0f4f40613331d42825a2c500f43d47b97b512deda"
+    }
+   }
+  },
+  "js|sample:sortByStringKey": {
+   "why": "D-007・D-018〜022（ADR-106 の結果（5-4））",
+   "scenes": {
+    "end|calltree": {
+     "before": "67546bb8b1cf814ef895e3ba210231f29060b3517aacf0de3eb9352ceedda108",
+     "after": "572d4ae73e8056c6cc6323a08570afb249bed9ffbc321e293ed7758285fbf8d3"
+    },
+    "end|exprtrace": {
+     "before": "5dfa49192c0b75d3a86d6e04e8ba8f3172318e47bb9973ce60b9bf4cac9b2f06",
+     "after": "af1c790f0eb844193ad22a1716b24dbd2db23621c1935b2fbd432b099a914010"
+    },
+    "end|lifetime": {
+     "before": "30ff2f616e4545ee793909a89fb45f4a95f8f6fa1cfcee162a0a138deefc8507",
+     "after": "fa290099dd4373ef4334225b17809db19479b68ea59a1d445199c57a6f8487b7"
+    },
+    "expr3|calltree": {
+     "before": "67546bb8b1cf814ef895e3ba210231f29060b3517aacf0de3eb9352ceedda108",
+     "after": "572d4ae73e8056c6cc6323a08570afb249bed9ffbc321e293ed7758285fbf8d3"
+    },
+    "expr3|exprtrace": {
+     "before": "5dfa49192c0b75d3a86d6e04e8ba8f3172318e47bb9973ce60b9bf4cac9b2f06",
+     "after": "af1c790f0eb844193ad22a1716b24dbd2db23621c1935b2fbd432b099a914010"
+    },
+    "expr3|lifetime": {
+     "before": "30ff2f616e4545ee793909a89fb45f4a95f8f6fa1cfcee162a0a138deefc8507",
+     "after": "fa290099dd4373ef4334225b17809db19479b68ea59a1d445199c57a6f8487b7"
+    },
+    "human20|calltree": {
+     "before": "67546bb8b1cf814ef895e3ba210231f29060b3517aacf0de3eb9352ceedda108",
+     "after": "572d4ae73e8056c6cc6323a08570afb249bed9ffbc321e293ed7758285fbf8d3"
+    },
+    "human20|exprtrace": {
+     "before": "5dfa49192c0b75d3a86d6e04e8ba8f3172318e47bb9973ce60b9bf4cac9b2f06",
+     "after": "af1c790f0eb844193ad22a1716b24dbd2db23621c1935b2fbd432b099a914010"
+    },
+    "human20|lifetime": {
+     "before": "30ff2f616e4545ee793909a89fb45f4a95f8f6fa1cfcee162a0a138deefc8507",
+     "after": "fa290099dd4373ef4334225b17809db19479b68ea59a1d445199c57a6f8487b7"
+    },
+    "human5|calltree": {
+     "before": "67546bb8b1cf814ef895e3ba210231f29060b3517aacf0de3eb9352ceedda108",
+     "after": "572d4ae73e8056c6cc6323a08570afb249bed9ffbc321e293ed7758285fbf8d3"
+    },
+    "human5|exprtrace": {
+     "before": "5dfa49192c0b75d3a86d6e04e8ba8f3172318e47bb9973ce60b9bf4cac9b2f06",
+     "after": "af1c790f0eb844193ad22a1716b24dbd2db23621c1935b2fbd432b099a914010"
+    },
+    "human5|lifetime": {
+     "before": "30ff2f616e4545ee793909a89fb45f4a95f8f6fa1cfcee162a0a138deefc8507",
+     "after": "fa290099dd4373ef4334225b17809db19479b68ea59a1d445199c57a6f8487b7"
+    },
+    "start|calltree": {
+     "before": "ca847026d37eff1b645203176a9a0ff118c9b2dd4a63d249acfab4823bd42b1f",
+     "after": "199da3f1c83f325a7ed712f50181c8c9399c96a66ef75491b97593bb1e2525fb"
+    },
+    "start|exprtrace": {
+     "before": "5dfa49192c0b75d3a86d6e04e8ba8f3172318e47bb9973ce60b9bf4cac9b2f06",
+     "after": "af1c790f0eb844193ad22a1716b24dbd2db23621c1935b2fbd432b099a914010"
+    },
+    "start|lifetime": {
+     "before": "30ff2f616e4545ee793909a89fb45f4a95f8f6fa1cfcee162a0a138deefc8507",
+     "after": "fa290099dd4373ef4334225b17809db19479b68ea59a1d445199c57a6f8487b7"
+    },
+    "start|memory": {
+     "before": "4699ec35f61c4ddf3c8f460fb516b86809696af16aadcc16b463cda4aab036c9",
+     "after": "d903384e60c1f3f93dfb9f3df8663a6947bb900b57849ea7774537c1570cc001"
+    },
+    "start|state": {
+     "before": "3ba37251960f1ef2438d8c77fc805c2e683676487bfa0c7089f399ced1dce1a6",
+     "after": "fefdf7e68a0707b757e2ae04bb467bcd8b8e1690f4008093be376a282f5ab77b"
+    },
+    "start|trace": {
+     "before": "d5cd979ca2156cd07be06e4a64345f09bd9f2de759d567bf261a35cfc016e440",
+     "after": "a5f1f30726f3dc5274bd6e00002bdbcdbbefc8f3212142d320cb1d51807869d0"
+    }
+   }
+  },
+  "js|sample:euclidLoop": {
+   "why": "D-007・D-018〜022（ADR-106 の結果（5-4））",
+   "scenes": {
+    "end|exprtrace": {
+     "before": "5c4834c0124957491efd14859270c397ef5abed56c2b4262a1abc33cb72e2fcc",
+     "after": "435d9970ae7cc6a1dbb293ac2017c2734aec75ec79ca3202f7d426b954fe335f"
+    },
+    "expr3|exprtrace": {
+     "before": "45ead95ad5c37194d03b041605eb11185e4cf7148945cb24ca58db123c1c7835",
+     "after": "a548aff9d107040e091a51e3ad97b56ff4cdd18462a8c28fb218dd8173a3ab21"
+    },
+    "human20|exprtrace": {
+     "before": "5c4834c0124957491efd14859270c397ef5abed56c2b4262a1abc33cb72e2fcc",
+     "after": "435d9970ae7cc6a1dbb293ac2017c2734aec75ec79ca3202f7d426b954fe335f"
+    },
+    "human5|exprtrace": {
+     "before": "c01543aa9e1c8c8137dddb5e7eb240f32dd446ad8c2d5c0f646d1a14237cc918",
+     "after": "d5c8fae952df4b70d0d7eddf84ce251bef8076b1fe8d87e213774776d99d85b1"
+    },
+    "start|exprtrace": {
+     "before": "5c4834c0124957491efd14859270c397ef5abed56c2b4262a1abc33cb72e2fcc",
+     "after": "435d9970ae7cc6a1dbb293ac2017c2734aec75ec79ca3202f7d426b954fe335f"
+    },
+    "start|memory": {
+     "before": "4699ec35f61c4ddf3c8f460fb516b86809696af16aadcc16b463cda4aab036c9",
+     "after": "31627bb57fbbac9e3930f8379ac838359831d4ffd96e8606a2ea0b6a97bb7532"
+    },
+    "start|state": {
+     "before": "3ba37251960f1ef2438d8c77fc805c2e683676487bfa0c7089f399ced1dce1a6",
+     "after": "9a35b6f148d82480d9f78f2d1dd92985aace1041250f98a233e8d768e6a0e781"
+    },
+    "start|trace": {
+     "before": "0b9904db100ec366e000f845286cefe87f257bdf77806189d3df2edcdbb18f06",
+     "after": "2c169d673309e6de62f3e769e754c973d20005a974645e33939b2d3265dab18d"
+    }
+   }
+  },
+  "js|sample:euclidRecursive": {
+   "why": "D-007・D-018〜022（ADR-106 の結果（5-4））",
+   "scenes": {
+    "start|memory": {
+     "before": "4699ec35f61c4ddf3c8f460fb516b86809696af16aadcc16b463cda4aab036c9",
+     "after": "f4337ceebd4d582d3589112b2de1f8f6ab6c3f4e9e18f3f4af5ca6a49440e568"
+    },
+    "start|state": {
+     "before": "3ba37251960f1ef2438d8c77fc805c2e683676487bfa0c7089f399ced1dce1a6",
+     "after": "45cc2bd2b1fd1365118df4d104bc39299675c4cc85a46c1140ec02408eaa2364"
+    }
+   }
+  },
+  "js|sample:factorial": {
+   "why": "D-007・D-018〜022（ADR-106 の結果（5-4））",
+   "scenes": {
+    "start|memory": {
+     "before": "4699ec35f61c4ddf3c8f460fb516b86809696af16aadcc16b463cda4aab036c9",
+     "after": "d5f64597a47b6b9255651fccd4c2613aefe28bf1145663466e894e1492b84540"
+    },
+    "start|state": {
+     "before": "3ba37251960f1ef2438d8c77fc805c2e683676487bfa0c7089f399ced1dce1a6",
+     "after": "0515d62f8c7fe5283e14c8d82804ff19d59ee41aa2b8575b45f3b73d6e844b20"
+    }
+   }
+  },
+  "js|sample:fibonacci": {
+   "why": "D-007・D-018〜022（ADR-106 の結果（5-4））",
+   "scenes": {
+    "start|memory": {
+     "before": "4699ec35f61c4ddf3c8f460fb516b86809696af16aadcc16b463cda4aab036c9",
+     "after": "a8903bd7256ab1aaee955dc0b9a776e8f531962b21cef682901aa39217d201f9"
+    },
+    "start|state": {
+     "before": "3ba37251960f1ef2438d8c77fc805c2e683676487bfa0c7089f399ced1dce1a6",
+     "after": "4332c8d9a9595fe4c9a68e73e53ffb67a967024775ec19d7bc7b0d20211bc31c"
+    }
+   }
+  },
+  "go|12_closure": {
+   "why": "ADR-106 の結果（5-4）：呼び出しツリーの関数を ƒ 名前に（画面 109481c）",
+   "scenes": {
+    "end|calltree": {
+     "before": "ee3f8bbce882ff90ed019cbd0d616eac25c124d7da6be8aa5c259ddf7cd7319e",
+     "after": "b6cc32b6638b43d1af3ba9a4815bce6cdc2fd908a4ebcbc6e7dbc5c9540d5f37"
+    },
+    "expr3|calltree": {
+     "before": "c91597ca14ee219cc820a1ff7e940dfcb1435b36fa3a7bcc305069686bfab837",
+     "after": "dd8f8e30de62c2b805d31b3535cc1a63d859925fcd466c76067435397896ccb6"
+    },
+    "human20|calltree": {
+     "before": "971e7eddc1d234591207f14198bd8287c1085869e60dcb8b29ad6fd8a7ac9918",
+     "after": "20b725ddcf301f4f6e7e8835f2bd3801aefe5533810033d64909ab0c0f23b983"
+    },
+    "human5|calltree": {
+     "before": "c91597ca14ee219cc820a1ff7e940dfcb1435b36fa3a7bcc305069686bfab837",
+     "after": "dd8f8e30de62c2b805d31b3535cc1a63d859925fcd466c76067435397896ccb6"
+    }
+   }
+  },
+  "js|sample:fibonacciDP": {
+   "why": "D-007・D-018〜022（ADR-106 の結果（5-4））",
+   "scenes": {
+    "end|exprtrace": {
+     "before": "43544b903ce3da65f71e817e679b061b7d224348d7aaaff1648782631c0a270a",
+     "after": "283eeff8bcf6c46d4d873c33de4322870deff18b930752e8492651b86a701d99"
+    },
+    "expr3|exprtrace": {
+     "before": "0f2c4f36b125dec54b911b8a5e1eada21db3d68c0a77d0064227e0494c9fdd73",
+     "after": "b781a79705695206a1e2c28a3706d3c47cce7f8450fc5632a0b1d21f09dd23ee"
+    },
+    "human20|exprtrace": {
+     "before": "5ad09858adc8a0aa51adb44ef6dc24943b8bb9da4d27fcc86626c61e7a21ff62",
+     "after": "94058576d6d5415bfcd0ea9a36ab1249f38de7f97796c96bf6e2358978e8e40f"
+    },
+    "human5|exprtrace": {
+     "before": "42aec0e7e5c5d35d0570c8360d3720566a8b11f6dfb4b5c146473a83ca7362b8",
+     "after": "17a7bd645d7e2a8d7b261656830583696d9f44c87848ab88e95c52b26ef9edec"
+    },
+    "start|exprtrace": {
+     "before": "43544b903ce3da65f71e817e679b061b7d224348d7aaaff1648782631c0a270a",
+     "after": "283eeff8bcf6c46d4d873c33de4322870deff18b930752e8492651b86a701d99"
+    },
+    "start|memory": {
+     "before": "4699ec35f61c4ddf3c8f460fb516b86809696af16aadcc16b463cda4aab036c9",
+     "after": "7be2097ba70323f1e0213b14d82e3419a2b9b0982e194a7f9d9bd1c3e30b6c00"
+    },
+    "start|state": {
+     "before": "3ba37251960f1ef2438d8c77fc805c2e683676487bfa0c7089f399ced1dce1a6",
+     "after": "d70e15be5372d89740cb7c652e5d8db2ddeef10200859dcc646ef8c482ae8c9a"
+    }
+   }
+  },
+  "js|sample:binaryTree": {
+   "why": "D-007・D-018〜022（ADR-106 の結果（5-4））",
+   "scenes": {
+    "end|exprtrace": {
+     "before": "d3a741224c104006cca02e667a5cb876bfed6abe1543178bbd0ebb4e7c4d1fc9",
+     "after": "ecc0c5076af79c4aae8d91f76287ec4714a7dbdfecd9c13b48240084a09a1fc2"
+    },
+    "expr3|exprtrace": {
+     "before": "6b98ee9716cd23c18bca2b83e51c410ff572b6f02e1155dec6584b2de6a19c9a",
+     "after": "7c05310d20baf56d9088634d8dcd6d5e5e6239918b44cb5fa25e9db54f69604a"
+    },
+    "human20|exprtrace": {
+     "before": "754f21835f22a7f5b64493f47edee292f5ed2ca833c816cfd172ba09405d0717",
+     "after": "513a48b5de075fb7333fde4f26a971cfa7a7d8657de797c9632f46c2db56aa6e"
+    },
+    "human5|exprtrace": {
+     "before": "2c8781412fc09a328fd5f9b403cdfbdd2cce4fa4471fbb84c039bc04266c283b",
+     "after": "c98b2b0142ccd910ddd465719b2491544425bd24d95fabab1b77751d80d0bf85"
+    },
+    "start|exprtrace": {
+     "before": "d3a741224c104006cca02e667a5cb876bfed6abe1543178bbd0ebb4e7c4d1fc9",
+     "after": "ecc0c5076af79c4aae8d91f76287ec4714a7dbdfecd9c13b48240084a09a1fc2"
+    },
+    "start|memory": {
+     "before": "4699ec35f61c4ddf3c8f460fb516b86809696af16aadcc16b463cda4aab036c9",
+     "after": "dc61693621f2b350e9956bd825740138d3b77d6c1663a034057d6e839981b39e"
+    },
+    "start|state": {
+     "before": "3ba37251960f1ef2438d8c77fc805c2e683676487bfa0c7089f399ced1dce1a6",
+     "after": "c1bde9cd7288407a95a986d97ea5afb2b194e1dc22f08f60e9a614cd03aa3b50"
+    },
+    "start|trace": {
+     "before": "4cc3acab57da1a1b2e1bcc3464a9f3360d6c4d579d84196494e1a70539ddce32",
+     "after": "b95b2b152e0534ff5822dba362a2f2f10ff254b227bde19f319da80ca2bb59c8"
+    }
+   }
+  },
+  "js|sample:linkedList": {
+   "why": "D-007・D-018〜022（ADR-106 の結果（5-4））",
+   "scenes": {
+    "end|exprtrace": {
+     "before": "f17741ecb09255810eb998f5195c1a9dae2cc56769a8c9f863a48cb6df6a1f24",
+     "after": "e958c4e8747bf933969e1d9a60e99a6727a810636be5b62d5fe552e3a90fd695"
+    },
+    "expr3|exprtrace": {
+     "before": "ed73d3501b5fd6109b546c3c7e4232983d575d4003f237c4ce4bcff75084b9b4",
+     "after": "b545b76cac191807347f81be01e1ecb1629b7f8cab2a2839f3923721f339ea9c"
+    },
+    "human20|exprtrace": {
+     "before": "c2b275e04c556e231d045801f33926bdbda9b5711a430e2fca95a91fa523c1c2",
+     "after": "b92dd94c43589e9f935a1c723cbe8091c0593064029c41b9f0bc3c5b93380f5c"
+    },
+    "human5|exprtrace": {
+     "before": "dd6e844094e6ec9da4a47a10b44376435910ca6c39eead6ace2bbef284154c67",
+     "after": "c3b30c7edc48070a1ac950fbe59d9dd5bd915f5742e5cde7a5470aa7970c33e8"
+    },
+    "start|exprtrace": {
+     "before": "f17741ecb09255810eb998f5195c1a9dae2cc56769a8c9f863a48cb6df6a1f24",
+     "after": "e958c4e8747bf933969e1d9a60e99a6727a810636be5b62d5fe552e3a90fd695"
+    },
+    "start|memory": {
+     "before": "4699ec35f61c4ddf3c8f460fb516b86809696af16aadcc16b463cda4aab036c9",
+     "after": "8524523490dec84ddba3b85c4d0c9ea54b2d633a08a7f4aaab9a0ab6415cec87"
+    },
+    "start|state": {
+     "before": "3ba37251960f1ef2438d8c77fc805c2e683676487bfa0c7089f399ced1dce1a6",
+     "after": "56ba64d4d26dc14d3739792b75df5d765e2a1bbf803120a6c575e80b2a983c86"
+    },
+    "start|trace": {
+     "before": "c7bfb345a33ccf9abf0d7a8de0b20289b755bf9ff409b094c8316d53418e8ee9",
+     "after": "b13e06a1673ab76219b2f842f65b9e367542fb74af4d49dcf8cf732a5dbf9c52"
+    }
+   }
+  },
+  "js|sample:closure": {
+   "why": "D-007・D-018〜022（ADR-106 の結果（5-4））",
+   "scenes": {
+    "end|calltree": {
+     "before": "da0b96196c90ef0bb4f26a8d33ba5222729d50e3d28604cbde6deca144ae5b71",
+     "after": "44fb0d35598093be79a0e812bbaf486aaa1dbe13241b02aa837ad078bd3b8e3b"
+    },
+    "end|exprtrace": {
+     "before": "77f02b9e12637417c5225a0f6bc74fe8035078b4252e0ac7e5af2e159d7301a4",
+     "after": "01d8e3faf2a89d7e94bf272aa70ca17c74b292b113688183a2e8fbf69bbebf25"
+    },
+    "expr3|calltree": {
+     "before": "fb49e3baf56279f1623b8239945745701d3f366bd20db35caacb581bebe4abe9",
+     "after": "750fb5f573cfac0c2f3a8a5b3be4fe4be65d8b6057521447e9ad211eea27f244"
+    },
+    "expr3|exprtrace": {
+     "before": "d436eff5639200607ca5997df957216cc466a57df2b66feb467807792c8add42",
+     "after": "57df79df786ba43bf4ae339bb9f0b7a4fd5b5e5a04642b4d2b668a0b683cbd3c"
+    },
+    "human20|calltree": {
+     "before": "da0b96196c90ef0bb4f26a8d33ba5222729d50e3d28604cbde6deca144ae5b71",
+     "after": "44fb0d35598093be79a0e812bbaf486aaa1dbe13241b02aa837ad078bd3b8e3b"
+    },
+    "human20|exprtrace": {
+     "before": "77f02b9e12637417c5225a0f6bc74fe8035078b4252e0ac7e5af2e159d7301a4",
+     "after": "01d8e3faf2a89d7e94bf272aa70ca17c74b292b113688183a2e8fbf69bbebf25"
+    },
+    "human5|calltree": {
+     "before": "fb49e3baf56279f1623b8239945745701d3f366bd20db35caacb581bebe4abe9",
+     "after": "750fb5f573cfac0c2f3a8a5b3be4fe4be65d8b6057521447e9ad211eea27f244"
+    },
+    "human5|exprtrace": {
+     "before": "be7ea9a97ac660672370ac0846fff009007e244f54974b5af9a454cb79aa0dcb",
+     "after": "b05bbb1f5a74639e569dfc6ad8cea580854bc41f5c895fa21e4ef21679b80a06"
+    },
+    "start|exprtrace": {
+     "before": "77f02b9e12637417c5225a0f6bc74fe8035078b4252e0ac7e5af2e159d7301a4",
+     "after": "01d8e3faf2a89d7e94bf272aa70ca17c74b292b113688183a2e8fbf69bbebf25"
+    },
+    "start|memory": {
+     "before": "4699ec35f61c4ddf3c8f460fb516b86809696af16aadcc16b463cda4aab036c9",
+     "after": "07060e03725ca5055dd64434b6c53c969bb66051ca76ca6f033a511eab558533"
+    },
+    "start|state": {
+     "before": "3ba37251960f1ef2438d8c77fc805c2e683676487bfa0c7089f399ced1dce1a6",
+     "after": "529f0e0f42d9223e327c7e47f81137ac3cb1b89d884912d4c7d601741dfd5729"
+    },
+    "start|trace": {
+     "before": "9f0748deb751b8212a4b323815cb89bb2e1608f0710dc8e06a15fd3be122d371",
+     "after": "d476547d0d5ff2778131a4b796e08a82c7282abd60d6d9609200ac52d346899d"
+    }
+   }
+  },
+  "js|sample:classExample": {
+   "why": "D-007・D-018〜022（ADR-106 の結果（5-4））",
+   "scenes": {
+    "end|calltree": {
+     "before": "43503f267f5962d57eb99a1d52621c0b6d3218f20d0b1f307edb5f7d32ff9a18",
+     "after": "c57c5bba5f2c147570d3552198bfc7ecb6237a9f2b9404dcab379ee65045be0b"
+    },
+    "end|exectrace": {
+     "before": "3e91a9395953502c05daddbeac862e07c7b74879935f296984246df3b9a645dc",
+     "after": "95bf8f466f604707acb18ea1b207f8f2db7cf6c2b85ebe1d55b433be5381011a"
+    },
+    "end|exprtrace": {
+     "before": "c43fb9c77a79f9c34b26daede6e5abbe1ae0afe77907f21d62443e54e73907f0",
+     "after": "ff58bc731e034f7ee11cbd4fad5e009397bd9c50a511ca778c0db3845ac66d10"
+    },
+    "end|lifetime": {
+     "before": "81da389a137e3d15498923feb1b8e8131e8b41f975ea7d2615017d4ac07483a3",
+     "after": "80627b6db1c0bcc7fa18f2f6c077bc376696c18447057b3e682120797bd69711"
+    },
+    "end|memory": {
+     "before": "6a18e652cb020c05a36e531bbebe3f9015afc55e3fbe9e36d83cf38ae8d04e0a",
+     "after": "a849f4e9efbe76482fef5cb79f466d988a289227e37c1fffd44bf8c4c669f1d0"
+    },
+    "end|objgraph": {
+     "before": "88e2770dfce383b05543b258ae1585d0b3ba3e88256081df155b95136090a4bb",
+     "after": "36710c891ba25bb470d8c7f2774adba4260f1f39678dd7aaa2c625114aeb5301"
+    },
+    "end|state": {
+     "before": "5c6d190ca31c5723a98dcffb20cf8e1b11e2d4f6af57b4cde23783e4ebe6ca49",
+     "after": "989e9209af4cf2462ed70765a6cc25349506d2c7df39e4de9d0e7a8075313fd1"
+    },
+    "end|trace": {
+     "before": "08b1fa82969aa9d1a13e128082376d73d123e888a1456cc66752d03de79bdee9",
+     "after": "7c3fb1465f9faf86e55a8ba62d4d6d61f5819d0349c1673f57cfe700661810fc"
+    },
+    "expr3|calltree": {
+     "before": "30816440b53018ab8facdec8d83bea49c4d23236c2d26071fa0cc6ede58e4bba",
+     "after": "7248fb10e89226f3f2a60775cd975f42a06b4ab11657dc366305c680e7a7420c"
+    },
+    "expr3|code": {
+     "before": "ca9af4666a87b79e6936ea74537dfde66aeb702c7fe00cbcef48d8f64d8cd998",
+     "after": "0937e911fc542b9cc0bd6b56773ccaefe4d3594e8755b34287913e88ceffbff0"
+    },
+    "expr3|controlflow": {
+     "before": "877ec24195bdcf7d09352817ef8e386c0b6aeb21ba937a8d6266ac33e4ab737a",
+     "after": "20388496d7ec873540d2e47106de8fa12cd0e4b4bf0ae6e9c4789a744fadf4d5"
+    },
+    "expr3|exectrace": {
+     "before": "de2645fe311ee581a09a7a9426d7a1fec8f4be092c5656d98abf1088a47c295b",
+     "after": "4d3a12457c6a9368c3f729dab2d25b8b75800711419bf4ecd7038d49cf28e518"
+    },
+    "expr3|exprtrace": {
+     "before": "e01549ab4c797ee71fee3d7184c1cc8bd80947798d9ae577d570d83724e3fd0c",
+     "after": "fd33852e50ff535d4500628be517c7def3942fe252af8b2dcdba0954db96a4ce"
+    },
+    "expr3|heatmap": {
+     "before": "bfaf0471ed82a3a4a33b1d69168267925c6385fde027dfb2999b306d112cac4a",
+     "after": "b7680daed2fb4a1562d63befb7acc886a06b4e1b46236aa33ed9760256b09601"
+    },
+    "expr3|lifetime": {
+     "before": "cf2e6ab9fc497821c6c34d0b0e77e499995c31d06fed3557510a5f2fc6989075",
+     "after": "e42e95c89d2250e9aef211a73104c726adf7d76c0d0ac898acc619dde4180b9a"
+    },
+    "expr3|memory": {
+     "before": "b6181e3e676ffc682f5d310ea296c2190600cdf5811287b8435d4a045406aab7",
+     "after": "d8ec90147dd545ebe2bf4aabe9003a9bcb008af645d3495fa5e81c3db81bf5ed"
+    },
+    "expr3|objgraph": {
+     "before": "ba0fccb888470dc7ac3eb22b979b20ba9cb30f7ffc592272a14bea2ff7d8f5e6",
+     "after": "4b479470ae9b5aa47e3f653c4660e35c83db1bc6fcd80137dd3a8edf1f745c93"
+    },
+    "expr3|state": {
+     "before": "570719e85c288a05d7f1fd661711e6896068a3a775e801c08ed29696adebc628",
+     "after": "aadc629c1b56995d03f806d8433ab6278b7afbfcf3158b1ee3278677365abe03"
+    },
+    "expr3|status": {
+     "before": "e174ec0e2efaa16fc2f152a6a4d5f077bacd2cf1e4824ecac7071145c9f72223",
+     "after": "490ed4c4021210ea1835ccc1ca0c0b1647f81281366559140e1880525f29c70e"
+    },
+    "expr3|trace": {
+     "before": "79c96ff314197bc71e41a74802eb2e3fea0c0fd8333b36181eeb9c9021551f4b",
+     "after": "6fde0feb9cada88f4582d363c2da01f670daa8a3aa1c8e764a2ef80c505eaffb"
+    },
+    "human20|calltree": {
+     "before": "43503f267f5962d57eb99a1d52621c0b6d3218f20d0b1f307edb5f7d32ff9a18",
+     "after": "c57c5bba5f2c147570d3552198bfc7ecb6237a9f2b9404dcab379ee65045be0b"
+    },
+    "human20|exectrace": {
+     "before": "3e91a9395953502c05daddbeac862e07c7b74879935f296984246df3b9a645dc",
+     "after": "95bf8f466f604707acb18ea1b207f8f2db7cf6c2b85ebe1d55b433be5381011a"
+    },
+    "human20|exprtrace": {
+     "before": "c43fb9c77a79f9c34b26daede6e5abbe1ae0afe77907f21d62443e54e73907f0",
+     "after": "ff58bc731e034f7ee11cbd4fad5e009397bd9c50a511ca778c0db3845ac66d10"
+    },
+    "human20|lifetime": {
+     "before": "81da389a137e3d15498923feb1b8e8131e8b41f975ea7d2615017d4ac07483a3",
+     "after": "80627b6db1c0bcc7fa18f2f6c077bc376696c18447057b3e682120797bd69711"
+    },
+    "human20|memory": {
+     "before": "6a18e652cb020c05a36e531bbebe3f9015afc55e3fbe9e36d83cf38ae8d04e0a",
+     "after": "a849f4e9efbe76482fef5cb79f466d988a289227e37c1fffd44bf8c4c669f1d0"
+    },
+    "human20|objgraph": {
+     "before": "88e2770dfce383b05543b258ae1585d0b3ba3e88256081df155b95136090a4bb",
+     "after": "36710c891ba25bb470d8c7f2774adba4260f1f39678dd7aaa2c625114aeb5301"
+    },
+    "human20|state": {
+     "before": "5c6d190ca31c5723a98dcffb20cf8e1b11e2d4f6af57b4cde23783e4ebe6ca49",
+     "after": "989e9209af4cf2462ed70765a6cc25349506d2c7df39e4de9d0e7a8075313fd1"
+    },
+    "human20|trace": {
+     "before": "08b1fa82969aa9d1a13e128082376d73d123e888a1456cc66752d03de79bdee9",
+     "after": "7c3fb1465f9faf86e55a8ba62d4d6d61f5819d0349c1673f57cfe700661810fc"
+    },
+    "human5|calltree": {
+     "before": "30816440b53018ab8facdec8d83bea49c4d23236c2d26071fa0cc6ede58e4bba",
+     "after": "dcd23a2cd30883f12f2eee00d95d88622fdd421402db1cb04a8740c6d0660593"
+    },
+    "human5|code": {
+     "before": "f7a0043a7e01e0780451375d81b1cde4053e3e656e72b55ce567f47af204db26",
+     "after": "95e981a7e511a4dde6e930b2139f0063de91452792f6570cdee454680648c00c"
+    },
+    "human5|exectrace": {
+     "before": "de2645fe311ee581a09a7a9426d7a1fec8f4be092c5656d98abf1088a47c295b",
+     "after": "4d3a12457c6a9368c3f729dab2d25b8b75800711419bf4ecd7038d49cf28e518"
+    },
+    "human5|exprtrace": {
+     "before": "e01549ab4c797ee71fee3d7184c1cc8bd80947798d9ae577d570d83724e3fd0c",
+     "after": "e9ea79bb8b1df3ea47d2157f129211748d6b41aa4bdcd5440f3ed4b1fc2395a3"
+    },
+    "human5|heatmap": {
+     "before": "bfaf0471ed82a3a4a33b1d69168267925c6385fde027dfb2999b306d112cac4a",
+     "after": "15627386242b24730ee473260fb91e30f1486ec149f9f13315cd15cb0d0822af"
+    },
+    "human5|lifetime": {
+     "before": "cf2e6ab9fc497821c6c34d0b0e77e499995c31d06fed3557510a5f2fc6989075",
+     "after": "e42e95c89d2250e9aef211a73104c726adf7d76c0d0ac898acc619dde4180b9a"
+    },
+    "human5|memory": {
+     "before": "4cc348823c54a07a8e16e9ee31a33d7d59ebaaa04516beb873fd63cdabac24db",
+     "after": "7baba0e7ad3021feaff9f30940d2fa1ff6d30b04bb11a72159b5a73a30a808a4"
+    },
+    "human5|objgraph": {
+     "before": "ba0fccb888470dc7ac3eb22b979b20ba9cb30f7ffc592272a14bea2ff7d8f5e6",
+     "after": "4fcb1884f060c451ad9c8c2be99f43c90239a66af0dd9e76f60fd2edebf72e17"
+    },
+    "human5|state": {
+     "before": "05cb5915f61a39aa065cf57574b2a8ae3e81b9c5cbdc2f4e1bf8e44ebb0651e2",
+     "after": "495543d6383656ba7cd0ffebd333316ff9949551fccdef786d4ccc587b109cd0"
+    },
+    "human5|status": {
+     "before": "8446101dfd1723b2573458b04659e5a09b5a0577431db588647843866a8ec2b2",
+     "after": "fad544beaae23d0aa11e1c243b5eed73edc16bda32570fd11e565d25701c01de"
+    },
+    "human5|trace": {
+     "before": "6523fdf3c275d717fd04f0cd20ec321e2209497692f4a78a1f59fca3436c627d",
+     "after": "93d0da30b84e409f45b12339bcf504010ee6a2956539cfb4f93e5d719d0cdad4"
+    },
+    "start|calltree": {
+     "before": "a5ffea78eff1801e7cd4e1bdaa1e141d392352d04f16d1a107717ae0a36846b9",
+     "after": "90bbf5a7ee028db462675662b7efab412a85d2f3241ee2921c7b0771deda7249"
+    },
+    "start|exectrace": {
+     "before": "633f911dc27e00a93f88b3bb1cc3e15af5f4b323f5d8f4f58daf778a3cf9c079",
+     "after": "55fd4b00c1c6c79983bd2622dd321aeaa9bdbc68557b67c707e1595ea01e103a"
+    },
+    "start|exprtrace": {
+     "before": "c43fb9c77a79f9c34b26daede6e5abbe1ae0afe77907f21d62443e54e73907f0",
+     "after": "ff58bc731e034f7ee11cbd4fad5e009397bd9c50a511ca778c0db3845ac66d10"
+    },
+    "start|lifetime": {
+     "before": "81da389a137e3d15498923feb1b8e8131e8b41f975ea7d2615017d4ac07483a3",
+     "after": "80627b6db1c0bcc7fa18f2f6c077bc376696c18447057b3e682120797bd69711"
+    },
+    "start|memory": {
+     "before": "4699ec35f61c4ddf3c8f460fb516b86809696af16aadcc16b463cda4aab036c9",
+     "after": "8d4a78e61761f0d62acb93cdc7cea73a98d3cfa882cf5ff7daeef59c83586591"
+    },
+    "start|state": {
+     "before": "3ba37251960f1ef2438d8c77fc805c2e683676487bfa0c7089f399ced1dce1a6",
+     "after": "a7d0285334aba31721cce7a169ad9e5643363528e1875e0eb6ff5f3469012763"
+    },
+    "start|trace": {
+     "before": "56f59ae358f95b8175a54bcc341a2eed05aaf88e26ea8fd6a2ad6be427af6032",
+     "after": "9375074d9ba86142b0bbb55f444eee4139fd8bf48e0b31881b909090f731f8f6"
+    }
+   }
+  },
+  "js|sample:studyWarmup": {
+   "why": "D-007・D-018〜022（ADR-106 の結果（5-4））",
+   "scenes": {
+    "end|exprtrace": {
+     "before": "a291685b77fc25a239d131550c152e67c23189f20df00cacd8c32e74f7b86a52",
+     "after": "90d6d38ed8452b71bcf04311801824d8a2e82e0445063d96bae726bccae3ee0f"
+    },
+    "expr3|exprtrace": {
+     "before": "831d7928ee8996306e685b5f3937b53f4113eebb62b7cf084a65686b6804ef62",
+     "after": "36b9fcf4f9752cd2b0e3e256db63a230781f7162e976d1b62ab0b9adefd2f8df"
+    },
+    "human20|exprtrace": {
+     "before": "3b08c52222fcb2caef5e19425c9fc163edfd3c386f826820adeb957a8541a2ad",
+     "after": "dc5041ae07ebd8193427230560d16e25c53399fede2d11bc97ccf8c68ec08aa5"
+    },
+    "human5|exprtrace": {
+     "before": "3eaf04243a675b1d38f8c06358b007e94150b9bf7cd87a71074c439262a277ec",
+     "after": "b0629fe925274bd660223d5190a3eba50f7d7d2c73e1a675bb038fb2fb5c6c08"
+    },
+    "start|exprtrace": {
+     "before": "a291685b77fc25a239d131550c152e67c23189f20df00cacd8c32e74f7b86a52",
+     "after": "90d6d38ed8452b71bcf04311801824d8a2e82e0445063d96bae726bccae3ee0f"
+    },
+    "start|memory": {
+     "before": "4699ec35f61c4ddf3c8f460fb516b86809696af16aadcc16b463cda4aab036c9",
+     "after": "d5f64597a47b6b9255651fccd4c2613aefe28bf1145663466e894e1492b84540"
+    },
+    "start|state": {
+     "before": "3ba37251960f1ef2438d8c77fc805c2e683676487bfa0c7089f399ced1dce1a6",
+     "after": "0515d62f8c7fe5283e14c8d82804ff19d59ee41aa2b8575b45f3b73d6e844b20"
+    }
+   }
+  },
+  "js|sample:studyTask1": {
+   "why": "D-007・D-018〜022（ADR-106 の結果（5-4））",
+   "scenes": {
+    "end|exprtrace": {
+     "before": "81f4d1f233af9d8f054b82db91ba1ed117aac6c29a7c90c381ecd143ad3341ee",
+     "after": "43616252557931482a5b54f3a426229be0f87bd1921627f8ceefc77f77d5079a"
+    },
+    "expr3|exprtrace": {
+     "before": "fde1181be1b44d2cf87ff89408e0bfd002278abeb681e0faf05da0a1763563ca",
+     "after": "d40def132b2f7a473aefed813ebc5a8e0fff3bb41a2c90c09abae2a60d2efa87"
+    },
+    "human20|exprtrace": {
+     "before": "e9611312bc967cd0187a2de02924833d6cfa074c27c896117534aa52045a9ff1",
+     "after": "9d70ff03738e8d6703f75eac78a0c1768ac18e9af0f6583302013dd3f4e7f9d3"
+    },
+    "human5|exprtrace": {
+     "before": "9f7fc3eeacc41018fd8766d1f344b5dc9319791b3898d22ab1f259e4a0aca81a",
+     "after": "af98a357656aa8c3c23445f23487b4921ba281d0d65d19a4515300036559a00d"
+    },
+    "start|exprtrace": {
+     "before": "81f4d1f233af9d8f054b82db91ba1ed117aac6c29a7c90c381ecd143ad3341ee",
+     "after": "43616252557931482a5b54f3a426229be0f87bd1921627f8ceefc77f77d5079a"
+    },
+    "start|memory": {
+     "before": "4699ec35f61c4ddf3c8f460fb516b86809696af16aadcc16b463cda4aab036c9",
+     "after": "f4f07b24ad2724427f0b49c4bec77fda8701c1a003a998b9691b00473294640c"
+    },
+    "start|state": {
+     "before": "3ba37251960f1ef2438d8c77fc805c2e683676487bfa0c7089f399ced1dce1a6",
+     "after": "675637e0bb3633fc7e8b928a9776d3b93b805f2c1b2ada3cea9c4d91c1f5a0f5"
+    },
+    "start|trace": {
+     "before": "8ba41d4e3f7c5c92aaa64f41d5572a58ce6e3ee9050fe348c6a6dc14dc9bf8ab",
+     "after": "7c8c604dcfd416c84ce89cdc6aa81b31d0326c6370283e916ef16074469b2142"
+    }
+   }
+  },
+  "js|sample:studyTask2": {
+   "why": "D-007・D-018〜022（ADR-106 の結果（5-4））",
+   "scenes": {
+    "start|memory": {
+     "before": "4699ec35f61c4ddf3c8f460fb516b86809696af16aadcc16b463cda4aab036c9",
+     "after": "a8903bd7256ab1aaee955dc0b9a776e8f531962b21cef682901aa39217d201f9"
+    },
+    "start|state": {
+     "before": "3ba37251960f1ef2438d8c77fc805c2e683676487bfa0c7089f399ced1dce1a6",
+     "after": "4332c8d9a9595fe4c9a68e73e53ffb67a967024775ec19d7bc7b0d20211bc31c"
+    }
+   }
+  },
+  "js|sample:studyTask3": {
+   "why": "D-007・D-018〜022（ADR-106 の結果（5-4））",
+   "scenes": {
+    "end|exprtrace": {
+     "before": "b98923a92ae4a2d30b5d3ad3fb3306cabb2ed12242366c2a9e178a3388caf438",
+     "after": "de030722cf5ed1c4cff09dcf420db6184d84763660515f6e759491a463e12ec1"
+    },
+    "expr3|exprtrace": {
+     "before": "64a444e67b3000ba1e3ad8996273dd611ea0ffbb4a461b85a7e5aadaa6e4a13c",
+     "after": "aed8d4f105e79d18788de4c275b381f339017ea1b3877fa525615cc2037320d7"
+    },
+    "human20|exprtrace": {
+     "before": "032b282031c95532adf25ff14409557b8180614b521e89a89493f283b4cc127b",
+     "after": "172b138511b6b31c553a1266daa3913158fa9146e09b83441ad881d0348409c0"
+    },
+    "human5|exprtrace": {
+     "before": "5a87310a4cc62d3d098978b8cd3ad97c4c2daa26fa0929b4e4a6ef95b4a31b2d",
+     "after": "d4bf00b100d4d226b8b4b97dbbc95a9e778d8ca31fbfade387696b65878b40cc"
+    },
+    "start|exprtrace": {
+     "before": "b98923a92ae4a2d30b5d3ad3fb3306cabb2ed12242366c2a9e178a3388caf438",
+     "after": "de030722cf5ed1c4cff09dcf420db6184d84763660515f6e759491a463e12ec1"
+    },
+    "start|memory": {
+     "before": "4699ec35f61c4ddf3c8f460fb516b86809696af16aadcc16b463cda4aab036c9",
+     "after": "2aefc2471b6f88ac56bcd6fedc0ec6d9388aef2896cc6fce85546bcbdba10ebd"
+    },
+    "start|state": {
+     "before": "3ba37251960f1ef2438d8c77fc805c2e683676487bfa0c7089f399ced1dce1a6",
+     "after": "fa4606a112378b030859778bc2dfbd8a6ce9c0e0ea36bdc7f478a4e1b3608b4a"
+    },
+    "start|trace": {
+     "before": "283cda269982b630378f789ba791974723f28540e68575e85086c8b2dc47a1c2",
+     "after": "df40e58f7e99a49acc884ca0f005d15ea6af3573425243222ef8ac0dfae33476"
+    }
+   }
+  },
+  "js|article:00-factorial.json": {
+   "why": "D-007・D-018〜022（ADR-106 の結果（5-4））",
+   "scenes": {
+    "start|memory": {
+     "before": "4699ec35f61c4ddf3c8f460fb516b86809696af16aadcc16b463cda4aab036c9",
+     "after": "ed2927f97a146b3ca13d6f094773fbc432275d3a5975b788c628bcab6fd7ac89"
+    },
+    "start|state": {
+     "before": "3ba37251960f1ef2438d8c77fc805c2e683676487bfa0c7089f399ced1dce1a6",
+     "after": "a34728a28634037aa7ea2efdf3cbf11f63f1387b9e9f3e13554705268c33ff5d"
+    }
+   }
+  },
+  "js|article:01-loop-sum.json": {
+   "why": "D-007・D-018〜022（ADR-106 の結果（5-4））",
+   "scenes": {
+    "end|exprtrace": {
+     "before": "2791c5033db7270b066ec80c4544384ba22f27dd4f38a1d4de0b213d5e981cbf",
+     "after": "f171ebf5a56f4c6ad9cf6dd0049709fd292bce7c0bce32f4ce999c0328fe5d49"
+    },
+    "expr3|exprtrace": {
+     "before": "7ffd10c53df7e32ebbfa1c28b2a5a1cafd58815f5bd255f9431945177b30598a",
+     "after": "973b85540e5e013dcb6a5b834e5c0b5f04acb149a29ba95593e7891b2c428c48"
+    },
+    "human20|exprtrace": {
+     "before": "2791c5033db7270b066ec80c4544384ba22f27dd4f38a1d4de0b213d5e981cbf",
+     "after": "f171ebf5a56f4c6ad9cf6dd0049709fd292bce7c0bce32f4ce999c0328fe5d49"
+    },
+    "human5|exprtrace": {
+     "before": "f03b4f208f822b0025eeedeeb5e365662e92a8a0aaddd7f9cf421b0a335dc1c1",
+     "after": "67ad21e894ace545d10c3544d256954ac931aa999183102178a75dc686c7a4ee"
+    },
+    "start|exprtrace": {
+     "before": "2791c5033db7270b066ec80c4544384ba22f27dd4f38a1d4de0b213d5e981cbf",
+     "after": "f171ebf5a56f4c6ad9cf6dd0049709fd292bce7c0bce32f4ce999c0328fe5d49"
+    },
+    "start|memory": {
+     "before": "4699ec35f61c4ddf3c8f460fb516b86809696af16aadcc16b463cda4aab036c9",
+     "after": "bfbccf11a491aa3d06c3eeb6d01f3d39d9508a437b533cdaf4b77a1b0ca7ec94"
+    },
+    "start|state": {
+     "before": "3ba37251960f1ef2438d8c77fc805c2e683676487bfa0c7089f399ced1dce1a6",
+     "after": "404db052b00eb1a5ba9bd0779da24a101d0a8e3bedb791071d40bad8b9f0b99c"
+    },
+    "start|trace": {
+     "before": "8e1b0c4c9caeeb4b96e293f480aa0b2938bd44a5a4680647c487a41e71cba294",
+     "after": "f31592af4c5e51731330056f75f06aa86fc290723e41a8a0c5bccec056d386ee"
+    }
+   }
+  },
+  "js|article:02-grade-bug.json": {
+   "why": "D-007・D-018〜022（ADR-106 の結果（5-4））",
+   "scenes": {
+    "end|exprtrace": {
+     "before": "0db45cf560331f209407014f633f0b75739f7b89d5637c4dac9229e3155de7e5",
+     "after": "ce13703dbe3efec019d52bee11300a520577d2dc8ddc39e7b9107ccf3187f009"
+    },
+    "expr3|exprtrace": {
+     "before": "0db45cf560331f209407014f633f0b75739f7b89d5637c4dac9229e3155de7e5",
+     "after": "ce13703dbe3efec019d52bee11300a520577d2dc8ddc39e7b9107ccf3187f009"
+    },
+    "human20|exprtrace": {
+     "before": "0db45cf560331f209407014f633f0b75739f7b89d5637c4dac9229e3155de7e5",
+     "after": "ce13703dbe3efec019d52bee11300a520577d2dc8ddc39e7b9107ccf3187f009"
+    },
+    "human5|exprtrace": {
+     "before": "2b78985b006c0fdcc194c1c5164b52fc148acff342b0b5a52370df3c6a614415",
+     "after": "4a8a52e7b0e83df90eafdc28ba74ba39ef4fa1998ba91ada4c3276427705c5a0"
+    },
+    "start|exprtrace": {
+     "before": "0db45cf560331f209407014f633f0b75739f7b89d5637c4dac9229e3155de7e5",
+     "after": "ce13703dbe3efec019d52bee11300a520577d2dc8ddc39e7b9107ccf3187f009"
+    },
+    "start|memory": {
+     "before": "4699ec35f61c4ddf3c8f460fb516b86809696af16aadcc16b463cda4aab036c9",
+     "after": "9db05cf4aabda6341c0bf24bf030b13e47fd72d5998aea7c913de44cdd10bc92"
+    },
+    "start|state": {
+     "before": "3ba37251960f1ef2438d8c77fc805c2e683676487bfa0c7089f399ced1dce1a6",
+     "after": "d94925cb9a8942c4a6deff86862172cb1f359535beb1ec4cadc861840ae6f02d"
+    },
+    "start|trace": {
+     "before": "5f0ac0ba4cecaafef4cbaa08142c22ae4e0b91c985c6365d05a6ec778ef5f60e",
+     "after": "47c964e689813f666d0401ee506ef95e54b913593a5f0c93a2aeb302fa441bfb"
+    }
+   }
+  },
+  "js|article:02-grade.json": {
+   "why": "D-007・D-018〜022（ADR-106 の結果（5-4））",
+   "scenes": {
+    "end|exprtrace": {
+     "before": "48305d7105fec14c0ddd8b9d618cbd989f8472735653b6791e57ef720776f8dd",
+     "after": "05e8d0e5554e3aeddf61e19fa4e15d5152fcc95e47c453452dc296924349a85a"
+    },
+    "expr3|exprtrace": {
+     "before": "48305d7105fec14c0ddd8b9d618cbd989f8472735653b6791e57ef720776f8dd",
+     "after": "05e8d0e5554e3aeddf61e19fa4e15d5152fcc95e47c453452dc296924349a85a"
+    },
+    "human20|exprtrace": {
+     "before": "48305d7105fec14c0ddd8b9d618cbd989f8472735653b6791e57ef720776f8dd",
+     "after": "05e8d0e5554e3aeddf61e19fa4e15d5152fcc95e47c453452dc296924349a85a"
+    },
+    "human5|exprtrace": {
+     "before": "b52452a6d3fb57cb2cb4b9870ff120a21d38312c173ea6d66a6e0e68efffdaa2",
+     "after": "c9a565fd2952506265a6e0c95a101c6b427e27dae45e4e1e58510af567e3debe"
+    },
+    "start|exprtrace": {
+     "before": "48305d7105fec14c0ddd8b9d618cbd989f8472735653b6791e57ef720776f8dd",
+     "after": "05e8d0e5554e3aeddf61e19fa4e15d5152fcc95e47c453452dc296924349a85a"
+    },
+    "start|memory": {
+     "before": "4699ec35f61c4ddf3c8f460fb516b86809696af16aadcc16b463cda4aab036c9",
+     "after": "9db05cf4aabda6341c0bf24bf030b13e47fd72d5998aea7c913de44cdd10bc92"
+    },
+    "start|state": {
+     "before": "3ba37251960f1ef2438d8c77fc805c2e683676487bfa0c7089f399ced1dce1a6",
+     "after": "d94925cb9a8942c4a6deff86862172cb1f359535beb1ec4cadc861840ae6f02d"
+    },
+    "start|trace": {
+     "before": "685c90699fc3e759bbffc7286044f42aa46e579a03569968dc6c5d1989f9c44d",
+     "after": "bb110ef228164cefe7317be13ddbb1d7d629cfa639f775c7faaef1b0c7ea42a8"
+    }
+   }
+  },
+  "js|article:03-param.json": {
+   "why": "D-007・D-018〜022（ADR-106 の結果（5-4））",
+   "scenes": {
+    "end|exprtrace": {
+     "before": "cf506b8593c3794c6e40b5fb94c99dcc317fec72215618c895e6f88b37d18d14",
+     "after": "60442187a9deb90dc6b9cd23728d596d6cb5451b53c7c4d15ed38603221f6410"
+    },
+    "expr3|exprtrace": {
+     "before": "ff7234ed560293fdd7139f744aa92b6a513b69bb70866e389b368e27a9da152a",
+     "after": "2c3f1f3df050798c36fe17ef2e332f17267b8065e1278db55089eec38480fddb"
+    },
+    "human20|exprtrace": {
+     "before": "cf506b8593c3794c6e40b5fb94c99dcc317fec72215618c895e6f88b37d18d14",
+     "after": "60442187a9deb90dc6b9cd23728d596d6cb5451b53c7c4d15ed38603221f6410"
+    },
+    "human5|exprtrace": {
+     "before": "c21dc205b9ce4d8f2a3bd553cc59eafa0af9ffdc56262f940592e01eb857b435",
+     "after": "c0ec00eba9520331f4235a21d97d8f46e2ed96804d2c52e01c9da49ebdbd77f7"
+    },
+    "start|exprtrace": {
+     "before": "cf506b8593c3794c6e40b5fb94c99dcc317fec72215618c895e6f88b37d18d14",
+     "after": "60442187a9deb90dc6b9cd23728d596d6cb5451b53c7c4d15ed38603221f6410"
+    },
+    "start|memory": {
+     "before": "4699ec35f61c4ddf3c8f460fb516b86809696af16aadcc16b463cda4aab036c9",
+     "after": "b1780344640321bc0bfd5d6039d6ea987fd2539f0ad03c0dee4c72646c6b8767"
+    },
+    "start|state": {
+     "before": "3ba37251960f1ef2438d8c77fc805c2e683676487bfa0c7089f399ced1dce1a6",
+     "after": "3c1d0dc03472d1b6c0fc1e40a6b4134c0d317554cfe0d0aafce80829ab5a9308"
+    },
+    "start|trace": {
+     "before": "a48ca1d2b2cef8e156b95a7848d9886fe4f06685cd0d786fa32602d0db47a5b0",
+     "after": "19f26282d961c229b70419f4397af8e42211a1ccf1a2650804739ef45c1c6071"
+    }
+   }
+  },
+  "js|article:03-square.json": {
+   "why": "D-007・D-018〜022（ADR-106 の結果（5-4））",
+   "scenes": {
+    "end|exprtrace": {
+     "before": "c70cf044c547dfcfef3577dcc7bc3f05c1862711ce5e8223c01b73a056b97eb1",
+     "after": "37e6c8ae3cddf8bb4fe14f9e5a0e6d567d7395f52b5d66bb82f7a6bfaf861ce8"
+    },
+    "expr3|exprtrace": {
+     "before": "97588168328b9f6302479cc778f18a5353a3d02cda59bbbc5555c5956dbeacd2",
+     "after": "9e4798ebf949c1febeb1fda7f050403e96b9a9c869812f016ec9507f03befa8f"
+    },
+    "human20|exprtrace": {
+     "before": "c70cf044c547dfcfef3577dcc7bc3f05c1862711ce5e8223c01b73a056b97eb1",
+     "after": "37e6c8ae3cddf8bb4fe14f9e5a0e6d567d7395f52b5d66bb82f7a6bfaf861ce8"
+    },
+    "human5|exprtrace": {
+     "before": "030b18c3cadd3587e477d65b676b04f543c28a98d9e01ab561ecddbe6c8a6aeb",
+     "after": "317fea20c14dd52ddd5e27eebfca8ee33f75c4a5cb488e1ee2dd734f7871f9eb"
+    },
+    "start|exprtrace": {
+     "before": "c70cf044c547dfcfef3577dcc7bc3f05c1862711ce5e8223c01b73a056b97eb1",
+     "after": "37e6c8ae3cddf8bb4fe14f9e5a0e6d567d7395f52b5d66bb82f7a6bfaf861ce8"
+    },
+    "start|memory": {
+     "before": "4699ec35f61c4ddf3c8f460fb516b86809696af16aadcc16b463cda4aab036c9",
+     "after": "771aadc71377eff3c7f31f71a7fe16edfca858f577be42e0bc62846f8f549c78"
+    },
+    "start|state": {
+     "before": "3ba37251960f1ef2438d8c77fc805c2e683676487bfa0c7089f399ced1dce1a6",
+     "after": "84849773113b4c77562eb40dadf0bc732516f461c0a576622fe1186303d03ad4"
+    },
+    "start|trace": {
+     "before": "fde9e71af2829cdaf567df99c8e2dc012293d76333bdc675d72222998b8b6871",
+     "after": "3380c0d4fc56966bffcbb1376c3436a3fdb8ca29843d2721377c10414f1d1282"
+    }
+   }
+  },
+  "js|article:04-expr.json": {
+   "why": "D-007・D-018〜022（ADR-106 の結果（5-4））",
+   "scenes": {
+    "end|exprtrace": {
+     "before": "ebb3ddf2fc66a21092829fa58b6018fee0340ba35908cdf8a815fc93a94070de",
+     "after": "ff8efa95e127b78a06b543a5fb84418fcb506b690f366fdf2ba40581d47d9a55"
+    },
+    "expr3|exprtrace": {
+     "before": "b6968041e9de56e83fb3585b7602334545fab31bbb10b8ca971e57d044d254be",
+     "after": "854b9ca3f500479c79da8a46df2a9e2d25d71ecf365d8e6d838cb87f57d50165"
+    },
+    "human20|exprtrace": {
+     "before": "ebb3ddf2fc66a21092829fa58b6018fee0340ba35908cdf8a815fc93a94070de",
+     "after": "ff8efa95e127b78a06b543a5fb84418fcb506b690f366fdf2ba40581d47d9a55"
+    },
+    "human5|exprtrace": {
+     "before": "2c7d1885d58c9721a8a4419738938741be3751c820db31e735bfb3eaba259981",
+     "after": "4db2d2239d46d0cf8e345b6a1d423740da02b02b53d916113b26da51caae6137"
+    },
+    "start|exprtrace": {
+     "before": "ebb3ddf2fc66a21092829fa58b6018fee0340ba35908cdf8a815fc93a94070de",
+     "after": "ff8efa95e127b78a06b543a5fb84418fcb506b690f366fdf2ba40581d47d9a55"
+    },
+    "start|memory": {
+     "before": "4699ec35f61c4ddf3c8f460fb516b86809696af16aadcc16b463cda4aab036c9",
+     "after": "175960eaf76d8d3ef70ba6b81a9e41845abe7dd54737c725525431b9911898b1"
+    },
+    "start|state": {
+     "before": "3ba37251960f1ef2438d8c77fc805c2e683676487bfa0c7089f399ced1dce1a6",
+     "after": "2224092d7c9e4ed7b6344afb3438894249bf1b236bf3fbd071f2d57c8fe8bf9e"
+    },
+    "start|trace": {
+     "before": "a37433383ee5d9d65c99cdf280243f4312a39d6047daeaef4b91839ba13004c6",
+     "after": "bb3f58ce05eb6d8d15114a52a468ab695381017b465fb2c4949125802064fb2a"
+    }
+   }
+  },
+  "js|article:04-range.json": {
+   "why": "D-007・D-018〜022（ADR-106 の結果（5-4））",
+   "scenes": {
+    "end|exprtrace": {
+     "before": "527158d7f9ca09f4953c58f0b78a2f502554e2303c5e861a937ce651c78f95f8",
+     "after": "d1050c423553a60dacf033f80f7aab235a019fb60beb36ae4c4abe4b3ca0f350"
+    },
+    "expr3|exprtrace": {
+     "before": "527158d7f9ca09f4953c58f0b78a2f502554e2303c5e861a937ce651c78f95f8",
+     "after": "d1050c423553a60dacf033f80f7aab235a019fb60beb36ae4c4abe4b3ca0f350"
+    },
+    "human20|exprtrace": {
+     "before": "527158d7f9ca09f4953c58f0b78a2f502554e2303c5e861a937ce651c78f95f8",
+     "after": "d1050c423553a60dacf033f80f7aab235a019fb60beb36ae4c4abe4b3ca0f350"
+    },
+    "human5|exprtrace": {
+     "before": "527158d7f9ca09f4953c58f0b78a2f502554e2303c5e861a937ce651c78f95f8",
+     "after": "d1050c423553a60dacf033f80f7aab235a019fb60beb36ae4c4abe4b3ca0f350"
+    },
+    "start|exprtrace": {
+     "before": "527158d7f9ca09f4953c58f0b78a2f502554e2303c5e861a937ce651c78f95f8",
+     "after": "d1050c423553a60dacf033f80f7aab235a019fb60beb36ae4c4abe4b3ca0f350"
+    },
+    "start|memory": {
+     "before": "4699ec35f61c4ddf3c8f460fb516b86809696af16aadcc16b463cda4aab036c9",
+     "after": "515d2bb3e715e33235d35afc529eb1dd92fe575cb44a24959bef0f53e15ac53f"
+    },
+    "start|state": {
+     "before": "3ba37251960f1ef2438d8c77fc805c2e683676487bfa0c7089f399ced1dce1a6",
+     "after": "48955434ac20d3d411c02613917ca84f639980e6ab7a5ccf31ba584134ff7198"
+    },
+    "start|trace": {
+     "before": "0551ab9c02ac84d013b95b15754727d91e693802cf011fdedbad303f629fd68c",
+     "after": "fa18736de231efd77a1841c255fe1ff3e6d7c592b67e4821107472081523b4b0"
+    }
+   }
+  },
+  "js|article:04-shortcircuit.json": {
+   "why": "D-007・D-018〜022（ADR-106 の結果（5-4））",
+   "scenes": {
+    "end|exprtrace": {
+     "before": "c3ee892ea9039f88bdafcdc85011ee23c3c85efe0fa84229bd0866dc09033cc1",
+     "after": "9f8e184de761aab0a1aa2d136c76a66f985bdcbf24afce0bffa6404406a22d91"
+    },
+    "expr3|exprtrace": {
+     "before": "c3ee892ea9039f88bdafcdc85011ee23c3c85efe0fa84229bd0866dc09033cc1",
+     "after": "9f8e184de761aab0a1aa2d136c76a66f985bdcbf24afce0bffa6404406a22d91"
+    },
+    "human20|exprtrace": {
+     "before": "c3ee892ea9039f88bdafcdc85011ee23c3c85efe0fa84229bd0866dc09033cc1",
+     "after": "9f8e184de761aab0a1aa2d136c76a66f985bdcbf24afce0bffa6404406a22d91"
+    },
+    "human5|exprtrace": {
+     "before": "c3ee892ea9039f88bdafcdc85011ee23c3c85efe0fa84229bd0866dc09033cc1",
+     "after": "9f8e184de761aab0a1aa2d136c76a66f985bdcbf24afce0bffa6404406a22d91"
+    },
+    "start|exprtrace": {
+     "before": "c3ee892ea9039f88bdafcdc85011ee23c3c85efe0fa84229bd0866dc09033cc1",
+     "after": "9f8e184de761aab0a1aa2d136c76a66f985bdcbf24afce0bffa6404406a22d91"
+    },
+    "start|memory": {
+     "before": "4699ec35f61c4ddf3c8f460fb516b86809696af16aadcc16b463cda4aab036c9",
+     "after": "6803206c6eb5c5fba40fb99ed16b6f89fec04091cacdbd4e2c05162c14c06d47"
+    },
+    "start|state": {
+     "before": "3ba37251960f1ef2438d8c77fc805c2e683676487bfa0c7089f399ced1dce1a6",
+     "after": "9b09f019b09c0b1e9a030484e215889527f2b7455d7d9ddb3e5222aceab5fa3e"
+    },
+    "start|trace": {
+     "before": "bb4e0ef7ff8cc8a83dcf2c43a392dd9cf3998fbe003dab10820ea4f873e031d8",
+     "after": "47ff54d03c7ff67bff9548393ade4a5469cac0ad0239f5d42c0051a4f5bed993"
+    }
+   }
+  },
+  "java|32_lambdas": {
+   "why": "ADR-106 の結果（5-4）：<String> のエスケープ（画面 ccb5ae2）・呼び出しツリーの関数を ƒ 名前に（画面 109481c）",
+   "scenes": {
+    "end|calltree": {
+     "before": "2b2badf29719280f7e39112697dfa0a641c6b03fd5c3a4ca2cdd7e5a30d39213",
+     "after": "5a328a06736e2dcf93ce080579d6f47592de0580c4b63505ddcabed8d46384c9"
+    },
+    "expr3|calltree": {
+     "before": "bab06cb57444299af72985849b737a01d7ed5301ae0f97d2398a6b9748ae16e7",
+     "after": "8bddcb0e8fc0c35d74c6da80caa71acd410fbc6aecbf907cff4d99cea106faeb"
+    },
+    "human20|calltree": {
+     "before": "00c45e4d67b1b18427fa148cca3ea52a334d4e3be537a96928ab2d23c22ffde6",
+     "after": "d33f1c94bec7ba200c653dc17f2df05adc22db37363fcef6105f27853d619832"
+    },
+    "human5|calltree": {
+     "before": "1d378abf3861267e07dc0d9c1c21609a57efdcf9db41b4c079eaae757eaab76e",
+     "after": "4805e6091c86b8a40d625f82d726f96b564d5dfae2889231c350164ca2f99676"
+    },
+    "start|calltree": {
+     "before": "8a6d0caebb32e8aaf4b15011ca04f344e92d828ae6da35e704fe305206764885",
+     "after": "7d72460c4dc724d47111f5bb386a2a917cf794a5b1da6592a12712574702224a"
+    }
+   }
+  },
+  "js|article:05-kuku.json": {
+   "why": "D-007・D-018〜022（ADR-106 の結果（5-4））",
+   "scenes": {
+    "end|exprtrace": {
+     "before": "7780430e29d6d7698e598df47260e55e99d695c6ceb633887e6e871a3446184f",
+     "after": "e5a2a0cff17f40f116f10af49de6adfeca072793201fef1d2cd913cfd0df0884"
+    },
+    "expr3|exprtrace": {
+     "before": "e6b5ffb9882a2b426a849e13496511405d961d223c7a1c3a1a891ba547388557",
+     "after": "370abd1ee849e1155b29fd36806a96e2b7a5533e3cc6a8714c8ea6591ce74e00"
+    },
+    "human20|exprtrace": {
+     "before": "42423cf60d322509b7539121242dcc45cbad3b448ddd4833cee93ba21281bba4",
+     "after": "f19ad06d4ff790bba2abde72f41234f2a7f55ab0c9f27813d5a64cf8980b82e6"
+    },
+    "human5|exprtrace": {
+     "before": "d2dfb7cf09afae7efdf97ea50565018cd75a367c0d7accd3815f3423d8721e27",
+     "after": "22baa5cca1bd3dd81606603bfda7abb5bb5d5d8e4247c0d0aa0676e491964512"
+    },
+    "start|exprtrace": {
+     "before": "7780430e29d6d7698e598df47260e55e99d695c6ceb633887e6e871a3446184f",
+     "after": "e5a2a0cff17f40f116f10af49de6adfeca072793201fef1d2cd913cfd0df0884"
+    }
+   }
+  },
+  "go|40_generics": {
+   "why": "ADR-106 の結果（5-4）：呼び出しツリーの関数を ƒ 名前に（画面 109481c）",
+   "scenes": {
+    "end|calltree": {
+     "before": "4731b6b709fa3d20d10d85e5be6abb84fddcbd1ff39dbaa2ddc08503c83f9eae",
+     "after": "dbe07bb13ae1741f4b90e53db31257872826bb1a2b138e4eaf09ca81112abbcf"
+    },
+    "expr3|calltree": {
+     "before": "8351393e55f9b4dd72568d09a5294b023f38441ede2a4c41b92a2ecbe6ae5616",
+     "after": "21b9fd638182233fd7349b96f46a8174629233994e704c3e556c957d07b2976f"
+    },
+    "human20|calltree": {
+     "before": "1018863f1649f395913b9a5a8049641523ce03c7d6ecca18321c0aa15b9e28bf",
+     "after": "e5378c9663663e37c5704e547d04d7b1b0985a1b55c366c45c2295de01370872"
+    },
+    "human5|calltree": {
+     "before": "8351393e55f9b4dd72568d09a5294b023f38441ede2a4c41b92a2ecbe6ae5616",
+     "after": "21b9fd638182233fd7349b96f46a8174629233994e704c3e556c957d07b2976f"
+    },
+    "start|calltree": {
+     "before": "afaea7585902c93c581b2a9a14e4d810bfd63fca4630c35c9b5868892d93991d",
+     "after": "f46818aeb81e1bbede00e0db77072f78cb4274b2dbc75d3595bb053ac2e2e227"
+    }
+   }
+  },
+  "js|article:05-prime-fast.json": {
+   "why": "D-007・D-018〜022（ADR-106 の結果（5-4））",
+   "scenes": {
+    "end|exprtrace": {
+     "before": "e99b6f3bbb52b22f70af75aa84ad736fa82a65d0885fa5f1d360fc728ee1c51e",
+     "after": "5f72a453d679e1d43b3379276ef026083b95fa2cba76c072d9b2de7e881c4a4b"
+    },
+    "expr3|exprtrace": {
+     "before": "be8babcf00b7a9af8a18325d639bb58f09d996831fe4b618431236e2d5a4ed5e",
+     "after": "4bf6dedc64143523b9b981196dbaae5ba3e99c318828d60e5adc212c7254cc3d"
+    },
+    "human20|exprtrace": {
+     "before": "bf992704e5819bbfe5ace972b85fc4ac5b94a16cc3ac12c5bb7083849ff1da7a",
+     "after": "f4e09c2c959d074605a01929d14330e602c89731a374c4751087a2236c1dd2fa"
+    },
+    "human5|exprtrace": {
+     "before": "d5b21064bb9572a7cd687e1422fd42fa57feb181aa87b6db4fefc99f129661f8",
+     "after": "ea4fcdb7a86453b3ffc9105eb68f778af55301d6ff61c8d8ea0b01be9d16ac20"
+    },
+    "start|exprtrace": {
+     "before": "e99b6f3bbb52b22f70af75aa84ad736fa82a65d0885fa5f1d360fc728ee1c51e",
+     "after": "5f72a453d679e1d43b3379276ef026083b95fa2cba76c072d9b2de7e881c4a4b"
+    },
+    "start|memory": {
+     "before": "4699ec35f61c4ddf3c8f460fb516b86809696af16aadcc16b463cda4aab036c9",
+     "after": "8891472f5c872f1966303c36f16b749bbc6e7bcbc51768577e73e4772fdad874"
+    },
+    "start|state": {
+     "before": "3ba37251960f1ef2438d8c77fc805c2e683676487bfa0c7089f399ced1dce1a6",
+     "after": "dd7ae795ffe8507221afc449f1a1248d5c01a21f927679ef5e8d8b5cbcf03c0c"
+    },
+    "start|trace": {
+     "before": "c32a4e8abdf901501a50620d22a276da710a35603a156448871c9eb720d4b36d",
+     "after": "feee8c8854da9d4d48c468c42a5b0a6cfb0cd827467a27d42c1c7ffa0a93566c"
+    }
+   }
+  },
+  "java|34_generics": {
+   "why": "ADR-106 の結果（5-4）：<String> のエスケープ（画面 ccb5ae2）・呼び出しツリーの関数を ƒ 名前に（画面 109481c）",
+   "scenes": {
+    "end|exectrace": {
+     "before": "34b242d97d22d4199e5ea766a807556361c363fa5916cc3834358ccdd2f1f508",
+     "after": "71ce312ba18f2bfb69de4de1c7a5de504d6c021eabac3b94a1c93ab02976119d"
+    },
+    "end|trace": {
+     "before": "360daf923e78fb183ce53b39302e3fbd7db6c0ca7e2be44becf8127260b111d1",
+     "after": "310f2694314d5ccfa69f3b638c1de3b777012d1c36c0a93e52fb583947b3e6ae"
+    },
+    "expr3|exectrace": {
+     "before": "8fc695d77b771cc79251ef75f19d45adfe893eaf16f6397fced1f133d6b46842",
+     "after": "310921388455953191d4ab8828926fd534e33afd87115916d1d80d14950d97f9"
+    },
+    "human20|exectrace": {
+     "before": "b246c8e90909951303e70714044bc6b674b78b07df4e2340c10c950a9df2f25a",
+     "after": "8df1c319faa2894be6fe0d6afd7b60c23305339b7763961846e6291c11a774cd"
+    },
+    "human20|state": {
+     "before": "f65aa48b21be6c4dcd78eb3c3d1b93d815f56250ef4f347e967eb0ce6634f23b",
+     "after": "9cc41a1d5053bba1fd9eeceed4a36a8539c1f9063f2966eb2a47444103947e31"
+    },
+    "human20|trace": {
+     "before": "5355f03d8521ed0b31c0b657bbbea2e65112242198efb216aa1432196235e0f7",
+     "after": "007c42157e44332971c02c1ca4dda0d05f5366ce1364c8ae6d20fcdfa351a9d7"
+    },
+    "human5|exectrace": {
+     "before": "8fc695d77b771cc79251ef75f19d45adfe893eaf16f6397fced1f133d6b46842",
+     "after": "310921388455953191d4ab8828926fd534e33afd87115916d1d80d14950d97f9"
+    },
+    "start|exectrace": {
+     "before": "0a022868332e0269a130b5e702a39203de3be074d274b013f2999655b3ee2d16",
+     "after": "2d48ec418cdb0656bc9cbc4bf3c7c5ca05ce4a8f511e7acbe7889cd795cd9f7e"
+    }
+   }
+  },
+  "js|article:05-prime.json": {
+   "why": "D-007・D-018〜022（ADR-106 の結果（5-4））",
+   "scenes": {
+    "end|exprtrace": {
+     "before": "ac63ad9e23cb9852b14ca74e20f44e545f1c499fc7f5097b257652726475f037",
+     "after": "20a850bb354aac86246d5b1780d0db7a5d87e7d1c960e37232954f87972e4fb0"
+    },
+    "expr3|exprtrace": {
+     "before": "7f8190dc65269810e03db00a5826b60cead44324d535a9f07050473f93314a8d",
+     "after": "5a23b24240cf5e11b73dbbacb3dc284c4968271f6c5574dbe783339dbad07958"
+    },
+    "human20|exprtrace": {
+     "before": "673d3d6a61b52ecf5696259ed9ef6680aca07b16f452404c61dca15747bb35af",
+     "after": "179cf9287482b22aeca18404aa1d943c28db03277cb2fadb586bd4faab8ac619"
+    },
+    "human5|exprtrace": {
+     "before": "d62330d06c74dd9e87f119486b8ed1e7a06095e9420d2715df4fd46b8d677742",
+     "after": "44cd791afdf1a50708aa2531a57b9096af4aef520544b9f977345014f5849846"
+    },
+    "start|exprtrace": {
+     "before": "ac63ad9e23cb9852b14ca74e20f44e545f1c499fc7f5097b257652726475f037",
+     "after": "20a850bb354aac86246d5b1780d0db7a5d87e7d1c960e37232954f87972e4fb0"
+    },
+    "start|memory": {
+     "before": "4699ec35f61c4ddf3c8f460fb516b86809696af16aadcc16b463cda4aab036c9",
+     "after": "8891472f5c872f1966303c36f16b749bbc6e7bcbc51768577e73e4772fdad874"
+    },
+    "start|state": {
+     "before": "3ba37251960f1ef2438d8c77fc805c2e683676487bfa0c7089f399ced1dce1a6",
+     "after": "dd7ae795ffe8507221afc449f1a1248d5c01a21f927679ef5e8d8b5cbcf03c0c"
+    },
+    "start|trace": {
+     "before": "e4fc43b81da64da8e8e1fe779619267605cd468731822f9d0007da4489379edc",
+     "after": "58f61716c512c438bf40dbd180793ba3b02f06458d5f35486e28e174ff08ffb1"
+    }
+   }
+  },
+  "js|article:06-gcd.json": {
+   "why": "D-007・D-018〜022（ADR-106 の結果（5-4））",
+   "scenes": {
+    "start|memory": {
+     "before": "4699ec35f61c4ddf3c8f460fb516b86809696af16aadcc16b463cda4aab036c9",
+     "after": "f4337ceebd4d582d3589112b2de1f8f6ab6c3f4e9e18f3f4af5ca6a49440e568"
+    },
+    "start|state": {
+     "before": "3ba37251960f1ef2438d8c77fc805c2e683676487bfa0c7089f399ced1dce1a6",
+     "after": "45cc2bd2b1fd1365118df4d104bc39299675c4cc85a46c1140ec02408eaa2364"
+    }
+   }
+  },
+  "js|article:06-power-fast.json": {
+   "why": "D-007・D-018〜022（ADR-106 の結果（5-4））",
+   "scenes": {
+    "start|memory": {
+     "before": "4699ec35f61c4ddf3c8f460fb516b86809696af16aadcc16b463cda4aab036c9",
+     "after": "5e6213f99feaea331ef2d8a4b036ed21e834f90308d4742552e00cf8dcd5dee0"
+    },
+    "start|state": {
+     "before": "3ba37251960f1ef2438d8c77fc805c2e683676487bfa0c7089f399ced1dce1a6",
+     "after": "b0a74f18609da6242e767c1572a585f06373099f354a89ce562331c9d0fc4353"
+    }
+   }
+  },
+  "js|article:06-power.json": {
+   "why": "D-007・D-018〜022（ADR-106 の結果（5-4））",
+   "scenes": {
+    "start|memory": {
+     "before": "4699ec35f61c4ddf3c8f460fb516b86809696af16aadcc16b463cda4aab036c9",
+     "after": "6ffea9ef03058b4c62a662f1d7c526f52873d6731aced3fd2adb635ec63f352f"
+    },
+    "start|state": {
+     "before": "3ba37251960f1ef2438d8c77fc805c2e683676487bfa0c7089f399ced1dce1a6",
+     "after": "1f0e526afca9c438e159e00cd6d3cb74e614637af7bf7ec57f36a58546f0a650"
+    }
+   }
+  },
+  "js|article:07-bubble.json": {
+   "why": "D-007・D-018〜022（ADR-106 の結果（5-4））",
+   "scenes": {
+    "end|exprtrace": {
+     "before": "0acdff13e0855ac346d57bca830e5e5139151b2ca7d4b8883dcbaf9cfe07fd62",
+     "after": "a7a4251c43626ec1b7394fa720a34fed85e606bef23fc7455962596595cf042b"
+    },
+    "expr3|exprtrace": {
+     "before": "65ee1dca115e611dcbc91e3b9127153919ff3cfe41d11665be3f74c75e1dd115",
+     "after": "74ccdfacc19ce941d3bd14cec92b517e68dbf20edd6570f2d8d4cc50ac98c5cc"
+    },
+    "human20|exprtrace": {
+     "before": "5c489327b06581fd1b67906b5983365adb1d17f01aebf576504c533e0f695f40",
+     "after": "a9e32a181df43aecc9d940b789ee738de2edb2d7b3549624ee03724d077ac6bb"
+    },
+    "human5|exprtrace": {
+     "before": "fe8b1e6d6c023c3ccb44d3191e36fdfd7d8694d2abb09460c50c9baa9fa470d6",
+     "after": "f094c6090f04bfeaa7d23dcaba3d1fa7d8a2523a203ad83d644c6e39545ae959"
+    },
+    "start|exprtrace": {
+     "before": "0acdff13e0855ac346d57bca830e5e5139151b2ca7d4b8883dcbaf9cfe07fd62",
+     "after": "a7a4251c43626ec1b7394fa720a34fed85e606bef23fc7455962596595cf042b"
+    },
+    "start|memory": {
+     "before": "4699ec35f61c4ddf3c8f460fb516b86809696af16aadcc16b463cda4aab036c9",
+     "after": "f69bc7f19e0b3198ceb789e03e5b92b03b7176d23f563e663093a96da07e4d18"
+    },
+    "start|state": {
+     "before": "3ba37251960f1ef2438d8c77fc805c2e683676487bfa0c7089f399ced1dce1a6",
+     "after": "cbf059d4df088b03bdf55fc3d182d4de14065742dcbe8380c631ecadddc1fc51"
+    },
+    "start|trace": {
+     "before": "7d746f7c268c6f83770e067274c47b5c33f86a929a2667dbb8e3133ca43dc7c7",
+     "after": "e7bfba37d77444e4a8ef1be0f71153c41fe6cd929fe10b479f812ebc351b730c"
+    }
+   }
+  },
+  "go|47_iterators": {
+   "why": "ADR-106 の結果（5-4）：呼び出しツリーの関数を ƒ 名前に（画面 109481c）",
+   "scenes": {
+    "end|calltree": {
+     "before": "51cc8ea833459e82682713244799c104bac0cae69bdb4bc4bc7c197a27262861",
+     "after": "4aa6ac9ead6b4678213c8c0de3a72cabbbf4938a72c5725489bf17e81af49d6a"
+    },
+    "expr3|calltree": {
+     "before": "c051ab65a80eb96f501a5646fb869fd68c58e7b2004046b74f37fb3730acb118",
+     "after": "7f17c32b5afdbc4f0c28952b1a6491bdf6ce53cd8b0e8950f013eafc193ea4cd"
+    },
+    "human20|calltree": {
+     "before": "37679908b8ea4d2bae1f0e232ba750fcc4650674d0c8b198a01b29d449feb6c0",
+     "after": "60950ea174193450db2be3afef8aa2d9aab67d1d42cac58168bd1ba66106170c"
+    },
+    "human5|calltree": {
+     "before": "c051ab65a80eb96f501a5646fb869fd68c58e7b2004046b74f37fb3730acb118",
+     "after": "7f17c32b5afdbc4f0c28952b1a6491bdf6ce53cd8b0e8950f013eafc193ea4cd"
+    },
+    "start|calltree": {
+     "before": "b6bbe3a22a135811cd54bf782d230e19796bdec710f6c66a562916d5e5dae8f4",
+     "after": "c9af8471698ea05a27efffe3b273d9f7749ebf3d8606e16cf1903287a18ff4ad"
+    }
+   }
+  },
+  "js|article:07-selection.json": {
+   "why": "D-007・D-018〜022（ADR-106 の結果（5-4））",
+   "scenes": {
+    "end|exprtrace": {
+     "before": "4059938d8f675a1cf1265efc0f498b7d8a291be4686e5a6b060a8c22a5ff9a87",
+     "after": "762e2d3089fd1d7c330fce34b58d517f01a6855d680c8f3ed4159af2df0c1d55"
+    },
+    "expr3|exprtrace": {
+     "before": "0b6598beed3d05babda5f05054c776f821b25b815b2a7f2b3965d011459bff24",
+     "after": "1e2798a377a79c26b2c423286e9e8952f004e63c2f8c9c77a024fda6c2f3d4ba"
+    },
+    "human20|exprtrace": {
+     "before": "5813f579ba7754a54c28beada9e17d1d858a79ae42c83a0af052e214ba5ad38d",
+     "after": "272d5fbdfd1208a4010e0fb609a2af912c424722a7515802f41a8a1809f73543"
+    },
+    "human5|exprtrace": {
+     "before": "0e05eee480b4bdbfb0f9e0fb8906fb8acdaf1c3b676775d03b29c56dca07420e",
+     "after": "a31c920198421fa4ac01dae394e0d1ea43f90e91fc5db6fc79d791e916f6a9cd"
+    },
+    "start|exprtrace": {
+     "before": "4059938d8f675a1cf1265efc0f498b7d8a291be4686e5a6b060a8c22a5ff9a87",
+     "after": "762e2d3089fd1d7c330fce34b58d517f01a6855d680c8f3ed4159af2df0c1d55"
+    },
+    "start|memory": {
+     "before": "4699ec35f61c4ddf3c8f460fb516b86809696af16aadcc16b463cda4aab036c9",
+     "after": "f69bc7f19e0b3198ceb789e03e5b92b03b7176d23f563e663093a96da07e4d18"
+    },
+    "start|state": {
+     "before": "3ba37251960f1ef2438d8c77fc805c2e683676487bfa0c7089f399ced1dce1a6",
+     "after": "cbf059d4df088b03bdf55fc3d182d4de14065742dcbe8380c631ecadddc1fc51"
+    },
+    "start|trace": {
+     "before": "ad605191e79785804dbe7c58f50fbc144b51e06acb0ec9f1b09c4b3f98a515b9",
+     "after": "a0b446f0b580451f2e2977659d19d74ad3be3be3c229f2af9b28d5d85a7fe94c"
+    }
+   }
+  },
+  "go|48_iter_pull": {
+   "why": "ADR-106 の結果（5-4）：呼び出しツリーの関数を ƒ 名前に（画面 109481c）",
+   "scenes": {
+    "end|calltree": {
+     "before": "129727d420e59e9c6766791529133d2b79e89ec9d991f447de9721c1e8f934bb",
+     "after": "3e829c141d01a5264426ab79dee3faf6db38f2470f41570bd76a5926634c4761"
+    },
+    "expr3|calltree": {
+     "before": "eb69452d669bc60914be9e4511a983dd18774c9c7490eb49d96c9ee5b2d1ad33",
+     "after": "9458988904f925351477be1bcd728c7fb92d50781679f3b906679a4e040c9337"
+    },
+    "human20|calltree": {
+     "before": "eb69452d669bc60914be9e4511a983dd18774c9c7490eb49d96c9ee5b2d1ad33",
+     "after": "9458988904f925351477be1bcd728c7fb92d50781679f3b906679a4e040c9337"
+    },
+    "human5|calltree": {
+     "before": "eb69452d669bc60914be9e4511a983dd18774c9c7490eb49d96c9ee5b2d1ad33",
+     "after": "9458988904f925351477be1bcd728c7fb92d50781679f3b906679a4e040c9337"
+    },
+    "start|calltree": {
+     "before": "f4579db17d5f3b429eff97b7173a856b0ab20a2ae8d1cbd3116aea6dcd2d14a4",
+     "after": "3142f063a7629e747d564337e33edea00b40216c343c0bcbe596671426e68939"
+    }
+   }
+  },
+  "js|article:08-binary-bug.json": {
+   "why": "D-007・D-018〜022（ADR-106 の結果（5-4））",
+   "scenes": {
+    "end|exprtrace": {
+     "before": "03527bacc74238ad061f5fc703bb749a951fbbac052c6f3a0b8f70cb19b563ed",
+     "after": "c2ef449865dac97d18342048f2bb47ff75f0892967763df18b38a142fd9c452b"
+    },
+    "expr3|exprtrace": {
+     "before": "d145afd3778b7c70ab1bdcbd0ff5a052a9ed8d108345723ce9720f31983f61ee",
+     "after": "3e2a2fb6fd4c26d8aa6db75702eebf1ca654599b6ec7275fa820edcc4d2ec037"
+    },
+    "human20|exprtrace": {
+     "before": "9132c9bd6a08ebd2cceedaca1ab0d529570321b88555f1c601c02aa117b71db5",
+     "after": "fc280fc7c93f07ba2731f6191a86838be8ce7aa85c674390eb880a9d4b6e38cb"
+    },
+    "human5|exprtrace": {
+     "before": "1f7c3c8de0d2123013667dcf68a4f8c086432173f3735a62f8e0dd7e97e27653",
+     "after": "268a0fb04f216de38e867b62d28a732391f4f613efd85b841ecda6a0233b4717"
+    },
+    "start|exprtrace": {
+     "before": "03527bacc74238ad061f5fc703bb749a951fbbac052c6f3a0b8f70cb19b563ed",
+     "after": "c2ef449865dac97d18342048f2bb47ff75f0892967763df18b38a142fd9c452b"
+    },
+    "start|memory": {
+     "before": "4699ec35f61c4ddf3c8f460fb516b86809696af16aadcc16b463cda4aab036c9",
+     "after": "1729d175ac78790f2aa444408dbe3f903526e1dc69f477b464149a2a739285e6"
+    },
+    "start|state": {
+     "before": "3ba37251960f1ef2438d8c77fc805c2e683676487bfa0c7089f399ced1dce1a6",
+     "after": "cf7b81eb1116cbfd3e7a3ef13a7db833065f6b5b25f440a0070541046a19164c"
+    },
+    "start|trace": {
+     "before": "08face1152528ba45f9e491b428f818022fb5601d86bc7b82507aa4ea9e113e0",
+     "after": "669a6830667cf580d5adc4b567738c7f4951c48f57db25b6f1c3444212405c31"
+    }
+   }
+  },
+  "js|article:08-binary-halfopen.json": {
+   "why": "D-007・D-018〜022（ADR-106 の結果（5-4））",
+   "scenes": {
+    "end|exprtrace": {
+     "before": "22700d80096b45a5f09c254b9ffa93c57f056b5ec24076ea4065747ddd2751d5",
+     "after": "d5c278e00ad7916319d6cf82204af489f9aef80490ede6adb1a5b7ff35cbecf0"
+    },
+    "expr3|exprtrace": {
+     "before": "8417bff2eaaf64e7b787ca88c4bcfdb55dbaebad494424075250c035a2ba6be7",
+     "after": "e04448f59a61c2365b51c22d5a3e2bfdff07aa762c6b53442e2dbca1b858cc78"
+    },
+    "human20|exprtrace": {
+     "before": "22700d80096b45a5f09c254b9ffa93c57f056b5ec24076ea4065747ddd2751d5",
+     "after": "d5c278e00ad7916319d6cf82204af489f9aef80490ede6adb1a5b7ff35cbecf0"
+    },
+    "human5|exprtrace": {
+     "before": "307cb86daa626e680fb9f5adda3035f1beb5d65edb123d054387b89b06d1ad3a",
+     "after": "e72ba91217f89847442a7995e5ca408f11a9f95e5ff7f044fa8f17a09219295a"
+    },
+    "start|exprtrace": {
+     "before": "22700d80096b45a5f09c254b9ffa93c57f056b5ec24076ea4065747ddd2751d5",
+     "after": "d5c278e00ad7916319d6cf82204af489f9aef80490ede6adb1a5b7ff35cbecf0"
+    },
+    "start|memory": {
+     "before": "4699ec35f61c4ddf3c8f460fb516b86809696af16aadcc16b463cda4aab036c9",
+     "after": "1729d175ac78790f2aa444408dbe3f903526e1dc69f477b464149a2a739285e6"
+    },
+    "start|state": {
+     "before": "3ba37251960f1ef2438d8c77fc805c2e683676487bfa0c7089f399ced1dce1a6",
+     "after": "cf7b81eb1116cbfd3e7a3ef13a7db833065f6b5b25f440a0070541046a19164c"
+    },
+    "start|trace": {
+     "before": "4cb07114e59a14802333af5307a73a16d52248f4ebb8e20d885f5897323f537a",
+     "after": "128c15497e5b1d55e139580ad896764137f270c8f26933e9c6adb7973593a19e"
+    }
+   }
+  },
+  "js|article:08-binary.json": {
+   "why": "D-007・D-018〜022（ADR-106 の結果（5-4））",
+   "scenes": {
+    "end|exprtrace": {
+     "before": "64cdf77f96cdec2638195b24a913d067a1a43147295a7282756baba557eaf0bc",
+     "after": "ecf7969b5e4740d986724b5d354e755afdd1a16ac9c8888140c9025cbc25b20d"
+    },
+    "expr3|exprtrace": {
+     "before": "1eed540ffe1bca267f90c09eb7d6d332e5dabb33fde8d6c7b1c8b946a41b4360",
+     "after": "b401eb678cb2cacfd5a65569f03d00c7d5d62db9d491816f2920d1e12544a5d1"
+    },
+    "human20|exprtrace": {
+     "before": "7c3b4787ac46ac6ccb8db58ebb49b380946d8b13a0f5f631553bfcfc923ced3a",
+     "after": "71eafef77ec4782d0dcea7cf7eabf1ac81dfcee7e7d5707ba696ebbc3901819b"
+    },
+    "human5|exprtrace": {
+     "before": "2c145f807c93f0fdde67325fc16626e4dcfa46db8d4efa989d674e4c8c65930b",
+     "after": "b91734f972a721281806c67842dc4325660b8575c221b2a0a93e81443ac726b1"
+    },
+    "start|exprtrace": {
+     "before": "64cdf77f96cdec2638195b24a913d067a1a43147295a7282756baba557eaf0bc",
+     "after": "ecf7969b5e4740d986724b5d354e755afdd1a16ac9c8888140c9025cbc25b20d"
+    },
+    "start|memory": {
+     "before": "4699ec35f61c4ddf3c8f460fb516b86809696af16aadcc16b463cda4aab036c9",
+     "after": "1729d175ac78790f2aa444408dbe3f903526e1dc69f477b464149a2a739285e6"
+    },
+    "start|state": {
+     "before": "3ba37251960f1ef2438d8c77fc805c2e683676487bfa0c7089f399ced1dce1a6",
+     "after": "cf7b81eb1116cbfd3e7a3ef13a7db833065f6b5b25f440a0070541046a19164c"
+    },
+    "start|trace": {
+     "before": "650c09d3061f1de3c37cc45d149db1e4905cb73f5a12bacf4620a006d4267b95",
+     "after": "cfb859d905f98eda6b7acc1a1237398cf49a55c047489d595de1fb5ca03fc1dc"
+    }
+   }
+  },
+  "js|article:09-fib-memo.json": {
+   "why": "D-007・D-018〜022（ADR-106 の結果（5-4））",
+   "scenes": {
+    "end|controlflow": {
+     "before": "abc566c54d46e499e5eb1cb268c129c735f06e8462c874e4ebf67136e30dd7a9",
+     "after": "34843865df16e8ac8d0fc1f072e01d72a597c96d2bd7469690f24ef6015530ae"
+    },
+    "end|exprtrace": {
+     "before": "c78a4d5827bd06cb10ba21033b46cdc80637703539aaa0f91bc0e0d5e8361098",
+     "after": "18dba280cc20d4b92b979801d518e72e45888da9eb870e1daa758ee7d3bd08a8"
+    },
+    "expr3|controlflow": {
+     "before": "9c0c3ae6131bc6878342d243f0c838236b3e9d3b35c79cce953caa3f3de06d4f",
+     "after": "dd29a63c304ab1df2f44bf1067836376a73460a9571da23844831e1652e70685"
+    },
+    "expr3|exprtrace": {
+     "before": "0257f125af178b195a4430826d2e78487410568e2a2be50d01fef2623e44fc8d",
+     "after": "3c88bd3c14d575274d46845808daf131b07cd70c4e893a63fd529c5bd6673eae"
+    },
+    "human20|controlflow": {
+     "before": "5b94322fe7175d0593114b5f9c1949c82994f500db33508d1f276fe19ff6570f",
+     "after": "c977b056d757943101854711704cb503522a10913f65ef7ff04b4a5d2d794409"
+    },
+    "human20|exprtrace": {
+     "before": "5fdb29fde91f7c97a11c6d344d71763109fb07ec87e28b4efe33995ed7c29de5",
+     "after": "2f660cffaf3558a0ad902b68feec7c6e27a27dfcde27801e14c332180c6ffe4f"
+    },
+    "human20|status": {
+     "before": "846888fc4d57778645fee70b75d245c9dd2a15d3ab2cc7475aa8ec271533d444",
+     "after": "42b08a3e63c6cde3e53893715b5653ddde983565e80cef7c795287868457dc81"
+    },
+    "human5|controlflow": {
+     "before": "836884366f2ea8deee4c3ad4bd5bb05f6e4db01626fc424251299c7d2def337e",
+     "after": "ded6e3f44f2e5f556e4156242e05d9c38b067c4ca77b2b1ac34bd637151b7fa0"
+    },
+    "human5|exprtrace": {
+     "before": "7af5b8fc0b30e2c6b2ff3d9f797cbb3476f6b1bd4f3cb78505e0ca3af6a855fd",
+     "after": "6b96d40349bf26ff70c457080026878c41d0f0e5bdd0ef1b3d7b45c98948af66"
+    },
+    "start|controlflow": {
+     "before": "f93689c13d1b73174164d479d5d7420bb60781db150394f9c273750a7d3a387e",
+     "after": "5b9549388d3c9d26124ac1d451c736e6adb14eb6ffb54f7a8d86eef65f21452a"
+    },
+    "start|exprtrace": {
+     "before": "c78a4d5827bd06cb10ba21033b46cdc80637703539aaa0f91bc0e0d5e8361098",
+     "after": "18dba280cc20d4b92b979801d518e72e45888da9eb870e1daa758ee7d3bd08a8"
+    },
+    "start|memory": {
+     "before": "4699ec35f61c4ddf3c8f460fb516b86809696af16aadcc16b463cda4aab036c9",
+     "after": "ca285f975e05c7ad404d8a5c7ee47962b515409c9016d8e36b56e348633faa45"
+    },
+    "start|state": {
+     "before": "3ba37251960f1ef2438d8c77fc805c2e683676487bfa0c7089f399ced1dce1a6",
+     "after": "c3974ff32abc89dc4ac23bd64bea669ad74c1987c752e893f9ef02d2b8294b66"
+    },
+    "start|trace": {
+     "before": "530e97859af1ecf4893186e1a7a019ec74fcbd6182004bc2ae28c62e857bce21",
+     "after": "e978389e52da1f792633d57abc4b00af77bab66c53ebcef5e3bd9aac93b376cc"
+    }
+   }
+  },
+  "js|article:09-fib.json": {
+   "why": "D-007・D-018〜022（ADR-106 の結果（5-4））",
+   "scenes": {
+    "start|memory": {
+     "before": "4699ec35f61c4ddf3c8f460fb516b86809696af16aadcc16b463cda4aab036c9",
+     "after": "a8903bd7256ab1aaee955dc0b9a776e8f531962b21cef682901aa39217d201f9"
+    },
+    "start|state": {
+     "before": "3ba37251960f1ef2438d8c77fc805c2e683676487bfa0c7089f399ced1dce1a6",
+     "after": "4332c8d9a9595fe4c9a68e73e53ffb67a967024775ec19d7bc7b0d20211bc31c"
+    }
+   }
+  },
+  "js|article:10-merge.json": {
+   "why": "D-007・D-018〜022（ADR-106 の結果（5-4））",
+   "scenes": {
+    "end|exprtrace": {
+     "before": "788f250a0346f384b53ef1b9d8fef0ffcc3179239a30400a2e25238d1c36c68f",
+     "after": "5f323c3e2c8788b18c07e875d8144b947c2a6b3102a2b20ecf46fe7bca2200be"
+    },
+    "expr3|exprtrace": {
+     "before": "823cd5096fc82fdc63fd727fa3ac4cb76760aec7314adae1ad2a0e7511ca2059",
+     "after": "9c47ad6ca8c42c9517524cfa97880c5ec4782f072d867dacfef3ae70988deb6b"
+    },
+    "human20|exprtrace": {
+     "before": "0a2d5776c524e9985b918f7db00a020bb1a30866900c1d9aa41ff92d9f604891",
+     "after": "1ff104d1ec6d232db994d76ed955d54414c7b6b72dacfed454304987075c115f"
+    },
+    "human5|exprtrace": {
+     "before": "823cd5096fc82fdc63fd727fa3ac4cb76760aec7314adae1ad2a0e7511ca2059",
+     "after": "9c47ad6ca8c42c9517524cfa97880c5ec4782f072d867dacfef3ae70988deb6b"
+    },
+    "start|exprtrace": {
+     "before": "788f250a0346f384b53ef1b9d8fef0ffcc3179239a30400a2e25238d1c36c68f",
+     "after": "5f323c3e2c8788b18c07e875d8144b947c2a6b3102a2b20ecf46fe7bca2200be"
+    },
+    "start|memory": {
+     "before": "4699ec35f61c4ddf3c8f460fb516b86809696af16aadcc16b463cda4aab036c9",
+     "after": "140081ca168d178facbb2e2f154d19b30a39dbee0f9db54ff7df16490b9dfa39"
+    },
+    "start|state": {
+     "before": "3ba37251960f1ef2438d8c77fc805c2e683676487bfa0c7089f399ced1dce1a6",
+     "after": "84776fd6194b3a6247f2dc351e58b414cd980486eddb7c0849ac1f40f498b7e4"
+    }
+   }
+  },
+  "js|article:11-nested.json": {
+   "why": "D-007・D-018〜022（ADR-106 の結果（5-4））",
+   "scenes": {
+    "end|exprtrace": {
+     "before": "3c3e7d326921f1c4018ec09abbe8486a45ec6a79e9efa5972e84db27cbed7872",
+     "after": "f293a8132d60aedcca514aabcc00031feb266190c93832b4b99b01770ab4c4ed"
+    },
+    "expr3|exprtrace": {
+     "before": "3c3e7d326921f1c4018ec09abbe8486a45ec6a79e9efa5972e84db27cbed7872",
+     "after": "f293a8132d60aedcca514aabcc00031feb266190c93832b4b99b01770ab4c4ed"
+    },
+    "human20|exprtrace": {
+     "before": "3c3e7d326921f1c4018ec09abbe8486a45ec6a79e9efa5972e84db27cbed7872",
+     "after": "f293a8132d60aedcca514aabcc00031feb266190c93832b4b99b01770ab4c4ed"
+    },
+    "human5|exprtrace": {
+     "before": "3c3e7d326921f1c4018ec09abbe8486a45ec6a79e9efa5972e84db27cbed7872",
+     "after": "f293a8132d60aedcca514aabcc00031feb266190c93832b4b99b01770ab4c4ed"
+    },
+    "start|exprtrace": {
+     "before": "3c3e7d326921f1c4018ec09abbe8486a45ec6a79e9efa5972e84db27cbed7872",
+     "after": "f293a8132d60aedcca514aabcc00031feb266190c93832b4b99b01770ab4c4ed"
+    },
+    "start|memory": {
+     "before": "4699ec35f61c4ddf3c8f460fb516b86809696af16aadcc16b463cda4aab036c9",
+     "after": "7694bc798c9f10aa9b49186e406ac65ac389bd287e09331b564c0ebe284d1dc2"
+    },
+    "start|state": {
+     "before": "3ba37251960f1ef2438d8c77fc805c2e683676487bfa0c7089f399ced1dce1a6",
+     "after": "609f5b33b65ff03ec380ffc968c65574a28bcd8ff6ee8482588c9f2e828c0d0b"
+    },
+    "start|trace": {
+     "before": "17d8504ecf318dba0c5da477c04083d7a1a82d8afe0b88b47d64987fbd0729e6",
+     "after": "dacf9547e3a818415f6efa497b5470288571a2a4eeafe906ed477fb95d199260"
+    }
+   }
+  },
+  "js|article:11-param.json": {
+   "why": "D-007・D-018〜022（ADR-106 の結果（5-4））",
+   "scenes": {
+    "end|exprtrace": {
+     "before": "3558da36c4e27819b75db64df20793ef3101e5e0476f4eecd5627fa6abaf2f75",
+     "after": "1eb7d805e31eda5485f6427f8e6e6ae895a303376731ed571260122b2744aaf2"
+    },
+    "expr3|exprtrace": {
+     "before": "75efe47991660a8c790c72dd87c4fd8ca4fd3cf489a667fbdaeb2ebcda4f70bc",
+     "after": "3fe6b8a5697a1d248d378bdc8087046eb191714c4f24a128a24abefe37b5afb1"
+    },
+    "human20|exprtrace": {
+     "before": "3558da36c4e27819b75db64df20793ef3101e5e0476f4eecd5627fa6abaf2f75",
+     "after": "1eb7d805e31eda5485f6427f8e6e6ae895a303376731ed571260122b2744aaf2"
+    },
+    "human5|exprtrace": {
+     "before": "fff6a233f526b61c483a1b131f8d7e649b512e147eff6b8c0db295e912a86511",
+     "after": "70965bbdc3bfb1642724c6cf005974d7d0c335d16f3797e784bc7a88a5e2f79a"
+    },
+    "start|exprtrace": {
+     "before": "3558da36c4e27819b75db64df20793ef3101e5e0476f4eecd5627fa6abaf2f75",
+     "after": "1eb7d805e31eda5485f6427f8e6e6ae895a303376731ed571260122b2744aaf2"
+    },
+    "start|memory": {
+     "before": "4699ec35f61c4ddf3c8f460fb516b86809696af16aadcc16b463cda4aab036c9",
+     "after": "823b6f6d4282bfd9cdcc566eacf5c49a067dcd568581c5b6aa804f56c893c769"
+    },
+    "start|state": {
+     "before": "3ba37251960f1ef2438d8c77fc805c2e683676487bfa0c7089f399ced1dce1a6",
+     "after": "338939b451573c3c736790b3a7d9dc1dd377aa27bb698451d16350d70e156bab"
+    },
+    "start|trace": {
+     "before": "b47506ef4a9ebe511de9d85fce1cbf1a61dac499abc99691488bce5ee6604900",
+     "after": "b1bb3bdb705182f6cb389580e28bef23d09bd4772a08eaa215c2660ba4cfcdc2"
+    }
+   }
+  },
+  "js|article:11-share.json": {
+   "why": "D-007・D-018〜022（ADR-106 の結果（5-4））",
+   "scenes": {
+    "end|exprtrace": {
+     "before": "d46802a21981d8c10f6ac3a65cc3b4103afe185da1e0dce7001916057f9d162f",
+     "after": "1a2b2261d8c44f34c9695a0cbd86340be479f0456379afcc727220a4c0786b1f"
+    },
+    "expr3|exprtrace": {
+     "before": "fcc685195d3cb84b79766f670853c1c3aeb515e684c5e74e362ce15b2c68a651",
+     "after": "402acf60ebaf693ead2461a3fcf5326738e845e6131e2c2fdd3a312111775489"
+    },
+    "human20|exprtrace": {
+     "before": "d46802a21981d8c10f6ac3a65cc3b4103afe185da1e0dce7001916057f9d162f",
+     "after": "1a2b2261d8c44f34c9695a0cbd86340be479f0456379afcc727220a4c0786b1f"
+    },
+    "human5|exprtrace": {
+     "before": "a35ab3d688574f54f668b43047c4ccd99f1d99f67a9e585711bae0cfd836eafa",
+     "after": "01cdad2cdaa54d092ccfee6dcddfe1cfd64e12b821b68efc2f3932ec5804bf55"
+    },
+    "start|exprtrace": {
+     "before": "d46802a21981d8c10f6ac3a65cc3b4103afe185da1e0dce7001916057f9d162f",
+     "after": "1a2b2261d8c44f34c9695a0cbd86340be479f0456379afcc727220a4c0786b1f"
+    },
+    "start|memory": {
+     "before": "4699ec35f61c4ddf3c8f460fb516b86809696af16aadcc16b463cda4aab036c9",
+     "after": "bc2e885bd02a92f819dc583e844ecb464d4c2f30292fbe85872c6df3e792c293"
+    },
+    "start|state": {
+     "before": "3ba37251960f1ef2438d8c77fc805c2e683676487bfa0c7089f399ced1dce1a6",
+     "after": "374e72ef4c2a7496415bab00cd72acda479f228d9c90ad930879908ffb9d73a0"
+    },
+    "start|trace": {
+     "before": "e242cc70f2ec9ee6e89ae9e3767b6ca067c2261d6a71faa31a488b20d7c2ba0d",
+     "after": "1e65a41e0dd72859cf686c00e7b14821bf1f925343772fca0468e721fe249434"
+    }
+   }
+  },
+  "js|article:12-list.json": {
+   "why": "D-007・D-018〜022（ADR-106 の結果（5-4））",
+   "scenes": {
+    "end|exprtrace": {
+     "before": "a3219da58ad7c5a0756f1fea1406ad180fe83624103d7d340531952e2171d4b5",
+     "after": "61015e078d979c57b7fe94a2d33796718b714d1e600327419db4bee6faf81d4f"
+    },
+    "expr3|exprtrace": {
+     "before": "52cf6a366c4bef9c849e71bdbeb7b46055c74d040b6993565ea4b238628e8a75",
+     "after": "d604ef6ad29dd6ab907a7ada6c1311c1491b1bebc53a00de7c099c1a53abbdf4"
+    },
+    "human20|exprtrace": {
+     "before": "c7f065a6e89ed57832bf8a4f3769d506d79cab0155094089a258f3e41a973786",
+     "after": "27d994331f843ee082c1abaeed532e3917ffa451a4b203cf6362868966364452"
+    },
+    "human5|exprtrace": {
+     "before": "de3e726b57db839c7acf617536401e16b80108f761bb7ca1d6c7f74f471db32f",
+     "after": "ba8a9d472da6d87e646e824a2b0b40b555ab044ae16a60af3bf912f4ee66423b"
+    },
+    "start|exprtrace": {
+     "before": "a3219da58ad7c5a0756f1fea1406ad180fe83624103d7d340531952e2171d4b5",
+     "after": "61015e078d979c57b7fe94a2d33796718b714d1e600327419db4bee6faf81d4f"
+    },
+    "start|memory": {
+     "before": "4699ec35f61c4ddf3c8f460fb516b86809696af16aadcc16b463cda4aab036c9",
+     "after": "1c5d6b0010d2fd579486ce3ac074a00d43d2027fe2f7536a3814d7792a3f1073"
+    },
+    "start|state": {
+     "before": "3ba37251960f1ef2438d8c77fc805c2e683676487bfa0c7089f399ced1dce1a6",
+     "after": "2b87e1999c80ec80a1e11f7906cad1f90d22bc5a16c9da75f3da8d2d5ac5cf56"
+    },
+    "start|trace": {
+     "before": "022195355d4af5d1635f2d9cb841e18a35a894ef7e830f0bc4add3c02f0ecc2c",
+     "after": "829107242ee130566c6fdb436055a16311b7bde21a06a2b227a27791487aa4a0"
+    }
+   }
+  },
+  "cpp|36_map": {
+   "why": "ADR-106 の結果（5-4）：pair<int, string>・Stack<int> のエスケープ（画面 ccb5ae2。これまで <…> が HTML のタグとして壊れていた）",
+   "scenes": {
+    "end|exectrace": {
+     "before": "1f52a179d23c39291fa215300f0a3a0f5bb50122f02a06c24ac9a51844865c20",
+     "after": "a33f858489d12dd2dd3f8944550c458fc9dc9687389011923c8444ba3d564c2d"
+    },
+    "end|trace": {
+     "before": "903d0b479ba0f9300c5a00639e8551d61c7d14def7c495f786cddf0b05f67544",
+     "after": "35626746de52c9f2d0e8dddeaa48d35deecdb1b78b5cba17c27c88dd4f380a8e"
+    },
+    "expr3|exectrace": {
+     "before": "3b535f2700b2c2576f84ebcd7df1564a26be595c1febabe1939f744c5c1ee36a",
+     "after": "3d7f885fd39bfb7c81ffd525f181b48da89882f92ef5bfa2bbda75637a0fb1aa"
+    },
+    "human20|exectrace": {
+     "before": "1a55d5fe859dea48d26be4c880b11aaf4014d3febca8b3ba3009d03b825817c3",
+     "after": "cb7f704037673b0e63ee686a434e5743020486e8180d272c5bced49c6fe97e63"
+    },
+    "human5|exectrace": {
+     "before": "4b3e4426aaacd8eda3dc75bbc20874afe6418958df69b4fcf80d348c1cd51d99",
+     "after": "fa9272cfa657683fdeba3d10df1a389bfb56cb3d6edb9a63a7048e6685af23c0"
+    },
+    "start|exectrace": {
+     "before": "6f2eb1417f34a114d413a952502f04cfc7364f06b9fa740839fcc22a73378f68",
+     "after": "01383132373c094a9e9c657e8f58d1e45ed3bd70f55d378cd08ca4bbf354f16d"
+    }
+   }
+  },
+  "cpp|43_templates": {
+   "why": "ADR-106 の結果（5-4）：pair<int, string>・Stack<int> のエスケープ（画面 ccb5ae2。これまで <…> が HTML のタグとして壊れていた）",
+   "scenes": {
+    "end|exectrace": {
+     "before": "bf582436533315b04f4cd14c5a511840f8d7027ccd5782472ccb09a9113bacb9",
+     "after": "2377ee8f1aa78660c30d48794a2c5dfd2bfeb07afffd12cfe36c97d50d01bd37"
+    },
+    "end|trace": {
+     "before": "25c34a11fc18607ed9ba154f14b40d667bf360e47081c215cd7daea17d3e09fd",
+     "after": "0886a501881a7ebacf34b9288914d0162df48e5659f83ada31c9955d7c1756f8"
+    },
+    "expr3|exectrace": {
+     "before": "27de02298a8d29a5fbdb7b94f9e90c638e4f96ddb3e840349f94bcd205a4c000",
+     "after": "cd646e31bbb4742b4724136fab47d933ea0dbb27f9c30d044ba4c2170c009d32"
+    },
+    "human20|exectrace": {
+     "before": "340e3615d6b85b1814e20257036375848a4187c3540ad36f7c4214c9f298e6cd",
+     "after": "2fddbdcd09c5de6cb87752dbf4518062d2bfbaae5f896cc45e44313ca8dce3b9"
+    },
+    "human5|exectrace": {
+     "before": "27de02298a8d29a5fbdb7b94f9e90c638e4f96ddb3e840349f94bcd205a4c000",
+     "after": "cd646e31bbb4742b4724136fab47d933ea0dbb27f9c30d044ba4c2170c009d32"
+    },
+    "start|exectrace": {
+     "before": "5a60fa9dc6bb8d6dede61c1527a94bf8c9ee8578c64ff38fbce6b18b0d8671ce",
+     "after": "23d6180dc3e0b729c1a1203ae9ec921c49e530d56efaf1b4de2f11d36c81ab64"
+    }
+   }
+  }
+ }
+}

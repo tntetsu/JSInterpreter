@@ -109,6 +109,15 @@ const MUTATIONS = [
     from: '    last.loc = prev.pausedAt;\n', to: '', test: 'tests/engine-eval.test.js' },
   { name: 'ADR-106：ジェネレーターが yield* で止まったときに、yield* の場所を流れに書かない', file: 'src/engine/generators.js',
     from: '      st.flow.pausedAt = r && !r.done && r.op.raw ? r.op.loc : null;', to: '      st.flow.pausedAt = null;', test: 'tests/engine-eval.test.js' },
+  // 画面の比べの認めた違いの一覧（HAR-005）
+  { name: 'HAR-005：認めた違いの後の表示を見ない（認めた違いに別の変化が混ざっても通す）', file: 'scripts/lib/siblings.mjs',
+    from: ' && s.before === d.before && s.after === d.after;', to: ' && s.before === d.before;', test: 'tests/siblings.test.js' },
+  { name: 'HAR-005：別の相手（タグ）の一覧も使う', file: 'scripts/lib/siblings.mjs',
+    from: '  const entry = accepted?.base === base ? accepted.entries?.[key] : undefined;', to: '  const entry = accepted?.entries?.[key];', test: 'tests/siblings.test.js' },
+  { name: 'HAR-005：理由のない一覧の題材も通す', file: 'scripts/lib/siblings.mjs',
+    from: '    return Boolean(entry?.why) && s !== undefined', to: '    return s !== undefined', test: 'tests/siblings.test.js' },
+  { name: 'HAR-005：印の対象にエンジンと一覧を入れない（エンジンを変えても印が古くならない）', file: 'scripts/harness-stamp.mjs',
+    from: '  const { repo, paths, also = [] } = TARGETS[name];', to: '  const { repo, paths } = TARGETS[name]; const also = [];', test: 'tests/siblings.test.js' },
   // 5-4（画面を比べて見つけた違い。ADR-106 の決定 13・14）
   { name: 'ADR-106：文のイベントに終わりの位置を残す（画面が文の全体を強調する）', file: 'src/engine/debugger.js',
     from: '    if (NO_END.has(node.type)) ev.end = null;\n', to: '', test: 'tests/engine-values.test.js' },

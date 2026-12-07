@@ -139,5 +139,7 @@ Phase 5 では、JSVisualizer の作業ブランチ（`feature/multilang`）の 
   比べて見つけた新しく作った所の誤りは直した：文の全体の強調・Program の行（決定 13）、かっこで囲んだ式から始まる式の範囲が acorn と違い、式のビューの強調がかっこの途中から始まる
   （`parse.js` の `parenRange`。`tests/engine-parse.test.js` で acorn と範囲を比べる）、メソッドの中の `this`・クラスの中の名前（決定 14）、
   呼び出しツリーの `→ {}`（決定 13）、式のビューの宣言の前の `let` の欄が空（`../JSVisualizer-multilang/src/views/expr-trace/index.js` の `varCell`。「—」にした）
-- **まだ**：CppVisualizer の印（`.harness/siblings.json`）は、ほかの言語の画面が前のタグとまったく同じときだけ書ける。今回は Java・Go に意図した違いがあり、
-  JS も前のタグとは必ず違うので、そのままでは印が書けない。5-5（タグ）の前に、印の扱い（比べる相手の取り方）を田中さんと決める
+- **印の扱い**（田中さんが案 1 を選んだ）：CppVisualizer の印は、ほかの言語の画面が前のタグとまったく同じときだけ書けるので、意図した違いがあると書けない。
+  そこで、このリポジトリに `scripts/check-siblings.mjs` を作り、**認めた違いの一覧**（`scripts/siblings-accepted.json`。前と後の表示のハッシュと理由）に
+  載った違いだけなら印を書くようにした（HAR-005。CppVisualizer への写しは台帳 XR-038）。C++ も比べ、`36_map`・`43_templates` の `pair<int, string>`・`Stack<int>` が
+  正しく出るようになった違い（Java と同じエスケープの直し）を一覧に入れた。一覧は JS 48 本・Go 4 本・Java 2 本・C++ 2 本

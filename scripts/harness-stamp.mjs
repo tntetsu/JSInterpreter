@@ -27,21 +27,27 @@ export const TARGETS = {
   // npm run test:dom：画面の回帰（エンジン・言語プロファイル・サンプルの表示）
   'test-dom': { repo: ROOT, paths: ['src', 'samples', 'scripts/build.mjs'] },
   // scripts/check-siblings.mjs：画面（JSVisualizer の作業ブランチ）を変えても、JS・Python・Java の画面が変わらない
-  siblings: { repo: JSV, paths: ['src', 'web/index.html', 'web/style.css'] },
+  // scripts/check-siblings.mjs：画面（JSVisualizer の作業ブランチ）にタグを付ける前に、6 つの言語の画面の違いがすべて認めた違い（HAR-005）。
+  // JS の画面は新しいエンジンでも変わるので、エンジン（src/engine・src/core）と認めた違いの一覧も対象（also）
+  siblings: { repo: JSV, paths: ['src', 'web/index.html', 'web/style.css'],
+    also: [{ repo: ROOT, paths: ['src/engine', 'src/core', 'scripts/siblings-accepted.json', 'scripts/check-siblings.mjs', 'scripts/lib/siblings.mjs'] }] },
 };
 
 export const stampDir = () => process.env.HARNESS_STAMP_DIR ?? join(ROOT, '.harness');
 
 /** 対象のファイルの中身のハッシュ */
 export function hashOf(name) {
-  const { repo, paths } = TARGETS[name];
-  const files = execFileSync('git', ['-C', repo, 'ls-files', '-co', '--exclude-standard', '--', ...paths], { encoding: 'utf8' })
-    .split('\n').filter(Boolean).sort();
+  const { repo, paths, also = [] } = TARGETS[name];
   const h = createHash('sha256');
-  for (const f of [...new Set(files)]) {
-    const p = join(repo, f);
-    if (!existsSync(p)) continue;   // 消したが git にまだ記録していないファイル
-    h.update(f).update('\0').update(readFileSync(p)).update('\0');
+  for (const [i, part] of [{ repo, paths }, ...also].entries()) {
+    const files = execFileSync('git', ['-C', part.repo, 'ls-files', '-co', '--exclude-standard', '--', ...part.paths], { encoding: 'utf8' })
+      .split('\n').filter(Boolean).sort();
+    if (i > 0) h.update(`\0part${i}\0`);
+    for (const f of [...new Set(files)]) {
+      const p = join(part.repo, f);
+      if (!existsSync(p)) continue;   // 消したが git にまだ記録していないファイル
+      h.update(f).update('\0').update(readFileSync(p)).update('\0');
+    }
   }
   return h.digest('hex');
 }
