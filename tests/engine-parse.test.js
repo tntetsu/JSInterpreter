@@ -1212,6 +1212,24 @@ test('P3-002：クラスの constructor は、ジェネレーター・getter／s
   }
 });
 
+test('P5-006：constructor にできない修飾は、本物と同じく名前の所で止まる（名前より後の Lezer の誤り・後の行の誤りより先。前の誤りは前のまま）', () => {
+  for (const src of [
+    // 名前より後の、Lezer の誤り（後の行・同じメソッドの引数と本体・後の要素）
+    'class A { *constructor() {} }\nlet = = 1;', 'class A { async constructor() {} }\n)', 'class A { get constructor() {} }\nfoo(;', 'class A { set constructor(v) {} }\n1 +;',
+    'class A {\n *constructor() {}\n}\nclass B { x y }', 'class A { *constructor() { ) } }', 'class A { *constructor( }', 'class A { *constructor\n',
+    'class A { *constructor() {} m() { a b } }', 'class A { get constructor() { return 1 } x( }',
+    'class A { m() {} async *"constructor"() {} }\n)', "class A { get 'constructor'() {} }\n)", 'let x = class { set constructor(v) {} }\n1 +;',
+    // 名前より前の誤りは、そちらが先（本物と同じ）
+    '1 +;\nclass A { *constructor() {} }', 'const a = `\\x`; class A { *constructor() {} }\n)',
+    // constructor でないもの（static・計算した名前・改行で分かれた async）は、後の誤りのまま
+    'class A { static *constructor() {} }\n)', "class A { ['constructor']() {} }\n)", 'class A { async\nconstructor() {} }\n)', 'class A { constructor() {} }\n)',
+  ]) {
+    const real = nodeCheck(src);
+    assert.ok(real, `本物は誤りにする：${JSON.stringify(src)}`);
+    assert.throws(() => parse(src), (e) => e instanceof JSSyntaxError && e.loc.line === real.line && e.messageEn === real.message && e.message !== e.messageEn, JSON.stringify(src));
+  }
+});
+
 test('かっこで囲んだ式を被演算子にする式は、acorn と同じく、かっこから始まる（画面の式のビューの強調が、かっこの途中から始まらない。ADR-106 の結果（5-4））', async () => {
   const acorn = await import('acorn');
   for (const src of [

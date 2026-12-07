@@ -893,6 +893,30 @@ function superWord(tree, src, upTo = Infinity) {
 }
 
 /**
+ * P5-006：constructor にできない修飾（`*constructor`・`async constructor`・`get constructor`・`set constructor`）。本物（V8）は名前を読んだ所で止まるので、
+ * 名前より後の Lezer の誤り（引数・本体・後の行）より先に出す。名前の位置と文面（最初の 1 つ。名前が upTo より前のもの。なければ null）。
+ * static の付いたもの・計算した名前（`[ 'constructor' ]`）は constructor ではない。文面は Converter の classItem と同じ
+ */
+function badConstructor(tree, src, upTo = Infinity) {
+  let found = null;
+  tree.iterate({
+    to: upTo,
+    enter(n) {
+      if (found !== null) return false;
+      if (n.name !== 'MethodDeclaration') return;
+      const mods = new Set();
+      let key = n.node.firstChild;
+      while (key && ['static', 'async', 'get', 'set', 'Star'].includes(key.name)) { mods.add(key.name); key = key.nextSibling; }
+      if (!key || mods.has('static') || key.from >= upTo || !(key.name === 'PropertyDefinition' || key.name === 'String') || !CONSTRUCTOR.has(src.slice(key.from, key.to))) return;
+      if (mods.has('Star')) found = { at: key.from, ja: 'クラスの constructor は、ジェネレーター（*constructor）にできません', en: 'Class constructor may not be a generator' };
+      else if (mods.has('get') || mods.has('set')) found = { at: key.from, ja: 'クラスの constructor は、get・set（アクセサー）にできません', en: 'Class constructor may not be an accessor' };
+      else if (mods.has('async')) found = { at: key.from, ja: 'クラスの constructor は、async にできません', en: 'Class constructor may not be an async method' };
+    },
+  });
+  return found;
+}
+
+/**
  * P2-024：宣言していない private の名前（`o.#a`・`#a in o`）。本物（V8）は `Private field '#a' must be declared in an enclosing class`（使った所の行）。
  * 本物が気づく所（order）：クラスの外で使ったものは、使った所。クラスの中で使ったものは、いちばん外のクラスの終わり
  * （後に宣言した名前・外のクラスで宣言した名前も使えるので、クラスを読み終えてから、まだ見つからない最初のものを出す）。
@@ -2216,7 +2240,9 @@ function parseSource(source) {
     const esc = templateEscape(tree, source, sup?.at ?? word?.at ?? jump?.at ?? redecl?.at ?? limit);
     // 誤りより前の、for-of の左辺の async・let（`for (let.x of a) +;` は、本物が let で止める）
     const ofWord = forOfLeftWords(tree, source, esc?.at ?? sup?.at ?? word?.at ?? jump?.at ?? redecl?.at ?? limit);
-    const stop = ofWord?.at ?? esc?.at ?? sup?.at ?? word?.at ?? jump?.at ?? redecl?.at ?? limit;
+    // 誤りより前の、constructor にできない修飾（`*constructor( }` は、本物が名前で止める）
+    const ctor = badConstructor(tree, source, ofWord?.at ?? esc?.at ?? sup?.at ?? word?.at ?? jump?.at ?? redecl?.at ?? limit);
+    const stop = ctor?.at ?? ofWord?.at ?? esc?.at ?? sup?.at ?? word?.at ?? jump?.at ?? redecl?.at ?? limit;
     // 誤りより前に本物が気づく、宣言していない private の名前（`o.#a; 1 +;` は、本物が #a で止める）
     const priv = privateName(tree, source, stop);
     for (const [from] of [...targets].sort((a, b) => a[0] - b[0])) {
@@ -2231,6 +2257,7 @@ function parseSource(source) {
     const pm = positions(source);
     if (open !== null) throw Object.assign(new JSSyntaxError('文字列が閉じていません（同じ行のうちに、引用符で閉じます）', pm.loc(open), 'Invalid or unexpected token'), { openString: open });
     if (priv !== null) throw new JSSyntaxError(priv.ja, pm.loc(priv.at), priv.en);
+    if (ctor !== null) throw new JSSyntaxError(ctor.ja, pm.loc(ctor.at), ctor.en);
     if (ofWord !== null) throw new JSSyntaxError(ofWord.ja, pm.loc(ofWord.at), ofWord.en);
     if (esc !== null) throw new JSSyntaxError(esc.ja, pm.loc(esc.at), esc.en);
     if (sup !== null) throw new JSSyntaxError(sup.ja, pm.loc(sup.at), sup.en);
