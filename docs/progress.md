@@ -86,7 +86,7 @@ Phase 0 の 30 件（`scripts/spike/syntax-errors.mjs`）のうち、本物（No
 
 [phase5-report.md](phase5-report.md) の 4 節（Phase 3・4 の報告書の残りを含む）から、このリポジトリの中で済み、本物と比べて確かめられるものを項目にした。
 どの項目も、本物と比べる例を先に書く。今の JS 版・共通コア・画面（`../JSVisualizer-multilang`）は変えない。画面の出し口（`src/engine/values.js` の `describeValue`・`flowOf`）の答えの形は変えない（ADR-106 の決定 1・2）。
-項目にしなかったもの：記録の写しを深さに比例しない形にする（共通コア）、PyVisualizer の同じ抜けを見る（ほかのリポジトリ）、保存したトレース（`fromTrace`）の値の見分け（画面が使うようになったら決める）、
+項目にしなかったもの：記録の写しを深さに比例しない形にする（共通コア）、PyVisualizer の同じ抜けを見る（ほかのリポジトリ。12-07 に見て、あったので台帳 XR-040）、保存したトレース（`fromTrace`）の値の見分け（画面が使うようになったら決める）、
 `with`・`eval`・`Function`・`import()`（D-013。作るかを田中さんと決める）、組み込みの引数の確かめの文面（ブラウザごとに違い、Node では確かめられない）。
 
 - [ ] P5-001 async ジェネレーターの中の `yield*`（D-013。今は UnsupportedError）：内側の async 反復子（async ジェネレーター・`Symbol.asyncIterator` を持つ物・同期の反復子の包み）を 1 つずつ待って進め、`next(v)`・`throw(e)`・`return(v)` を内側へ渡す（内側に `throw` がなければ `return()` を待ってから TypeError）。内側の async ジェネレーターは別の流れにして外側の流れの上につなげる（P3-001 と同じ）。止まった外側の流れの行は `yield*` の行（ADR-106 の決定 11）。D-013 から「async ジェネレーターの中の `yield*`」を外す — 例が本物と同じ出力・例外（順を含む。`tests/engine-eval.test.js` の `same`）、流れの欄で内側が外側につながる（試した回数: 0）
