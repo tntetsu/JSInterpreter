@@ -7,7 +7,7 @@
  * 足りないものがあれば終了コード 1。
  */
 import { execFileSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 const ROOT = resolve(new URL('..', import.meta.url).pathname);
@@ -23,8 +23,10 @@ const check = (label, ok, fix = '') => {
 };
 
 // 本物（比較の正解。docs/start-plan.md）：Node と、変数の状態を読むインスペクター（node:inspector）
-const nodeMajor = Number(process.versions.node.split('.')[0]);
-check(`Node.js ${process.versions.node}（22 以上。CI と同じ。比較の正解もこの Node）`, nodeMajor >= 22, 'Node.js 22 を入れる');
+// 版は .node-version の 1 か所で決め、CI も同じ版で流す。パッチ版が違うだけで V8 の例外の文面が変わる（HAR-004）
+const pinned = readFileSync(join(ROOT, '.node-version'), 'utf8').trim();
+check(`Node.js ${process.versions.node}（.node-version の ${pinned} と同じ。CI と同じ。比較の正解もこの Node）`, process.versions.node === pinned,
+  `Node.js ${pinned} を入れる（nvm install ${pinned}）。版を上げるなら .node-version を変え、比べるテストを流し直す`);
 let inspectorOk = false;
 try { inspectorOk = typeof (await import('node:inspector')).Session === 'function'; } catch { /* ない */ }
 check('node:inspector（本物の変数の状態を読む。Delve・gdb・JDI に当たる）', inspectorOk, 'インスペクターつきの Node を入れる');

@@ -39,6 +39,7 @@ Cpp-HAR-001〜035 のうち、画面の道具に付いたもの（Cpp-HAR-004 �
 | [001](HAR-001-ci-checkout-is-protected-name.md) | CI の取り出し先が `…/JSInterpreter/JSInterpreter` で、運用中の master を守る hook が自分自身を止めた（最初の CI） | `ci-js-lezer.yml` の取り出し先・`protect-production.py` が自分のリポジトリを守る対象に入れない・`tests/harness.test.js`・わざと壊す確認（mutation）に 2 通り | 済み |
 | [002](HAR-002-loop-dir-not-allowed-at-root.md) | ループの 1 回目：直下に置くもののテストが `.loop/` を許さず、`npm test` が必ず落ちて人に返った（写すときに GoVisualizer との差を見なかった） | `tests/harness.test.js` の許す一覧に `.loop`・1 回分の指示に一時ファイルの置き場所 | 済み |
 | [003](HAR-003-recorded-compare-too-slow-for-mutation.md) | 本物と比べるテスト（`compareTest`）が毎回記録して動かし、深い再帰の例で `engine-eval.test.js` が 8 分。わざと壊す確認（mutation）がループの時間に収まらず、P4-005 が人に返った | `tests/tools/next-js.js` の `runPlain`（記録しないで比べる）・小さな例は記録しても同じことを確かめる | 済み |
+| [004](HAR-004-ci-failed-only-on-ci.md) | 手元では通るのに CI だけで 18 回落ち続けた（`.gitignore` の生成物を指す文書・CI の Node のパッチ版が手元と違い V8 の文面が変わった）。わざと壊す確認（mutation）の一時的な作業ツリーが SIGKILL で /tmp に 18 個残った | `tests/docs.test.js`（無視されるパスを除く・`.node-version` の版で流す）・`.node-version` と CI の `node-version-file`・`npm run doctor`・`mutation-check.mjs` の `staleMutationDirs` | 済み |
 
 ## エージェントが使う道具
 

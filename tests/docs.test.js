@@ -76,7 +76,19 @@ test('CLAUDE.md・docs/ の文書が指す、このリポジトリのファイ�
       if (!existsSync(join(ROOT, p)) && !planned.has(p) ) missing.push(`${f} → ${p}`);
     }
   }
-  assert.deepEqual(missing, []);
+  // .gitignore で外した生成物（tests/.cache/ など）は、手元では作られていても、CI の取り出しにはない。在るかどうかでなく、
+  // 無視されることを確かめる（手元だけで通り、CI で落ち続けた。HAR-004）。ない場所のディレクトリは末尾の / でしか当たらない
+  const ignored = (p) => [p, `${p}/`].some(q => {
+    try { execFileSync('git', ['check-ignore', '-q', q], { cwd: ROOT }); return true; } catch { return false; }
+  });
+  assert.deepEqual(missing.filter(m => !ignored(m.split(' → ')[1])), []);
+});
+
+test('HAR-004：本物（比較の正解）の Node の版は .node-version の 1 か所で決め、CI も手元もその版で流す', () => {
+  const pinned = read('.node-version').trim();
+  assert.match(pinned, /^\d+\.\d+\.\d+$/, '.node-version はパッチ版まで書く（22 だけだと CI が新しいパッチ版になる）');
+  assert.match(read('.github/workflows/ci-js-lezer.yml'), /node-version-file: JSInterpreter-lezer\/\.node-version/);
+  assert.equal(process.versions.node, pinned, `この Node（${process.versions.node}）は .node-version と違う。V8 の文面が変わり、比べるテストの正解が変わる（npm run doctor）`);
 });
 
 test('ハーネスの記録（HAR）は、すべて索引に載っている', () => {

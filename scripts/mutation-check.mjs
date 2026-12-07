@@ -22,7 +22,7 @@ import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { cpus, tmpdir } from 'node:os';
 import { stampDir } from './harness-stamp.mjs';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { overlayFiles } from './lib/worktree-overlay.mjs';
 
 const ROOT = resolve(new URL('..', import.meta.url).pathname);
@@ -263,6 +263,20 @@ export function selectStale(list, keys, { files = null, root = ROOT } = {}) {
   return list.filter(m => (!files || touches(m, files)) && keys[m.name] !== mutationKey(m, root));
 }
 
+/**
+ * 前の回が残した一時的な作業ツリー（HAR-004）。SIGKILL（裏の時間切れなど）で止められると exit の片付けが動かず、/tmp に残る（18 個残っていた）。
+ * 名前に作ったプロセスの番号を入れ、その番号のプロセスがもういない（または番号のない古い名前の）ものを、起動のときに片付ける
+ * @param {string} porcelain git worktree list --porcelain の出力
+ * @param {(pid: number) => boolean} alive
+ */
+export function staleMutationDirs(porcelain, alive) {
+  return [...porcelain.matchAll(/^worktree (.+)$/gm)].map(m => m[1]).filter(dir => {
+    const m = basename(dir).match(/^jsl-mutation-(?:(\d+)-)?/);
+    return m && !(m[1] && alive(Number(m[1])));
+  });
+}
+const isAlive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
+
 export function readMutationStamp() {
   try { return JSON.parse(readFileSync(STAMP(), 'utf8')); } catch { return { keys: {} }; }
 }
@@ -306,6 +320,10 @@ async function main() {
   // 一時的な作業ツリー：HEAD に、今の作業中の変更（追跡中・未追跡）を重ねる
   const git = (...a) => execFileSync('git', a, { cwd: ROOT, encoding: 'utf8' });
   const overlay = overlayFiles(ROOT);
+  for (const dir of staleMutationDirs(git('worktree', 'list', '--porcelain'), isAlive)) {
+    try { git('worktree', 'remove', '--force', dir); } catch { rmSync(dir, { recursive: true, force: true }); }
+  }
+  git('worktree', 'prune');
   const dirs = [];
   process.on('exit', () => {
     for (const p of running) p.kill('SIGKILL');
@@ -315,7 +333,7 @@ async function main() {
   for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(s, () => process.exit(130));
   const running = new Set();
   for (let w = 0; w < jobs; w++) {
-    const dir = mkdtempSync(join(tmpdir(), 'jsl-mutation-'));
+    const dir = mkdtempSync(join(tmpdir(), `jsl-mutation-${process.pid}-`));
     git('worktree', 'add', '--detach', dir, 'HEAD');
     dirs.push(dir);
     for (const f of overlay.copy) {

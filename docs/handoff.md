@@ -11,6 +11,9 @@
 - **Phase 4 を閉じた**（人のセッション、12-07。田中さんの依頼）：報告書 [phase4-report.md](phase4-report.md)・開発計画の表（4 は済み）・CLAUDE.md のステータス・
   ADR-105 の決定 7 の文言（ジョブから出た例外は作った行。P4-004）と「結果（Phase 4 を閉じた時点）」。**閉じるコミット a686a47 まで push した**（田中さんの許可）
 - ループの 11〜13 回目（記録 0040〜0046）で P4-001〜007 を済ませた（約 236 分・約 14.6 ドル。人に返したのは P4-004・P4-005 の 2 回で、どちらも確認の時間が原因）
+- **CI が 12-05 の 732539e から 18 回落ち続けていたのを直した**（HAR-004。CppVisualizer のセッションの指摘、12-07）：`tests/.cache/`（生成物）を指す文書のテストと、CI の Node が `'22'` で v22.23.5（手元は v22.23.1）になり V8 の文面が変わった P2-108。
+  本物の Node の版は **`.node-version`（22.23.1）の 1 か所で決める**（CI・`npm run doctor`・`tests/docs.test.js` が見る。手元の Node を上げるときは `.node-version` を変えて比べるテストを流し直す）。
+  わざと壊す確認（mutation）が SIGKILL で残した `/tmp/jsl-mutation-*` 18 個を片付け、起動のときに前の回の残りを片付けるようにした。**push の後の CI の結果を見る**
 - **わざと壊す確認（mutation）**：HAR-003（比べるテストを記録しないで動かす。`engine-eval.test.js` 500 秒 → 19 秒）と、Cpp-HAR-036 の写し（台帳 XR-034。ふだんは壊すファイルかテストのファイルが変わった通りだけ、
   全部 `-- --all` は高々 1 日 1 回人の手で。1 日たったら SessionStart の hook が知らせる）。P4-006 は 12 分で済んだ（P4-001・P4-002 は 40 分前後）
 - ループ：仕様 [loops/README.md](loops/README.md)・指示 [loops/prompt.md](loops/prompt.md)・[loops/inbox.md](loops/inbox.md)（「まだ」はない）。起動は田中さんの依頼で、人のセッションが `node scripts/loop.mjs --items N` を裏で流す

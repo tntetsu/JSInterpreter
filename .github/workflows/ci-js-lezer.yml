@@ -40,11 +40,12 @@ jobs:
         with:
           path: JSInterpreter-lezer
 
-      # 本物（Node）との比較も、このバージョンで流す（docs/start-plan.md）
+      # 本物（Node）との比較も、このバージョンで流す（docs/start-plan.md）。版は .node-version の 1 か所で決める。
+      # '22' と書くと CI だけ新しいパッチ版になり、V8 の例外の文面が手元と変わって比べるテストが落ち続けた（HAR-004）
       - name: Setup Node.js
         uses: actions/setup-node@v5
         with:
-          node-version: '22'
+          node-version-file: JSInterpreter-lezer/.node-version
           cache: npm
           cache-dependency-path: JSInterpreter-lezer/package-lock.json
 

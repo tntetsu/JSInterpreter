@@ -245,7 +245,7 @@ import { readdirSync } from 'node:fs';
 
 test('リポジトリの直下には、決まったものしか置かない（コマンドの途中の失敗で、ファイルが直下に書かれたのを見つける。Cpp-HAR-006）', () => {
   const allowed = new Set([
-    '.git', '.github', '.claude', '.gitignore', '.harness', '.loop', 'CLAUDE.md', 'LICENSE', 'README.md', 'README.ja.md',
+    '.git', '.github', '.claude', '.gitignore', '.node-version', '.harness', '.loop', 'CLAUDE.md', 'LICENSE', 'README.md', 'README.ja.md',
     'docs', 'examples', 'scripts', 'src', 'tests', 'web', 'node_modules', 'package.json', 'package-lock.json',
   ]);
   const stray = readdirSync(ROOT).filter(f => !allowed.has(f));
@@ -530,7 +530,7 @@ test('Cpp-HAR-028 の追記：push の実行が、公開の手動の実行を取
 
 // ── わざと壊す確認の表（Cpp-HAR-031） ──
 
-import { MUTATIONS, mutationKey, readMutationStamp, selectStale, touches, writeMutationStamp } from '../scripts/mutation-check.mjs';
+import { MUTATIONS, mutationKey, readMutationStamp, selectStale, staleMutationDirs, touches, writeMutationStamp } from '../scripts/mutation-check.mjs';
 
 test('Cpp-HAR-031：わざと壊す確認の、どの壊し方も、壊す場所がファイルにちょうど 1 か所ある（ソースを変えて古くなったら、全体を流す前にここで分かる）', () => {
   const stale = [];
@@ -619,4 +619,15 @@ test('Cpp-HAR-036：全部の通りを流してから 1 日以上たっていた
   assert.match(show(), /2 日前/);
   stamp(new Date(Date.now() - 3600_000).toISOString());
   assert.equal(show(), '');                                                   // 1 日以内
+});
+
+test('HAR-004：わざと壊す確認（mutation）は、起動のときに、作ったプロセスがもういない一時的な作業ツリーを片付ける', () => {
+  const list = [
+    'worktree /home/x/JSInterpreter-lezer', 'HEAD abc', 'branch refs/heads/feature/js-lezer', '',
+    'worktree /tmp/jsl-mutation-111-AbCdEf', 'HEAD abc', 'detached', '',      // 動いている回（残す）
+    'worktree /tmp/jsl-mutation-222-GhIjKl', 'HEAD abc', 'detached', '',      // SIGKILL で止まった回（片付ける）
+    'worktree /tmp/jsl-mutation-282mGl', 'HEAD abc', 'detached', '',          // 番号のない古い名前（片付ける）
+    'worktree /tmp/other-123-x', 'HEAD abc', 'detached', '',                  // ほかの作業ツリー（触らない）
+  ].join('\n');
+  assert.deepEqual(staleMutationDirs(list, (pid) => pid === 111), ['/tmp/jsl-mutation-222-GhIjKl', '/tmp/jsl-mutation-282mGl']);
 });
