@@ -76,5 +76,5 @@
 - 進捗の P4-001〜007 をループで済ませた（タイマーと仮の時計 `src/engine/timers.js`・Promise の残り・表示・例外の行・本物との比べ方・「人」の単位の停止点・async ジェネレーターと `for await` `src/engine/async-generators.js`）。中身は [phase4-report.md](../phase4-report.md)
 - `npm run compare`：219 本中 218 本が本物と同じ（残りは D-006）。async の例（`tests/cases/13_async_order.js`・`26_async.js`・`27_async_generators.js`）は変数の状態の変化まで本物と同じ
 - 決定 7 の例外の行は、本物を確かめて「ジョブから出た例外は作った行」に直した（P4-004）
-- 残り：async ジェネレーターの中の `yield*`（D-013）・`process.nextTick`／`setImmediate`（対応しない）・停止点の残り 2 つ（P4-006）・流れを画面に出す所（Phase 5）
+- 残り：async ジェネレーターの中の `yield*`（D-013）・`process.nextTick`／`setImmediate`（対応しない）・停止点の残り 2 つ（P4-006。P5-003 で済み：ジョブの式本体のコールバック・再開した後の callDepth）・流れを画面に出す所（Phase 5）
 

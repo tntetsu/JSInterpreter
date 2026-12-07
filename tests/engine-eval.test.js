@@ -1232,7 +1232,49 @@ test('「人」の単位の停止点（ADR-105 の決定 9。P4-006）：humanSt
   assert.deepEqual(stops('async function h() {\n  let a = 1;\n  await a.b.c;\n}\nh().catch(e => 0);\n'), [
     '5:1:enter:CallExpression', '2:2:enter:VariableDeclaration', '2:2:exit:VariableDeclaration', '3:2:enter:ExpressionStatement',
     '5:1:exit:CallExpression', '5:1:exit:ExpressionStatement',
+    '5:1:enter:Literal',   // ジョブから呼んだ catch の式本体（P5-003。中にイベントがないので始まりだけ）
   ]);
+});
+
+test('「人」の単位の停止点の残り（P5-003）：ジョブから呼んだ式本体のコールバックの中・g(await x) の g の本体で止まる', () => {
+  const stops = (src) => {
+    const d = new JSDebugger(src);
+    const r = [];
+    while (!d.humanStep().done) {
+      const e = d.getCurrentEvent();
+      r.push(`${e.loc.line}:${e.flow ?? 1}:${e.phase}:${e.nodeType}`);
+    }
+    return r;
+  };
+  // 流れのないプログラム：then・setTimeout の式本体の始まりと終わり（戻る所）。ブロックの本体は、中の文で止まる（前と同じ）
+  assert.deepEqual(stops('const p = Promise.resolve(1);\np.then(v => console.log(v));\nsetTimeout(() => {\n  console.log(2);\n});\n'), [
+    '1:1:exit:VariableDeclaration', '2:1:exit:ExpressionStatement', '3:1:exit:ExpressionStatement',
+    '2:1:enter:CallExpression', '2:1:exit:CallExpression', '4:1:exit:ExpressionStatement',
+  ]);
+  // 同期の map の中の式本体と同じ所（式本体の始まり）で止まる
+  const sync = stops('[1].map(v =>\n  v * 2);\n');
+  assert.ok(sync.includes('2:1:enter:BinaryExpression'));
+  assert.ok(stops('Promise.resolve(1).then(v =>\n  v * 2);\n').includes('2:1:enter:BinaryExpression'));
+  // 流れのあるプログラム：ジョブの式本体（flow 1）で止まる。async のコールバックの本体は、その流れの文で止まる
+  assert.deepEqual(stops('async function f() {\n  await null;\n  return 1;\n}\nf().then(v => console.log(v));\n').slice(-3), [
+    '3:2:exit:ReturnStatement', '5:1:enter:CallExpression', '5:1:exit:CallExpression',
+  ]);
+  // g(await x)：再開した後の callDepth を呼んだ側から数え直すので、g の呼び出しと g の本体の最初の文で止まる。
+  // f を入れ子の呼び出し（start）から呼ぶと、再開した側（ジョブ）の callDepth は、止まる前より浅い
+  const src = 'function g(x) {\n  const y = x + 1;\n  return y;\n}\nasync function f() {\n  const r = g(await 1);\n  console.log(r);\n}\n'
+    + 'function start() {\n  f();\n}\nstart();\n';
+  assert.deepEqual(stops(src), [
+    '12:1:enter:CallExpression', '10:1:enter:ExpressionStatement', '10:1:enter:CallExpression', '6:2:enter:VariableDeclaration',
+    '6:2:enter:CallExpression', '10:1:exit:ExpressionStatement', '12:1:exit:CallExpression',
+    // 再開した後：g の本体の最初の文（前は止まらなかった）・g から戻る所・f の続き
+    '2:2:enter:VariableDeclaration', '2:2:exit:VariableDeclaration', '3:2:exit:ReturnStatement', '6:2:exit:CallExpression',
+    '6:2:exit:VariableDeclaration', '7:2:exit:ExpressionStatement',
+  ]);
+  // ジェネレーターも同じ：g(yield) を、止まる前と違う深さの next() で再開する
+  const gen = 'function g(x) {\n  const y = x;\n  return y;\n}\nfunction* h() {\n  const r = g(yield 1);\n  console.log(r);\n}\n'
+    + 'const it = h();\nfunction first() {\n  it.next();\n}\nfirst();\nit.next(5);\n';
+  const gs = stops(gen);
+  assert.ok(gs.includes('2:2:enter:VariableDeclaration'), gs.join(' '));
 });
 
 test('ジェネレーター：記録しないで動かす・記録器が FlowRecorder でないときは評価器の誤り（ADR-104 の決定 4）', () => {

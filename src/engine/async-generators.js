@@ -172,7 +172,7 @@ function run(interp, st) {
   if (st.flow) {
     st.flow.state = 'running';
     st.flow.wait = null;
-    rec.switchFlow(st.flow, from, 'next');
+    rec.switchFlow(st.flow, from, 'next', caller.callDepth);
   }
   st.state = 'executing';
   let r, failed = false, error;

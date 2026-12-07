@@ -170,7 +170,7 @@ function run(interp, st) {
   const from = rec?.currentFlow;
   if (rec) {
     st.flow.state = 'running';
-    rec.switchFlow(st.flow, from, 'next');
+    rec.switchFlow(st.flow, from, 'next', caller.callDepth);
   }
   st.state = 'executing';
   let r;

@@ -178,6 +178,8 @@ const NO_END = new Set([
 /** 新しいエンジンの記録：写しの共有の後に、Map・Set の中身を付け替える（relinkHostCopies） */
 class EngineRecorder extends FlowRecorder {
   #seen = null;
+  /** @type {{ at: number, flow: number, callBase: number }[]} 流れを動かし始めた・再開した所（トレースの位置）と、呼んだ側の callDepth（流れの中の callDepth はこれに足した値） */
+  resumes = [];
 
   /**
    * 文（と Program・クラスの本体）のイベントには終わりの位置（end）を書かない。画面のコードの表示は end があると文字の範囲を強調するので、
@@ -218,7 +220,9 @@ class EngineRecorder extends FlowRecorder {
    * 共通コアは、止まった流れの行を最後のイベントの行から取る。yield* で内側に任せて止まった外側の流れは、最後のイベントが内側の yield なので、
    * 評価器が書いた yield* の行（流れの物の pausedAt）を、切り替える間だけ最後のイベントの行として読ませる（ADR-106 の決定 11。共通コアは変えない）
    */
-  switchFlow(next, prev, how) {
+  switchFlow(next, prev, how, callBase) {
+    // 流れを動かし始めた・再開した所と、そのときの呼んだ側の callDepth（「人」の単位の停止点が、流れの中の深さを数え直すのに使う。P5-003）
+    if (how === 'next' && callBase != null) this.resumes.push({ at: this.trace.length, flow: next.id, callBase });
     const last = this.trace[this.trace.length - 1];
     if (how !== 'yield' || !prev?.pausedAt || !last) return super.switchFlow(next, prev, how);
     const loc = last.loc;
@@ -270,6 +274,8 @@ export class JSDebugger extends TraceDebugger {
      * （イベントループは Program の exit の前に回す。ADR-106 の決定 10）。比べる道具（tests/tools/state-changes.js）が使う
      */
     this.syncEnd = interp.syncEnd ?? null;
+    /** 流れを動かし始めた・再開した所と、呼んだ側の callDepth（「人」の単位の停止点が使う。P5-003） */
+    this._resumes = recorder.resumes;
   }
 
   /**
@@ -282,12 +288,12 @@ export class JSDebugger extends TraceDebugger {
   _getHumanIndices() {
     if (this._humanIndices) return this._humanIndices;
     const trace = this.trace;
-    if (!trace.some(ev => ev.flow != null)) return super._getHumanIndices();
+    if (!trace.some(ev => ev.flow != null)) return addJobBodies(trace, this.nodeCategories, super._getHumanIndices());
     // 全体の計算は、関数の呼び出し（ジェネレーターを動かす next() など）の停止点のため。ループの条件（④⑤）は、ループの範囲の
     // 同じ深さの exit を拾うので、ほかの流れのイベントがはさまると、その流れの式（main の console.log(v) など）にも止まる。
     // そこでループは全体の計算から外し、流れごとの計算に任せる
     const cat = this.nodeCategories;
-    const set = humanIndicesOf(trace, { ...cat, condLoop: [], forLoop: [] });
+    const set = addJobBodies(trace, cat, humanIndicesOf(trace, { ...cat, condLoop: [], forLoop: [] }));
     this._humanIndices = set;
     const byFlow = new Map();   // 流れ → その流れのイベントのトレースでの位置
     trace.forEach((ev, i) => {
@@ -302,10 +308,21 @@ export class JSDebugger extends TraceDebugger {
       for (const ev of sub) if (ev.matchIdx === -1 && ev.phase === 'enter') ev.matchIdx = sub.length;
       // 深さは、この流れのイベントの入れ子で数え直す。流れを再開した所（next() の呼び出し・await の続きのジョブ）の深さは、
       // 再開した側で決まり、止まる前と違う（await の後の for の条件が、for の深さ＋1 にならない）
-      let open = 0;
-      for (const ev of sub) {
-        if (ev.phase === 'enter') ev.depth = open++;
-        else ev.depth = --open;
+      // callDepth も、呼んだ側を 0 として数え直す。再開した側の callDepth は止まる前と違い、exit は enter のときの値を持つので、
+      // 再開した後の g(await x) の g の本体が、g の呼び出しより深くならない（P5-003）
+      const bases = (this._resumes ?? []).filter(r => r.flow === trace[idx[0]].flow);
+      let open = 0, b = -1;
+      for (let l = 0; l < sub.length; l++) {
+        const ev = sub[l];
+        while (b + 1 < bases.length && bases[b + 1].at <= idx[l]) b++;
+        if (ev.phase === 'enter') {
+          ev.depth = open++;
+          if (b >= 0) ev.callDepth -= bases[b].callBase;
+        } else {
+          ev.depth = --open;
+          const m = sub[ev.matchIdx];
+          ev.callDepth = m ? m.callDepth : ev.callDepth - (b >= 0 ? bases[b].callBase : 0);
+        }
       }
       const part = humanIndicesOf(sub, cat);
       for (const l of part) if (l < idx.length) set.add(idx[l]);
@@ -335,6 +352,22 @@ export class JSDebugger extends TraceDebugger {
     }
     return set;
   }
+}
+
+/**
+ * ジョブ（マイクロタスク・タイマー）から呼んだ、式本体のコールバック（`p.then(v => console.log(v))`・`setTimeout(() => n++)`）の
+ * 本体の始まりと終わり（コールバックから戻る所。出力が見える）を停止点に足す（P5-003）。同期の `[1].map(v => v * 2)` の中で、共通コアが式本体に止まる（(B)）のと同じ。
+ * ジョブはプログラムの文の外（Program のすぐ下、callDepth は 1 以上）で動くので、共通コアの計算では止まる所がない。
+ * ブロックの本体は、中の文で止まるので足さない。async のコールバックの本体は別の流れなので、流れごとの計算に任せる
+ */
+function addJobBodies(trace, nodeCategories, set) {
+  trace.forEach((ev, i) => {
+    if (ev.phase === 'enter' && ev.depth === 1 && ev.callDepth > 0 && (ev.flow ?? 1) === 1 && !nodeCategories.block.includes(ev.nodeType)) {
+      set.add(i);
+      if (ev.matchIdx > i + 1) set.add(ev.matchIdx);   // 中にイベントのない本体（e => 0）は、始まりだけ
+    }
+  });
+  return set;
 }
 
 /** 共通コアの停止点の計算を、与えたトレースと分類で行う */
