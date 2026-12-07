@@ -33,6 +33,8 @@
     ところが、画面の作業ツリーに**別のセッション（台帳 XR-039 を進める Go のセッション）のコミットしていない変更**（`../JSVisualizer-multilang/` の `i18n.js`・`memory-view/index.js`・`style.css`。
     ゴルーチンごとのスタックの列）があり、比べに混ざっていた。GoVisualizer にも未コミットの変更がある。**タグは付けずに止めた**（12-07）。ほかのセッションの変更には触っていない。
     **田中さんの決定（12-07）：Go のセッションが画面の変更をコミットするのを待つ**。それまで画面の作業ツリーに触らない。コミットされたら、両方の変更を入れて `check-siblings` → 違いを読んで `--accept` → 流し直して印 → タグ `multilang-2026.12.07.3`（日が変われば、その日の名前）→ preview の `VISUALIZER_REF`
+  - **Go のセッションがコミットした**（12-07。画面 48ea7e0（まだ push していない）・GoVisualizer 56e0c41。どちらの作業ツリーもきれい）。
+    `check-siblings --base multilang-2026.12.07.2` を流し始めた（ログは流したセッションのスクラッチ。終わったら違いを読む）
 - ループ：仕様 [loops/README.md](loops/README.md)・[loops/inbox.md](loops/inbox.md)（「まだ」はない）。起動は田中さんの依頼
 
 ### 次にやること
