@@ -8,7 +8,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 この作業ツリー（`../JSInterpreter-lezer`、ブランチ `feature/js-lezer`）では、**JS のパーサーを Lezer にし、評価器をジェネレーター＋トランポリンにして、本物の Node を正解に作り直す**（台帳 XR-029。ジェネレーターと async／await は GoVisualizer の ADR-008 の流れとして動かす）。ほかの 5 つの言語（Python・Java・C/C++・Go）と同じやり方の、6 つ目の言語として進める。
 **作業を始めるときは、まず [docs/handoff.md](docs/handoff.md)（引継ぎ）を読む**（「0. 最新」の節は、SessionStart の hook がセッションの始まりに見せる）。計画は [docs/development-plan.md](docs/development-plan.md)、始めた経緯と段階 S の決定は [docs/start-plan.md](docs/start-plan.md)、どの文書が正かは [docs/sources-of-truth.md](docs/sources-of-truth.md)。
 
-**現在のステータス**（2026-12-07）: 段階 S は済み。**Phase 0（スパイク）は済み**：パーサー（`src/engine/parse.js`。Lezer → acorn と同じ ESTree。ADR-101）・評価器の形と値（ジェネレーター＋トランポリン、値はホストの JS の値。ADR-102）・本物との比べ方（ADR-103）。**Phase 1（比べる道具と違いの一覧）は済み**：`npm run compare`・[docs/differences.md](docs/differences.md)。**段階 L（ループ）は済み**：[docs/loops/README.md](docs/loops/README.md)・進捗 [docs/progress.md](docs/progress.md)。**Phase 2〜4（評価器・ジェネレーター・async／await）は済み**（ADR-104・105）。**Phase 5 は進めている**（5-4 の比べまで。ADR-106）。段階ごとの内容は [docs/development-plan.md](docs/development-plan.md) の 4 節の表（経緯はそちらを正とし、ここには書き足さない）。
+**現在のステータス**（2026-12-07）: 段階 S は済み。**Phase 0（スパイク）は済み**：パーサー（`src/engine/parse.js`。Lezer → acorn と同じ ESTree。ADR-101）・評価器の形と値（ジェネレーター＋トランポリン、値はホストの JS の値。ADR-102）・本物との比べ方（ADR-103）。**Phase 1（比べる道具と違いの一覧）は済み**：`npm run compare`・[docs/differences.md](docs/differences.md)。**段階 L（ループ）は済み**：[docs/loops/README.md](docs/loops/README.md)・進捗 [docs/progress.md](docs/progress.md)。**Phase 2〜4（評価器・ジェネレーター・async／await）は済み**（ADR-104・105）。**Phase 5（画面に載せる）は済み**（ADR-106）。次は Phase 6（違いを選ぶ・マージ。学期後）。段階ごとの内容は [docs/development-plan.md](docs/development-plan.md) の 4 節の表（経緯はそちらを正とし、ここには書き足さない）。
 
 方針の要点：
 
