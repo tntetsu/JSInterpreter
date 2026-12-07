@@ -50,6 +50,18 @@ export function acceptAll(accepted, base, key, diffs, why) {
   return out;
 }
 
+/**
+ * 今の組み込みサンプルを、前のタグにもあるもの（比べる）と、新しく足したもの（前と比べられない）に分ける。
+ * 新しいものは、今の画面だけで取り込み、ページのエラーがないことを確かめる（addedOk）
+ */
+export function splitSamples(now, before) {
+  const had = new Set(before);
+  return { both: now.filter(s => had.has(s)), added: now.filter(s => !had.has(s)) };
+}
+
+/** 新しく足した題材は、今の画面でページのエラーがなければ通す */
+export const addedOk = (record) => !record.pageerrors;
+
 /** 引数：--base <タグ>・--only js,py,…・--accept <言語>=<理由>（くり返せる） */
 export function parseArgs(argv, langs) {
   const opts = { base: null, only: null, accept: {} };

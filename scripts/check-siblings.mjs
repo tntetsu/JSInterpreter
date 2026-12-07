@@ -21,7 +21,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, symlinkS
 import { tmpdir } from 'node:os';
 import { join, relative, resolve } from 'node:path';
 import { hashOf, writeStamp } from './harness-stamp.mjs';
-import { acceptAll, diffScenes, judge, parseArgs } from './lib/siblings.mjs';
+import { acceptAll, addedOk, diffScenes, judge, parseArgs, splitSamples } from './lib/siblings.mjs';
 
 const ROOT = resolve(new URL('..', import.meta.url).pathname);
 const PROJECTS = resolve(ROOT, '..');
@@ -103,13 +103,19 @@ async function jsTargets() {
   }
   const before = await serve(join(jsvBase, 'web'), 8181);
   const after = await serve(join(JSV, 'web'), 8183);
-  const page = await browser.newPage();
-  await page.goto(`http://127.0.0.1:${after.port}/`, { waitUntil: 'networkidle' });
-  const samples = await page.locator('#sample-select option').evaluateAll(os => os.filter(o => o.value && !o.disabled).map(o => o.value));
-  await page.close();
+  const sampleList = async (port) => {
+    const page = await browser.newPage();
+    await page.goto(`http://127.0.0.1:${port}/`, { waitUntil: 'networkidle' });
+    const list = await page.locator('#sample-select option').evaluateAll(os => os.filter(o => o.value && !o.disabled).map(o => o.value));
+    await page.close();
+    return list;
+  };
+  // 前のタグにないサンプル（新しく足したもの）は、前の画面で選べないので比べず、今の画面だけで確かめる
+  const { both: samples, added } = splitSamples(await sampleList(after.port), await sampleList(before.port));
   const articles = readdirSync(join(JSV, 'web/samples/articles')).filter(f => f.endsWith('.json') && !f.includes('.en.') && !JS_SKIP.has(f)).sort();
   return [
     ...samples.map(s => ({ label: `sample:${s}`, a: `http://127.0.0.1:${before.port}/`, b: `http://127.0.0.1:${after.port}/`, select: s })),
+    ...added.map(s => ({ label: `sample:${s}`, a: null, b: `http://127.0.0.1:${after.port}/`, select: s, added: true })),
     ...articles.map(f => ({ label: `article:${f}`, a: `http://127.0.0.1:${before.port}/?code=samples/articles/${f}`, b: `http://127.0.0.1:${after.port}/?code=samples/articles/${f}`, select: null })),
   ];
 }
@@ -143,9 +149,17 @@ const groups = [['js'], ['py'], ['java'], ['c', 'cpp'], ['go']].map(g => g.filte
 await Promise.all(groups.map(async (group, gi) => {
   for (const lang of group) {
     const targets = lang === 'js' ? await jsTargets() : await siteTargets(lang, 8190 + gi * 10);
-    let changed = 0, bad = 0, ok = 0;
+    let changed = 0, bad = 0, ok = 0, fresh = 0;
     for (const t of targets) {
       const key = `${lang}|${t.label}`;
+      if (t.added) {
+        const r = await captureScenes(browser, t.b, { select: t.select });
+        unsettled += r.unsettled;
+        fresh++;
+        if (addedOk(r.record)) ok++;
+        else { bad++; console.log(`✗ ${key}：新しい題材（前のタグにない）でページのエラー：${r.record.pageerrors.slice(0, 200)}`); }
+        continue;
+      }
       const r = await compareOne(t.a, t.b, t.select);
       unsettled += r.unsettled;
       if (opts.accept[lang] !== undefined) accepted = acceptAll(accepted, BASE, key, r.diffs, opts.accept[lang]);
@@ -157,7 +171,7 @@ await Promise.all(groups.map(async (group, gi) => {
         console.log(excerpt(j.unaccepted[0].scene, r.a, r.b));
       } else ok++;
     }
-    const line = `${lang}：${targets.length} 本・違う ${changed} 本（認めた違いだけ ${changed - bad} 本・認めていない違い ${bad} 本）`;
+    const line = `${lang}：${targets.length} 本・違う ${changed} 本（認めた違いだけ ${changed - bad} 本・認めていない違い ${bad} 本）${fresh ? `・新しい題材 ${fresh} 本（前のタグにない。今の画面だけで確かめた）` : ''}`;
     console.log(`${bad ? '✗' : '✓'} ${line}`);
     results.push({ lang, line, bad });
   }

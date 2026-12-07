@@ -118,6 +118,10 @@ const MUTATIONS = [
     from: '    return Boolean(entry?.why) && s !== undefined', to: '    return s !== undefined', test: 'tests/siblings.test.js' },
   { name: 'HAR-005：印の対象にエンジンと一覧を入れない（エンジンを変えても印が古くならない）', file: 'scripts/harness-stamp.mjs',
     from: '  const { repo, paths, also = [] } = TARGETS[name];', to: '  const { repo, paths } = TARGETS[name]; const also = [];', test: 'tests/siblings.test.js' },
+  { name: 'HAR-005：前のタグにあるサンプルも「新しい」に入れる（比べずに通してしまう）', file: 'scripts/lib/siblings.mjs',
+    from: "  return { both: now.filter(s => had.has(s)), added: now.filter(s => !had.has(s)) };", to: "  return { both: now.filter(s => had.has(s)), added: now };", test: 'tests/siblings.test.js' },
+  { name: 'HAR-005：新しいサンプルのページのエラーを見ない', file: 'scripts/lib/siblings.mjs',
+    from: 'export const addedOk = (record) => !record.pageerrors;', to: 'export const addedOk = (record) => true;', test: 'tests/siblings.test.js' },
   // 5-4（画面を比べて見つけた違い。ADR-106 の決定 13・14）
   { name: 'ADR-106：文のイベントに終わりの位置を残す（画面が文の全体を強調する）', file: 'src/engine/debugger.js',
     from: '    if (NO_END.has(node.type)) ev.end = null;\n', to: '', test: 'tests/engine-values.test.js' },

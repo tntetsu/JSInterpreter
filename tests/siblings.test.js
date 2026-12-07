@@ -3,13 +3,14 @@
  *
  * - 違いがあっても、すべてが一覧に載っていれば通す。一覧は前と後の表示のハッシュなので、認めた違いに別の変化が混ざれば通さない
  * - 一覧は比べる相手（タグ）ごと。相手が違う一覧は使わない
+ * - 前のタグにない（新しく足した）サンプルは比べず、今の画面でページのエラーがないことだけを確かめる
  * - 印の対象は、画面のソースに加えて、エンジンと一覧（エンジンを変えても、一覧を書き換えても、印は古くなる）
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { acceptAll, diffScenes, judge, parseArgs, sha } from '../scripts/lib/siblings.mjs';
+import { acceptAll, addedOk, diffScenes, judge, parseArgs, sha, splitSamples } from '../scripts/lib/siblings.mjs';
 import { TARGETS, hashOf } from '../scripts/harness-stamp.mjs';
 
 const ROOT = new URL('..', import.meta.url).pathname;
@@ -76,4 +77,11 @@ test('印の対象は、画面のソースと、エンジン・一覧・比べ�
   // タグの前に hook が照らし合わせる名前と、道具が書く名前が同じ
   assert.match(readFileSync(join(ROOT, '.claude/hooks/commit-gate.py'), 'utf8'), /check\("siblings"\)/);
   assert.match(readFileSync(join(ROOT, 'scripts/check-siblings.mjs'), 'utf8'), /writeStamp\('siblings'/);
+});
+
+test('前のタグにないサンプルは、比べるものと分け、今の画面でページのエラーがなければ通す', () => {
+  assert.deepEqual(splitSamples(['fib', 'gen', 'sort', 'async'], ['sort', 'fib', 'gone']), { both: ['fib', 'sort'], added: ['gen', 'async'] });
+  assert.deepEqual(splitSamples(['fib'], ['fib']), { both: ['fib'], added: [] });
+  assert.equal(addedOk({ pageerrors: '' }), true);
+  assert.equal(addedOk({ pageerrors: 'TypeError: x is undefined' }), false);
 });

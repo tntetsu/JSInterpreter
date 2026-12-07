@@ -16,6 +16,8 @@
      CppVisualizer の `test:dom`（意図した違いをコミットのメッセージに書けば通す）と同じ考え方
   3. JS の比べる相手は、相手の画面の `build:interp` で作ったエンジン（Phase 5 の前のタグなら今の JS 版）
   4. 印の対象（`scripts/harness-stamp.mjs` の `TARGETS.siblings`）に、画面のソースに加えて、エンジン（`src/engine`・`src/core`）・一覧・道具を入れた（`also`）。エンジンだけを変えても印は古くなる
-- 確かめ方：`tests/siblings.test.js`（照らし合わせ・一覧の作り方・引数・印の対象）。わざと壊す確認（mutation）に 4 通り。`node scripts/check-siblings.mjs` で印が書けること
+  5. **前のタグにないサンプル**（2026-12-07 に足した。JS のサンプル 7 本を足したら、前の画面で選べずに道具が止まるはずだった）：今のサンプルを前のタグにもあるもの（比べる）と、
+     新しく足したもの（`splitSamples`）に分け、新しいものは今の画面だけで取り込み、ページのエラーがないことを確かめる（`addedOk`）。結果の行に「新しい題材 N 本」と書く
+- 確かめ方：`tests/siblings.test.js`（照らし合わせ・一覧の作り方・引数・印の対象・新しいサンプルの分け方）。わざと壊す確認（mutation）に 6 通り。`node scripts/check-siblings.mjs` で印が書けること
 - 次に写すときの教訓：hook を写すときは、hook が照らし合わせる印を書く道具も一緒に写す（印を書く道具がない hook は、いつか必ず止まる）
 - 正の CppVisualizer に戻すか：認めた違いの一覧と、JS の相手のエンジンの作り方は、CppVisualizer の `check-siblings.mjs` にも要る（画面の作業ブランチは共有なので、どのリポジトリからタグを付けても同じ判定がよい）。台帳 XR-038
