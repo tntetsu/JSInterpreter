@@ -15,14 +15,17 @@
     画面のソースは持たず、`deploy.yml` が 3 つのタグ（画面・エンジン・master `multilang-master-2026.11.25.2`）を取ってビルドする。出す版を変えるときは、その `env` のタグを書き換えて push する。
     授業の JSVisualizer・JSInterpreter の Pages は変えていない。学期後のマージ（XR-001）の後に消すかを決める
   - 台帳 XR-037（ほかの言語の CI がタグを上げるときの手当て）にタグ名を書いた。タグを上げるかは各リポジトリのセッションで
+- **画面のサンプル**（12-07、田中さんの依頼）：画面の作業ブランチに、グループ「Generators / Async」の 7 本を足した（ddba05a。まだ push していない。
+  ジェネレーター・`yield*`・async／await・イベントループの順・`Promise.all`／`race`・async の try／catch・async ジェネレーター。どれも本物と出力が同じ。画面のテスト 257 件）。
+  公開（JSVisualizer-preview）に出すには、新しいタグが要る。印 siblings は画面が変わったので古い：`node scripts/check-siblings.mjs` を流し直してからタグ（JS は新しい 7 本が前のタグにないので、比べ方の手当てが要るかもしれない）
 - ループ：仕様 [loops/README.md](loops/README.md)・[loops/inbox.md](loops/inbox.md)（「まだ」はない）。起動は田中さんの依頼
 
 ### 次にやること
 
 1. **Phase 6（違いを選ぶ・マージ）は学期後（2027-02〜）**。田中さんが違いの一覧から 1 件ずつ選ぶ（台帳 XR-001）
-2. それまでの残り（報告書の 4 節。ループの項目にするかは田中さんと決める）：async ジェネレーターの `next()` が返した Promise と流れを結ぶか・
-   async ジェネレーターの中の `yield*`（D-013）・停止点の残り 2 つ（P4-006）・P4-007 の道具・ジェネレーターの中の名前の `yield`・`*constructor` の誤りの行・Phase 2 の「残り」・
-   保存したトレースの値の見分け。記録の写しを深さに比例しない形にする（共通コア）
+2. **ループの項目 P5-001〜009 を作った**（12-07、田中さんの依頼。[progress.md](progress.md) の「Phase 5 の後の残り」）。起動は田中さんの依頼で（`node scripts/loop.mjs --items N`）。
+   P5-002（async ジェネレーターの `next()` の Promise と流れを結ぶ）は、ADR-106 の決定 9 と同じ形にする案で項目にした（田中さんが外すなら起動の前に消す）。
+   項目にしなかったもの（共通コア・PyVisualizer・`fromTrace`・`with`／`eval`／`Function`・ブラウザごとの文面）は progress.md のその節の頭
 3. P3-005 で分かった、PyVisualizer の humanStep にも同じ抜けがあるかを見る。PyVisualizer の `yield from` で止まった外側の流れの行（決定 11 と同じ抜け）も見る（あれば台帳に XR を立てる）
 
 ### 利用者とのやり取りで決まっていること

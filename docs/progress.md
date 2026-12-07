@@ -81,3 +81,20 @@ Phase 0 の 30 件（`scripts/spike/syntax-errors.mjs`）のうち、本物（No
 - [x] P4-005 本物との比べ方（ADR-105 の決定 10）：async を使う例を `tests/cases/26_async.js` に足し（`await`・`then` の鎖・`try … catch`・タイマー）、`npm run compare` で変数の状態の変化まで本物と比べる。ジョブから動いた関数・await の続きのフレームに合わせて比べる道具（`tests/tools/state-changes.js`・`node-oracle.js`）を直す。今の JS 版との違いは D-010 — `npm run compare` の「まだ一覧にない違い」が 0（試した回数: 0）
 - [x] P4-006 「人」の単位の停止点（ADR-105 の決定 9）：`await` で止まる直前にも止める（P3-005 の `JSDebugger._getHumanIndices` の流れごとの計算を、`waiting` の流れにも使う） — `humanStep` が async 関数の中の文と `await` で止まるテスト（試した回数: 0）
 - [x] P4-007 async ジェネレーターと `for await`（田中さんの決定 2）：`async function*`・`yield`／`await` の両方・`next()` が Promise を返す・`for await (… of …)`（同期の反復子も）・`Symbol.asyncIterator`・流れ（`kind: 'async-generator'`）。表示は `Object [AsyncGenerator] {}`・`[AsyncGeneratorFunction: g]` — 例が本物と同じ出力・例外（順を含む）、流れの欄（試した回数: 0）
+
+## Phase 5 の後の残り（2026-12-07。人のセッションが作った）
+
+[phase5-report.md](phase5-report.md) の 4 節（Phase 3・4 の報告書の残りを含む）から、このリポジトリの中で済み、本物と比べて確かめられるものを項目にした。
+どの項目も、本物と比べる例を先に書く。今の JS 版・共通コア・画面（`../JSVisualizer-multilang`）は変えない。画面の出し口（`src/engine/values.js` の `describeValue`・`flowOf`）の答えの形は変えない（ADR-106 の決定 1・2）。
+項目にしなかったもの：記録の写しを深さに比例しない形にする（共通コア）、PyVisualizer の同じ抜けを見る（ほかのリポジトリ）、保存したトレース（`fromTrace`）の値の見分け（画面が使うようになったら決める）、
+`with`・`eval`・`Function`・`import()`（D-013。作るかを田中さんと決める）、組み込みの引数の確かめの文面（ブラウザごとに違い、Node では確かめられない）。
+
+- [ ] P5-001 async ジェネレーターの中の `yield*`（D-013。今は UnsupportedError）：内側の async 反復子（async ジェネレーター・`Symbol.asyncIterator` を持つ物・同期の反復子の包み）を 1 つずつ待って進め、`next(v)`・`throw(e)`・`return(v)` を内側へ渡す（内側に `throw` がなければ `return()` を待ってから TypeError）。内側の async ジェネレーターは別の流れにして外側の流れの上につなげる（P3-001 と同じ）。止まった外側の流れの行は `yield*` の行（ADR-106 の決定 11）。D-013 から「async ジェネレーターの中の `yield*`」を外す — 例が本物と同じ出力・例外（順を含む。`tests/engine-eval.test.js` の `same`）、流れの欄で内側が外側につながる（試した回数: 0）
+- [ ] P5-002 async ジェネレーターの `next()`・`return()`・`throw()` が返した Promise を、その async ジェネレーターの流れと結ぶ（ADR-106 の決定 9 の async 関数と同じ形：`describeValue` の Promise の `flow` が async ジェネレーターの流れの番号、記録しないときは `null`）。ADR-106 の「結果（5-3）」の「まだ」を直したと書く — `tests/engine-values.test.js` に、決まっていない・決まった Promise と、記録しないときの例（試した回数: 0）
+- [ ] P5-003 「人」の単位の停止点の残り（P4-006）：ジョブから呼んだ `then` の式本体のアロー関数（`p.then(v => console.log(v))`）の中でも止まる（同期の `forEach` の中と同じ）。`g(await x)` のように呼び出しの途中で await したとき、再開した後の深さを数え直し、g の本体で正しく止まる — `humanStep` のテスト（`tests/engine-eval.test.js` の P4-006 の隣）（試した回数: 0）
+- [ ] P5-004 比べる道具の本物の側（`tests/tools/node-oracle.js`・`state-changes.js`）が、ジョブで再開した async ジェネレーターの中で止まらない所を直し、P4-007 で例から外した形を `tests/cases/27_async_generators.js` に戻す。直せない所は理由を ADR-105 に書いて人に返す — `npm run compare` の「まだ一覧にない違い」が 0（試した回数: 0）
+- [ ] P5-005 ジェネレーターの中の名前の `yield`（`function* g() { const yield = 1; }`・引数・分割代入・ラベル `yield:`・ジェネレーターの中の関数の引数の既定値など）と、strict のときの名前の `yield` を、本物と同じ構文エラーにする（ジェネレーターの外・strict でないときの名前の `yield` は通す） — 例が本物と同じ行・文面（`tests/engine-parse.test.js` の `nodeCheck`）（試した回数: 0）
+- [ ] P5-006 クラスの `*constructor`・`async constructor`・`get constructor` などの構文エラーの行を本物と同じにする（今は Lezer の誤りより後の行になることがある。Phase 3 の報告書） — 例が本物と同じ行・文面（`nodeCheck`）（試した回数: 0）
+- [ ] P5-007 関数を投げた・拒否した値の文字列（`throw function f() {}`・`Promise.reject(() => 1)` の捕まえなかった例外。本物は関数のソース）と、`delete e.stack` した例外の行（本物は行なし）を本物と同じにする（同期・ジョブの両方） — 例が本物と同じ例外（名前・英語の文面・行）（試した回数: 0）
+- [ ] P5-008 関数の文字列の残り（P2-106）：ホストの組み込みの中での文字列化（`[f].join()`・`String([f])`・`console.log('%s', f)`・`` `${[f]}` ``）も表のソース（`host-errors.js` の `setSource`）にする — 例が本物と同じ出力（`same`）（試した回数: 0）
+- [ ] P5-009 表示の残り（P2-103・P2-101）：strict でない関数を `%o`・`console.dir(f, { showHidden: true })` で書いたときの `[arguments]: null, [caller]: null`、`class A extends null` の物・クラスの `inspect` — `tests/engine-inspect.test.js` と `same` の例が本物と同じ（試した回数: 0）
