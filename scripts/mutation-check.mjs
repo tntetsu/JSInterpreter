@@ -98,6 +98,17 @@ const MUTATIONS = [
     from: '    relinkHostCopies(this.#seen, this.sharer);\n', to: '', test: 'tests/engine-values.test.js' },
   { name: 'ADR-106：組み込みの Promise の名前を明示しない（ブラウザ向けにまとめると Promise3 になる）', file: 'src/engine/async.js',
     from: "  Object.defineProperty(Promise, 'name', { value: 'Promise' });", to: '', test: 'tests/engine-values.test.js' },
+  // 5-3（流れと Promise の見せ方。ADR-106 の決定 9〜12）
+  { name: 'ADR-106：async 関数が返した Promise に、それを決める流れを覚えさせない', file: 'src/engine/async.js',
+    from: '  if (st.flow) PROMISES.get(c.promise).flow = st.flow;', to: '', test: 'tests/engine-values.test.js' },
+  { name: 'ADR-106：写しの Promise の印に、元の Promise を決める流れを結ばない', file: 'src/engine/values.js',
+    from: '    if (flow !== null) MARKER_FLOWS.set(marker, flow);', to: '', test: 'tests/engine-values.test.js' },
+  { name: 'ADR-106：比べる道具が、エンジンの出す同期の部分の終わり（syncEnd）を使わない（ジョブの深さを取り違える）', file: 'tests/tools/state-changes.js',
+    from: '  const programEnd = trace.syncEnd === undefined || exitIdx === trace.syncEnd + 1 ? exitIdx : trace.syncEnd;', to: '  const programEnd = exitIdx;', test: 'tests/compare.test.js' },
+  { name: 'ADR-106：yield* で止まった外側の流れの行を、yield* の行にしない', file: 'src/engine/debugger.js',
+    from: '    last.loc = prev.pausedAt;\n', to: '', test: 'tests/engine-eval.test.js' },
+  { name: 'ADR-106：ジェネレーターが yield* で止まったときに、yield* の場所を流れに書かない', file: 'src/engine/generators.js',
+    from: '      st.flow.pausedAt = r && !r.done && r.op.raw ? r.op.loc : null;', to: '      st.flow.pausedAt = null;', test: 'tests/engine-eval.test.js' },
   // 比べる道具のジェネレーターと、扱わない機能の例で見つけた誤り（ADR-104 の「結果（本物との比べ方）」）
   { name: 'ADR-104：本物の側で、ジェネレーターの中にいる間にブレークポイントを置かない（yield の後の記録が消える）', file: 'tests/tools/node-oracle.js',
     from: 'if (inGenerator && !everywhere) breakEverywhere();', to: 'if (false) breakEverywhere();', test: 'tests/compare.test.js' },

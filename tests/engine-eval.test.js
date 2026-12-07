@@ -1128,6 +1128,21 @@ test('ジェネレーターを実行の流れとして記録する（ADR-104 の
   assert.equal(after.flows[1].loc.line, 7);
 });
 
+test('yield* で内側に任せて止まった外側の流れの止まった行は、yield* の行（本物のデバッガーと同じ。ADR-106 の決定 11）', () => {
+  const src = 'function* inner() {\n  yield 1;\n  yield 2;\n}\nfunction* outer() {\n  yield 0;\n  yield* inner();\n  yield 3;\n}\nconst g = outer();\ng.next();\ng.next();\ng.next();\ng.next();\n';
+  const t = new JSDebugger(src).trace;
+  // main に戻った所（g.next() の exit）ごとの、outer と inner の止まった行
+  const lines = [11, 12, 13, 14].map((line) => {
+    const ev = t.find(e => e.phase === 'exit' && e.nodeType === 'ExpressionStatement' && e.loc.line === line);
+    const at = (name) => { const f = ev.flows.find(x => x.name === name); return f ? `${f.state}@${f.loc?.line}` : '-'; };
+    return `${at('gen: outer()')} ${at('gen: inner()')}`;
+  });
+  assert.deepEqual(lines, ['suspended@6 -', 'suspended@7 suspended@2', 'suspended@7 suspended@3', 'suspended@8 done@1']);
+  // 行を読ませた後、最後のイベントの行は元のまま
+  const innerYield = t.find(e => e.phase === 'exit' && e.nodeType === 'YieldExpression' && e.loc.line === 2 && e.flow === 3);
+  assert.ok(innerYield);
+});
+
 test('「人」の単位の停止点（ADR-104 の決定 6。P3-005）：humanStep がジェネレーターの中の文と yield で止まる', () => {
   // 止まる所を「行:流れ:phase:ノード型」で並べる（流れのないイベントは 1）
   const stops = (src) => {
@@ -1437,14 +1452,20 @@ test('async 関数を実行の流れとして記録する（ADR-105 の決定 5�
   assert.equal(waiting.flows[1].wait, 'await');
   assert.ok(waiting.flows[1].vars);
   assert.equal(waiting.flows[1].loc.line, 2);
-  // プログラムを終えた後の続き：いちばん外から数えて深さ 1（本物のデバッガーと同じ）
-  const programExit = t.findIndex(e => e.nodeType === 'Program' && e.phase === 'exit');
-  const resumed = t.slice(programExit).filter(e => e.flow === 2);
+  // プログラム（同期の部分）を終えた後の続き：いちばん外から数えて深さ 1（本物のデバッガーと同じ）
+  const { syncEnd } = new JSDebugger(src);
+  assert.equal(t[syncEnd].nodeType, 'ExpressionStatement', '同期の部分の最後は、最後の文の exit');
+  const resumed = t.slice(syncEnd).filter(e => e.flow === 2);
   assert.ok(resumed.length > 0 && resumed.every(e => e.callDepth === 1 && e.callStack.map(f => f.name).join('>') === 'f'));
   // 終わったら done。then の関数は main の流れで、深さ 1
+  const thenEnd = t.findLast(e => e.nodeType === 'CallExpression' && e.phase === 'exit' && e.loc.line === 5 && e.callDepth === 1);
+  assert.equal(flowSummary(thenEnd), '1:main:running 2:async: f(1):done');
+  // 最後のイベントは、ジョブの後の Program の exit（main の流れ。流れの最後の状態を持つ。ADR-106 の決定 10）
   const last = t.at(-1);
+  assert.equal(last.nodeType, 'Program');
+  assert.equal(last.phase, 'exit');
+  assert.equal(last.callDepth, 0);
   assert.equal(flowSummary(last), '1:main:running 2:async: f(1):done');
-  assert.equal(last.callDepth, 1);
   assert.equal(new JSDebugger(src).output.map(o => o.text).join(','), 'end,2');
 });
 

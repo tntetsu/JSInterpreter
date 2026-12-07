@@ -19,6 +19,12 @@ export function describeError(e) {
   return { name: null, message: String(e), line: null };
 }
 
+/** トレースに、同期の部分の最後のイベントの番号を添える（state-changes.js がジョブを見分ける。数えない欄にする） */
+function withSyncEnd(trace, syncEnd) {
+  if (trace && syncEnd !== null && syncEnd !== undefined) Object.defineProperty(trace, 'syncEnd', { value: syncEnd });
+  return trace;
+}
+
 /**
  * @param {string} src
  * @param {{ maxSteps?: number }} [opts]
@@ -27,9 +33,9 @@ export function describeError(e) {
 export function runNext(src, { maxSteps = 100_000 } = {}) {
   try {
     const d = new JSDebugger(src, { maxSteps });
-    return { logs: d.output, error: null, trace: d.trace };
+    return { logs: d.output, error: null, trace: withSyncEnd(d.trace, d.syncEnd) };
   } catch (e) {
-    if (e instanceof ExecutionError) return { logs: e.partialOutput, error: describeError(e.cause), trace: e.partialTrace };
+    if (e instanceof ExecutionError) return { logs: e.partialOutput, error: describeError(e.cause), trace: withSyncEnd(e.partialTrace, e.syncEnd) };
     return { logs: [], error: describeError(e), trace: [] };   // 構文エラー（JSSyntaxError）
   }
 }

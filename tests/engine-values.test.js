@@ -76,9 +76,9 @@ test('describeValue：トレースの値を種類ごとに見分ける', () => {
   assert.deepEqual(dv('d'), { type: 'date', className: 'Date', time: 0 });
   assert.deepEqual(dv('r'), { type: 'regexp', className: 'RegExp', text: '/a+/gi' });
   assert.deepEqual(dv('e'), { type: 'error', className: 'TypeError', message: 'bad' });
-  assert.deepEqual(dv('pr'), { type: 'promise', state: 'fulfilled', value: 3 });
-  assert.deepEqual(dv('pending'), { type: 'promise', state: 'pending', value: undefined });
-  assert.deepEqual(dv('rejected'), { type: 'promise', state: 'rejected', value: 4 });
+  assert.deepEqual(dv('pr'), { type: 'promise', state: 'fulfilled', value: 3, flow: null });
+  assert.deepEqual(dv('pending'), { type: 'promise', state: 'pending', value: undefined, flow: null });
+  assert.deepEqual(dv('rejected'), { type: 'promise', state: 'rejected', value: 4, flow: null });
   assert.deepEqual(describeValue(g.acc.z), { type: 'accessor', get: true, set: false });
   assert.deepEqual(describeValue(g.acc.w), { type: 'accessor', get: false, set: true });
   assert.deepEqual(dv('plain'), { type: 'object', className: 'Object' });
@@ -155,8 +155,8 @@ test('記録しないで動かした生きた値も、同じに見分ける（Pr
   assert.deepEqual(describeValue(o.it), { type: 'generator', async: false, flow: null });
   assert.deepEqual(describeValue(o.ai), { type: 'generator', async: true, flow: null });
   assert.equal(flowOf(o.it), null);
-  assert.deepEqual(describeValue(o.p), { type: 'promise', state: 'fulfilled', value: 2 });
-  assert.deepEqual(describeValue(o.q), { type: 'promise', state: 'pending', value: undefined });
+  assert.deepEqual(describeValue(o.p), { type: 'promise', state: 'fulfilled', value: 2, flow: null });
+  assert.deepEqual(describeValue(o.q), { type: 'promise', state: 'pending', value: undefined, flow: null });
 });
 
 test('同じ物は、Map・Set の中でも変数でも同じ写しを指す（前のイベントの写しを使い回しても。ADR-106 の決定 8）', () => {
@@ -183,6 +183,32 @@ p.x = 5;
     assert.equal(g.arr[0], g.p, `${line} 行：配列の要素`);
     assert.equal(sp.x, line === 7 ? 1 : 5, '書き換えた後は、新しい写しを指す');
   }
+});
+
+test('async 関数が返した Promise は、それを決める流れの番号を持つ（画面が Promise の箱と流れの箱を結ぶ。ADR-106 の決定 9）', () => {
+  const src = `async function load(x) {
+  const v = await Promise.resolve(x * 2);
+  return v + 1;
+}
+const pr = load(5);
+const other = Promise.resolve(1);
+console.log('sync');
+`;
+  const d = new JSDebugger(src);
+  const ev = d.trace.find(e => e.phase === 'enter' && e.loc?.line === 7 && e.callDepth === 0);
+  const flow = ev.flows.find(f => f.name === 'async: load(5)');
+  assert.equal(flow.state, 'waiting');
+  const g = ev.env.at(-1);
+  assert.deepEqual(describeValue(g.pr), { type: 'promise', state: 'pending', value: undefined, flow: flow.id });
+  assert.equal(flowOf(g.pr), null, '変数の矢印は Promise の箱へ（流れの箱へは、Promise の箱から）');
+  assert.equal(describeValue(g.other).flow, null, 'async 関数が返したのでない Promise は null');
+  const done = d.trace.findLast(e => e.flows?.find(f => f.id === flow.id)?.state === 'done');
+  assert.equal(describeValue(done.env.at(-1).pr).flow, flow.id, '流れが終わった後も同じ番号（画面は、流れが止まっているときだけ結ぶ）');
+  // 記録しないで動かしたときは流れがないので null
+  const live = 'async function load() { await null; }\nvar pr = load();\n';
+  const interp = new Interpreter(parse(live), live, {});
+  interp.run();
+  assert.deepEqual(describeValue(interp.globalObject.pr), { type: 'promise', state: 'fulfilled', value: undefined, flow: null });
 });
 
 test('ブラウザ向けに 1 つにまとめたもの（esbuild。画面が読む形）でも、同じ答えになる', async () => {

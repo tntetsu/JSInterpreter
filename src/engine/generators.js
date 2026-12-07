@@ -20,7 +20,8 @@ import { noSideEffectsToString, setSource } from './host-errors.js';
  * raw のときは value が内側の結果の物で、next() はそれをそのまま返す（yield* は本物と同じく包み直さない）
  */
 export class YieldSignal {
-  constructor(value, raw = false) { this.value = value; this.raw = raw; }
+  /** loc：yield* の合図（raw）のときの yield* の式の場所（止まった外側の流れの行。ADR-106 の決定 11） */
+  constructor(value, raw = false, loc = null) { this.value = value; this.raw = raw; this.loc = loc; }
 }
 
 const onSignal = (s) => (s instanceof YieldSignal ? PAUSE : undefined);
@@ -186,6 +187,8 @@ function run(interp, st) {
     if (st.state === 'executing') st.state = r?.done ? 'completed' : 'suspendedYield';
     if (rec) {
       st.flow.state = st.state === 'completed' ? 'done' : 'suspended';
+      // yield* で内側に任せて止まったときは、止まった行は yield* の行（最後のイベントは内側の yield。ADR-106 の決定 11）
+      st.flow.pausedAt = r && !r.done && r.op.raw ? r.op.loc : null;
       rec.switchFlow(from, st.flow, 'yield');
     }
   }

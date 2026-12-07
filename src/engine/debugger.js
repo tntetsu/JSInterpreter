@@ -53,7 +53,7 @@ export const snapshotClone = createCloner((val, clone, seen) => {
   }
   const promise = promiseInfo(val);
   if (promise !== null) {
-    const c = markSnapshot({ __type__: 'Promise', state: promise.state, value: undefined }, 'promise');
+    const c = markSnapshot({ __type__: 'Promise', state: promise.state, value: undefined }, 'promise', val);
     seen.set(val, c);
     c.value = clone(promise.value);
     return c;
@@ -182,6 +182,22 @@ class EngineRecorder extends FlowRecorder {
     this.#seen = null;
     return r;
   }
+
+  /**
+   * 共通コアは、止まった流れの行を最後のイベントの行から取る。yield* で内側に任せて止まった外側の流れは、最後のイベントが内側の yield なので、
+   * 評価器が書いた yield* の行（流れの物の pausedAt）を、切り替える間だけ最後のイベントの行として読ませる（ADR-106 の決定 11。共通コアは変えない）
+   */
+  switchFlow(next, prev, how) {
+    const last = this.trace[this.trace.length - 1];
+    if (how !== 'yield' || !prev?.pausedAt || !last) return super.switchFlow(next, prev, how);
+    const loc = last.loc;
+    last.loc = prev.pausedAt;
+    try {
+      return super.switchFlow(next, prev, how);
+    } finally {
+      last.loc = loc;
+    }
+  }
 }
 
 function copyProperty(obj, key, clone) {
@@ -212,11 +228,17 @@ export class JSDebugger extends TraceDebugger {
       e.messageJa = errorInfo(err)?.messageJa ?? null;
       e.loc = errorInfo(err)?.loc ?? (err instanceof JSSyntaxError ? err.loc : null) ?? null;   // 画面がエラーの行を示す（ADR-106 の決定 6。まだ扱わない構文・組み込みも）
       e.partialOutput = interp.output;
+      e.syncEnd = interp.syncEnd ?? null;
       throw e;
     }
     super({ source, trace: recorder.trace, ast, consoleLogs: recorder.consoleLogs, maxSteps });
     /** 出力（console の呼び出し・process.stdout.write ごと。比べる道具が使う） */
     this.output = interp.output;
+    /**
+     * 同期の部分（プログラムの文）の最後のイベントの番号。この後はジョブ（マイクロタスク・タイマー）で、最後のイベントが Program の exit
+     * （イベントループは Program の exit の前に回す。ADR-106 の決定 10）。比べる道具（tests/tools/state-changes.js）が使う
+     */
+    this.syncEnd = interp.syncEnd ?? null;
   }
 
   /**

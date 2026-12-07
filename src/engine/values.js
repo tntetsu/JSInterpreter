@@ -14,20 +14,27 @@
  */
 import { TDZ } from './environment.js';
 import { functionShape } from './interpreter.js';
-import { promiseInfo } from './async.js';
+import { promiseInfo, promiseFlowId } from './async.js';
 import { generatorFlowId, isGeneratorObject } from './generators.js';
 import { asyncGeneratorFlowId, isAsyncGeneratorObject } from './async-generators.js';
 
 /** 写し（snapshotClone）が作った印 → 種類（'promise'・'accessor'） */
 const MARKERS = new WeakMap();
+/** Promise の印 → 元の Promise を決める async 関数の流れの番号（印の形は変えない。ADR-106 の決定 9） */
+const MARKER_FLOWS = new WeakMap();
 
 /**
  * 写しの印を一覧に入れる（debugger.js の snapshotClone が使う）
  * @param {object} marker
  * @param {'promise'|'accessor'} kind
+ * @param {any} [original] Promise の印のときは元の Promise（それを決める async 関数の流れを覚える）
  */
-export function markSnapshot(marker, kind) {
+export function markSnapshot(marker, kind, original) {
   MARKERS.set(marker, kind);
+  if (kind === 'promise') {
+    const flow = promiseFlowId(original);
+    if (flow !== null) MARKER_FLOWS.set(marker, flow);
+  }
   return marker;
 }
 
@@ -90,7 +97,7 @@ function className(obj) {
  * | 'function' | 関数 | name・user（利用者の関数か）・form（'function'・'arrow'・'method'・組み込みは 'native'）・generator・async |
  * | 'class' | 利用者のクラス | name・extends（継いだクラスの名前。なければ null） |
  * | 'generator' | ジェネレーター・async ジェネレーターの物 | async・flow（実行の流れの番号。記録しないときは null） |
- * | 'promise' | Promise（写しの印も） | state（'pending'・'fulfilled'・'rejected'）・value |
+ * | 'promise' | Promise（写しの印も） | state（'pending'・'fulfilled'・'rejected'）・value・flow（async 関数が返した Promise なら、それを決める流れの番号。ほかは null） |
  * | 'accessor' | 写しの中のゲッター・セッターの印 | get・set（真偽） |
  * | 'array' | 配列 | length |
  * | 'map' | Map | className・entries（[鍵, 値] の並び） |
@@ -117,10 +124,10 @@ export function describeValue(v) {
     return { type: 'function', name, user: false, form: 'native', generator: false, async: false };
   }
   const marker = MARKERS.get(v);
-  if (marker === 'promise') return { type: 'promise', state: v.state, value: v.value };
+  if (marker === 'promise') return { type: 'promise', state: v.state, value: v.value, flow: MARKER_FLOWS.get(v) ?? null };
   if (marker === 'accessor') return { type: 'accessor', get: v.get, set: v.set };
   const promise = promiseInfo(v);
-  if (promise !== null) return { type: 'promise', state: promise.state, value: promise.value };
+  if (promise !== null) return { type: 'promise', state: promise.state, value: promise.value, flow: promiseFlowId(v) };
   if (isGeneratorObject(v)) return { type: 'generator', async: false, flow: generatorFlowId(v) };
   if (isAsyncGeneratorObject(v)) return { type: 'generator', async: true, flow: asyncGeneratorFlowId(v) };
   if (Array.isArray(v)) return { type: 'array', length: v.length };

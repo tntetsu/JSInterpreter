@@ -1,6 +1,6 @@
 # ADR-106: 画面への出し方 — 値の見分けはエンジンの関数 `describeValue`・`flowOf` だけを通し、画面はエンジンの中に手を入れない
 
-- ステータス: 採用（2026-12-07。Phase 5 の 5-1。流れと Promise の見せ方（5-3）はここに足す）
+- ステータス: 採用（2026-12-07。Phase 5 の 5-1。5-2 で決定 6〜8、5-3（流れと Promise の見せ方）で決定 9〜12 を足した）
 - 関係：ADR-102 の決定 2（値はホストの JS の値）、ADR-104・105（流れ）、ADR-105 の決定 8（Promise の写しの印）、PyVisualizer の言語プロファイル（`valueModel.flowOf`）、
   段取り [phase5-plan.md](../phase5-plan.md)
 - 台帳：XR-029
@@ -45,6 +45,26 @@ Phase 5 では、JSVisualizer の作業ブランチ（`feature/multilang`）の 
    中の参照も付け替えるが、Map・Set の中身までは見ない。エンジンの記録（`debugger.js` の `EngineRecorder`）は、共有の後に、そのイベントで作った Map・Set の写しの中身を
    正の写し（`sharer.canon`）に付け替える（`relinkHostCopies`）。共通コアは変えない
 
+5-3（流れと Promise の見せ方。2026-12-07、田中さんの決定。画面の下書きを見て選んだ。選ばなかった案も書く）：
+
+9. **Promise の箱は本物の console.log 風にし、async 関数が返した Promise はそれを決める流れと結ぶ**：`describeValue` の Promise は `flow`
+   （async 関数が返した Promise なら、その async 関数の流れの番号。ほかと、記録しないときは `null`）を持つ。評価器の Promise の中の状態が流れを覚え
+   （`async.js` の `promiseFlowId`）、写しの印は形を変えずに別の表で結ぶ（`values.js` の `MARKER_FLOWS`）。画面のメモリのビューは、決まっていない Promise の箱に
+   鍵だけの `<pending>` のマスと「決める流れ」のマスを描き、止まっている async 関数の箱へ矢印を引く（流れが止まっていなければ描かない）。
+   決まった Promise は `<fulfilled> : 値`・`<rejected> : 理由`。変数の矢印は Promise の箱へ（`flowOf(Promise)` は `null`）。
+   選ばなかった案：Promise の箱を状態と値の 2 マスにする・Promise と流れを結ばない
+10. **最後のイベントは、いつもプログラムの終わり（main の流れの Program の exit）**：イベントループ（マイクロタスク・タイマー）を、Program の exit の前に回す
+    （`interpreter.js` の `HANDLERS.Program`）。それまでは同期の部分の終わりに Program の exit があり、その後のジョブのイベントで終わったので、
+    最後のステップが流れの中（running）になり、流れの最後の状態（終わった・待ったまま）が記録されなかった。
+    同期の部分の最後のイベントの番号は `JSDebugger.syncEnd`・`ExecutionError.syncEnd`（比べる道具がジョブを見分ける。ジョブの後の Program の exit は本物の止まる所がないので数えない）
+11. **`yield*` で内側に任せて止まった外側の流れの止まった行は、`yield*` の行**（本物のデバッガーと同じ。Phase 3 の報告書の残り）：共通コアは止まった流れの行を
+    最後のイベントの行から取るので、評価器が `yield*` の合図に場所を持たせ（`YieldSignal` の `loc`）、エンジンの記録（`EngineRecorder.switchFlow`）が切り替える間だけ
+    その行を読ませる。共通コアは変えない（PyVisualizer の `yield from` にも同じ抜けがあるかは、Phase 5 の外で見る）
+12. **流れの箱の言葉は流れの種類ごと、終わったときに await で待ったままの流れは「待ったまま終わった」**：メモリのビューの止まっている流れの箱は
+    「ジェネレーター count（2 行目の yield で止まっている）」「async 関数 load（5 行目の await で待っている）」「async ジェネレーター ticks（…）」。
+    コールスタックのビューは、プログラムの終わりで await で待ったままの流れに「待ったまま終わった」の目立たない印を付ける（本物の Node は何も言わずに終わる）。
+    yield で止まったままのジェネレーター・async ジェネレーターは印なし（Python と同じ）。選ばなかった案：Go のゴルーチンと同じく「リーク」と書く
+
 ## 結果（5-1。2026-12-07、人のセッション）
 
 - `src/engine/values.js`（`describeValue`・`flowOf`・写しの印の一覧）と、評価器の問い合わせ口（`interpreter.js` の `functionShape`、`generators.js` の `generatorFlowId`・`isGeneratorObject`、
@@ -77,4 +97,15 @@ Phase 5 では、JSVisualizer の作業ブランチ（`feature/multilang`）の 
     画面の `wrapItems`・`elided` に `html` を足し、HTML に入れる所ではかっこをエスケープする（C++ の `pair<int, int>{…}` のような型名も同じく消えていたはず。5-4 で確かめる）
 - 5-3 で決めること（見えたもの）：async 関数の止まった流れが、メモリのビューで「generator load (paused at yield, line 5)」と出る（await で止まった async 関数）。
   決まっていない Promise のヒープの箱は中身が空。Map のビューの書き方は `Map(1) { P{…}: 2 }`（本物は `=>`。5-4 で D-番号に当てる）
+
+## 結果（5-3。2026-12-07、人のセッション）
+
+- 画面の下書き（今の画面の写真と、案ごとの文字の下書き）を見て、田中さんが 3 つ（Promise の箱・Promise と流れを結ぶか・待ったままの書き方）を選んだ（決定 9・12）。
+  直し方のはっきりした 3 つ（流れの箱の言葉・`yield*` の行・コールスタックの見出しの二重）は、そのまま直した
+- 画面の側（`../JSVisualizer-multilang`）：言語プロファイルに省ける項目を 3 つ足した（`valueModel.boxCells`・`generatorFlows.words`・`flowEnd`）。
+  特別なマスの印（鍵だけのマス・流れへの矢印のマス）は `../JSVisualizer-multilang/src/utils/box-cells.js`。どれも JS のプロファイルだけが使うので、ほかの言語の画面は変わらないはず（5-4 で確かめる）。
+  コールスタックのビューの流れの見出しは、見出しと名前が同じなら重ねない（JS の流れは見出しが名前そのもの。「gen: count(3) · gen: count(3)」と出ていた）
+- 画面を見て分かった、トレースの終わりの抜け（決定 10）と、`yield*` の行（決定 11）は、エンジンの側で直した。比べる道具は同期の部分の終わりを `syncEnd` で見分ける
+- 例は `tests/adr-examples.test.js` の ADR-106 例 1〜3・`tests/engine-values.test.js`・`tests/engine-eval.test.js`、画面は `../JSVisualizer-multilang/tests/utils/js-flows.test.js`
+- まだ：async ジェネレーターの `next()` が返した Promise と流れは結んでいない（変数は async ジェネレーターの物から流れの箱へ矢印が出る）
 

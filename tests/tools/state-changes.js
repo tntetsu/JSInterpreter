@@ -71,13 +71,18 @@ export function stateChanges(trace, names, stops = null) {
   // 深くなったら新しいフレーム。本体の exit を過ぎて同じ深さに来たら、別の呼び出し（組み込みから続けて呼ばれた関数）
   const frames = [{ prev: new Map(), end: Infinity }];
   const out = [];
-  // プログラム（同期の部分）の終わりのイベント。これより後はジョブ
-  const programEnd = trace[0]?.nodeType === 'Program' && trace[0].matchIdx >= 0 ? trace[0].matchIdx : Infinity;
+  // プログラム（同期の部分）の終わりのイベント。これより後はジョブ。新しい JS 版はイベントループを Program の exit の前に回すので、
+  // エンジンが出す番号（runNext が添える trace.syncEnd。ADR-106 の決定 10）。今の JS 版は Program の exit
+  // ジョブが 1 つも動かなかった（同期の部分のすぐ後が Program の exit の）ときは、今の JS 版と同じく Program の exit が終わり
+  const exitIdx = trace[0]?.nodeType === 'Program' && trace[0].matchIdx >= 0 ? trace[0].matchIdx : Infinity;
+  const programEnd = trace.syncEnd === undefined || exitIdx === trace.syncEnd + 1 ? exitIdx : trace.syncEnd;
   const depthOf = (j) => (j > programEnd ? trace[j].callStack.length : trace[j].callDepth);
   const callId = (c) => `${c.name}@${c.loc?.line}:${c.loc?.column}(${JSON.stringify(c.args)})`;
   let quietAbove = null;   // 本物が中に入らないジェネレーターの再開の間：この深さより深いイベントは飛ばす
   for (let i = 0; i < trace.length; i++) {
     const ev = trace[i];
+    // ジョブの後の Program の exit（新しい JS 版。ADR-106 の決定 10）は、本物の止まる所がない（本物はジョブの後にいちばん外のフレームに戻らない）
+    if (i > programEnd && ev.nodeType === 'Program') continue;
     const depth = depthOf(i);
     if (quietAbove !== null) {
       if (depth > quietAbove) continue;

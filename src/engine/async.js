@@ -22,7 +22,8 @@ export class AwaitSignal {
 
 const onSignal = (s) => (s instanceof AwaitSignal ? PAUSE : undefined);
 
-/** Promise の物 → 中の状態 { state: 'pending'|'fulfilled'|'rejected', value, reactions, handled } */
+/** Promise の物 → 中の状態 { state: 'pending'|'fulfilled'|'rejected', value, reactions, handled, flow? }。
+ * flow は、async 関数が返した Promise のとき、その async 関数の実行の流れ（記録するときだけ。画面が Promise と流れを結ぶ。ADR-106 の決定 9） */
 const PROMISES = new WeakMap();
 
 const isObject = (v) => v !== null && (typeof v === 'object' || typeof v === 'function');
@@ -38,6 +39,11 @@ export const isPromise = (v) => PROMISES.has(v);
 export function promiseInfo(v) {
   const st = PROMISES.get(v);
   return st ? { state: st.state, value: st.value } : null;
+}
+
+/** async 関数が返した Promise なら、その async 関数の実行の流れの番号（記録しないときや、ほかの Promise は null。ADR-106 の決定 9） */
+export function promiseFlowId(v) {
+  return PROMISES.get(v)?.flow?.id ?? null;
 }
 
 /**
@@ -396,6 +402,7 @@ export function startAsync(interp, f, args, callNode, body) {
     flow: addFlow(interp, 'async', 'async', 'running', f, args, callNode),
     resolve: c.resolve, reject: c.reject,
   };
+  if (st.flow) PROMISES.get(c.promise).flow = st.flow;   // 画面が Promise と流れを結ぶ（ADR-106 の決定 9）
   step(interp, st);
   return c.promise;
 }

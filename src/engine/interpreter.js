@@ -17,7 +17,7 @@
  *
  * ジェネレーター：generators.js（ADR-104）。1 つごとに Trampoline を持ち、`yield` は合図 YieldSignal（PAUSE で止まる）。
  * async／await と Promise：async.js（ADR-105）。自前の Promise とマイクロタスクの列。async 関数は 1 呼び出し 1 Trampoline で、`await` は合図 AwaitSignal。
- * プログラム（同期の部分）を終えたら runJobs がマイクロタスクを空になるまで動かす。
+ * プログラム（同期の部分）を終えたら、Program の exit の前に runJobs がマイクロタスクを空になるまで動かす（ADR-106 の決定 10）。
  * async ジェネレーターと for await：async-generators.js（P4-007）。
  *
  * まだ扱わないもの（扱うと JSUnsupportedError。違いの一覧の D-013）：async ジェネレーターの中の `yield*`・
@@ -380,9 +380,7 @@ export class Interpreter {
   run() {
     this.hoist(this.ast.body, this.global, true);
     this.mirrorGlobalVars();
-    const v = drive(this.ev(this.ast, this.global));
-    this.runJobs();
-    return v;
+    return drive(this.ev(this.ast, this.global));   // イベントループは Program の終わりで回す（HANDLERS.Program）
   }
 
   /**
@@ -1008,7 +1006,7 @@ export class Interpreter {
         if (inner.done) throw new ReturnSignal(inner.value);
       }
       try {
-        received = yield new YieldSignal(inner, true);
+        received = yield new YieldSignal(inner, true, n.loc);
         mode = 'next';
       } catch (e) {
         if (isFatal(e)) throw e;
@@ -1780,6 +1778,12 @@ const HANDLERS = {
     for (const s of n.body) {
       const v = yield this.ev(s, env);
       if (s.type === 'ExpressionStatement') last = v;
+    }
+    // 同期の部分を終えたら、イベントループ（マイクロタスク・タイマー）を回す。Program の exit の前に回すので、トレースの最後のイベントは
+    // いつも main の流れの Program の exit になり、すべての流れの最後の状態（終わった・待ったまま）を持つ（ADR-106 の決定 10）
+    if (n === this.ast) {
+      this.syncEnd = this.rec ? this.rec.trace.length - 1 : null;   // 同期の部分の最後のイベント（比べる道具がジョブを見分ける。JSDebugger.syncEnd）
+      this.runJobs();
     }
     return last;
   },
