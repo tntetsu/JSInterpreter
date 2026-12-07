@@ -2,7 +2,7 @@
 
 この文書は、今の作業の状態だけを書く（過去の分は `docs/handoff-history.md` に移す。80 行まで）。
 
-## 0. 最新（2026-12-07。Phase 5 の 5-4（比べる）を済ませ、画面のタグの前の印を認めた違いの一覧で書く道具を作った（HAR-005）。次は 5-5（タグ））
+## 0. 最新（2026-12-07。Phase 5 の 5-5（タグ）で、画面とエンジンにタグを付けた（手元。push は田中さんの確認待ち）。次は 5-6（閉じる））
 
 ### 今の状態
 
@@ -21,13 +21,16 @@
   6 つの言語（JS・Python・Java・C・C++・Go）を前のタグと比べ、違いがすべて認めた違いの一覧 `scripts/siblings-accepted.json`（前と後の表示のハッシュと理由）に載っていれば印を書く。
   一覧は JS 48・Go 4・Java 2・C++ 2 本（C++ の `pair<int, string>`・`Stack<int>` はエスケープの直し）。印の対象に、エンジンと一覧も入れた（`harness-stamp.mjs` の `also`）
   - 言語を選ばずに流し直し、認めていない違い 0 で印を書いた（C 26・Python 28 本は同じ）。エンジン 9afa0b3・台帳 2b7469c（XR-038）まで push した（12-07、田中さんの許可）
+- **5-5（タグ）**（12-07）：印 siblings が今のソースと合うことを確かめ（`harness-stamp.mjs check siblings`）、手元に 2 つのタグを付けた（注釈付き。**まだ push していない**）：
+  - 画面 `multilang-2026.12.07`（109481c。hook が印を照らし合わせて通した）
+  - エンジン `multilang-lezer-2026.12.07`（9afa0b3。ほかの言語の CI が `../JSInterpreter-lezer` に取る相手。台帳 XR-037。既存の `multilang-core-*`・`multilang-master-*` にそろえた名前）
+  - 2 つのタグのきれいな作業ツリーで、エンジンの `npm ci` → 画面の `npm ci`・`build:interp` が通ることを確かめた（XR-037 の手当てのとおり）
 - ループ：仕様 [loops/README.md](loops/README.md)・[loops/inbox.md](loops/inbox.md)（「まだ」はない）。起動は田中さんの依頼
 
 ### 次にやること
 
-1. **5-5（タグ）は新しいセッションで始める**（12-07、田中さん）。印（`.harness/siblings.json`）は手元にあり、`node scripts/harness-stamp.mjs check siblings` で今のソースと合うかを確かめる
-   （合わなければ `node scripts/check-siblings.mjs` を流し直す。1 時間ほど）。`node scripts/check-siblings.mjs` の印を確かめ、画面の作業ブランチにタグ `multilang-YYYY.MM.DD[.N]` を付ける（タグの push は田中さんの確認を取る）。
-   ほかの言語の CI がタグを上げるときの手当ては台帳 XR-037
+1. **タグの push**（田中さんの確認を取る）：画面 `git -C ../JSVisualizer-multilang push origin multilang-2026.12.07`、エンジン `git push origin multilang-lezer-2026.12.07`（ブランチの bbe25b2 以降の push も一緒に）。
+   push したら台帳 XR-037 の「各リポジトリの今」を直す（ほかの言語の CI がタグを上げるかは、あちらのセッションで）
 2. 5-6（閉じる）：報告書 `phase5-report.md`・開発計画・CLAUDE.md・引継ぎ
 3. 残り（項目にしていない）：async ジェネレーターの `next()` が返した Promise と流れを結ぶか（5-3 の「まだ」）・async ジェネレーターの中の `yield*`（D-013）・停止点の残り 2 つ（P4-006）・P4-007 の道具・
    ジェネレーターの中の名前の `yield`・`*constructor` の誤りの行・Phase 2 の「残り」。記録の写しを深さに比例しない形にする（共通コア）
