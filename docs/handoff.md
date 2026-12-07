@@ -20,7 +20,7 @@
 - **画面を目で見た**（12-07、田中さんの許可で Playwright の Chromium。中身は ADR-106 の「結果（画面を目で見た）」）。テストで見えていなかった誤りを 3 つ直した：
   - エンジン：ブラウザ向けにまとめると `Promise3 [Promise] { 42 }` と出た（組み込み 4 つの名前を明示。ADR-106 の決定 5）。Set・Map の中の同じ物が別の写しになり、メモリのビューで 2 つの箱に見えた（`EngineRecorder`・`relinkHostCopies`。決定 8）
   - 画面：決まっていない Promise が `Promise { }`（`<pending>` が HTML のタグとして消えた）。共有の部品 `wrapItems`・`elided` に `html` を足した（C++ の `pair<int, int>{…}` も同じだったはず）
-  - 3 つの直しはコミットした（両方のリポジトリ。push はまだ。テストは通った：エンジン node:test・jest、画面 239 件。わざと壊す確認（mutation）は変わった 28 通りすべて見つかった）
+  - 3 つの直しはコミットした（エンジン 3380ea1・画面 ccb5ae2。push はまだ。テストは通った：エンジン node:test・jest、画面 239 件。わざと壊す確認（mutation）は変わった 28 通りすべて見つかった）
 - CppVisualizer の HAR-038 は 5-2 の a88ca48 が原因（ほかの言語の画面の JS の stub に `describeValue`・`flowOf` がない）。Cpp は直した。Python・Java・Go の分を**台帳 XR-036** に載せた（台帳の README は CppVisualizer のセッションの変更と混ざっているので、コミットしていない）
 - ループ：仕様 [loops/README.md](loops/README.md)・[loops/inbox.md](loops/inbox.md)（「まだ」はない）。起動は田中さんの依頼で、人のセッションが `node scripts/loop.mjs --items N` を裏で流す
 
