@@ -15,9 +15,12 @@
     画面のソースは持たず、`deploy.yml` が 3 つのタグ（画面・エンジン・master `multilang-master-2026.11.25.2`）を取ってビルドする。出す版を変えるときは、その `env` のタグを書き換えて push する。
     授業の JSVisualizer・JSInterpreter の Pages は変えていない。学期後のマージ（XR-001）の後に消すかを決める
   - 台帳 XR-037（ほかの言語の CI がタグを上げるときの手当て）にタグ名を書いた。タグを上げるかは各リポジトリのセッションで
-- **画面のサンプル**（12-07、田中さんの依頼）：画面の作業ブランチに、グループ「Generators / Async」の 7 本を足した（ddba05a。まだ push していない。
+- **画面のサンプル**（12-07、田中さんの依頼）：画面の作業ブランチに、グループ「Generators / Async」の 7 本を足した（ddba05a。push 済み。
   ジェネレーター・`yield*`・async／await・イベントループの順・`Promise.all`／`race`・async の try／catch・async ジェネレーター。どれも本物と出力が同じ。画面のテスト 257 件）。
-  公開（JSVisualizer-preview）に出すには、新しいタグが要る。印 siblings は画面が変わったので古い：`node scripts/check-siblings.mjs` を流し直してからタグ（JS は新しい 7 本が前のタグにないので、比べ方の手当てが要るかもしれない）
+  エンジンの 34a7cc4（ループの項目）も push 済み
+- **サンプルのタグと公開の更新**（12-07、田中さんの許可）：前のタグにないサンプルを比べられるよう `check-siblings` を直した（5adc4a1。HAR-005 に追記）。
+  6 つの言語を `multilang-2026.12.07` と比べて違い 0 本（JS 56 本＋新しい題材 7 本はページのエラーなし）で印を書き、画面 ddba05a にタグ `multilang-2026.12.07.2` を付けて push した。
+  公開（JSVisualizer-preview 806d613）の `VISUALIZER_REF` を上げて push し、公開されたページで新しいグループが選べて動くことを確かめた（エンジンのタグは `multilang-lezer-2026.12.07` のまま）
 - ループ：仕様 [loops/README.md](loops/README.md)・[loops/inbox.md](loops/inbox.md)（「まだ」はない）。起動は田中さんの依頼
 
 ### 次にやること
