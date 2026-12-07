@@ -86,6 +86,8 @@ const NOT_CODE = new Set(['String', 'TemplateString', 'LineComment', 'BlockComme
 let escapedLets = new Set();
 /** P2-110：エスケープで書いた `static`（`st\u0061tic`）の位置。本物は修飾と読まず、名前と読む（改行の後に要素を続けない） */
 let escapedStatics = new Set();
+/** P5-005：エスケープで書いた `yield`（`y\u0069eld`）の位置。ジェネレーターの中の式の所では、本物がキーワードのエスケープとして止める */
+let escapedYields = new Set();
 
 /** let を宣言のキーワードとして読める所（文の始まり・for の見出し） */
 const DECL = new Set(['VariableDeclaration', 'ForSpec', 'ForInSpec', 'ForOfSpec']);
@@ -650,6 +652,10 @@ const STRICT_WORD_EN = 'Unexpected strict mode reserved word';
 const AWAIT_NAME_JA = 'async の関数の中では、await を名前に使えません（await はキーワードです。名前を変えます）';
 const YIELD_STRICT_JA = 'strict モードでは、yield を名前に使えません';
 const LET_STRICT_JA = 'strict モードでは、let を名前に使えません';
+const YIELD_GEN_JA = 'ジェネレーター（function*）の中では、yield を名前に使えません（yield はキーワードです。名前を変えます）';
+const YIELD_FORMAL_EN = 'Yield expression not allowed in formal parameter';
+const YIELD_FORMAL_JA = 'ジェネレーターの引数（既定値・分割代入の形）の中には、yield を書けません';
+const YIELD_TARGET_JA = 'ジェネレーターの中の yield は式なので、分割代入・アロー関数の引数の名前の所には書けません（名前を変えます）';
 /** strict のコードの名前の let の [日本語, 英語]。エスケープで書いたもの（`l\u0065t`）は、本物がキーワードのエスケープとして止める（P2-024） */
 const letStrict = at => (escapedLets.has(at)
   ? ['キーワード「let」は、「\\u」のエスケープを使って書けません（strict モードでは、let を名前にも使えません）', 'Keyword must not contain escaped characters']
@@ -681,6 +687,7 @@ function wordAfter(src, kwEnd) {
  *   - ジェネレーターの外の `yield x` は、strict でなければ yield を名前と読み、次の字で止める（`yield 1` は `Unexpected number`）。
  *     strict のコード（"use strict"・クラスの中）では、yield の名前（式・宣言・ラベル・省略したプロパティ）は `Unexpected strict mode reserved word`
  *   - 関数の名前は、関数の中の strict に従う（`function yield() { "use strict"; }` は誤り）
+ *   - ジェネレーターの中の名前の yield（P5-005）は、generatorYield（宣言の名前・引数・分割代入・ラベル・アロー関数の引数・引数の既定値）
  *   - static ブロックの中の await・アロー関数の引数の中の await・yield は、本物が別の文面にするので、ここでは扱わない
  * 返すのは { at, ja, en }（at は誤りの位置）
  */
@@ -693,7 +700,7 @@ function contextWords(tree, src, upTo = Infinity, names = null) {
   };
   const strictBody = (ctx, body) => ctx.strict || (body?.name === 'Block' && treeUseStrict(body.firstChild, src));
 
-  /** ctx：async・generator（その中か）・strict・awaitName（await を名前と読む所） */
+  /** ctx：async・generator（その中か）・strict・awaitName（await を名前と読む所）・formal（ジェネレーターの引数の並び。アロー関数はジェネレーターの中のもの） */
   function walk(n, ctx) {
     if (found !== null || n.from >= upTo) return;
     const children = (c, pick = () => c) => { for (let k = n.firstChild; k; k = k.nextSibling) walk(k, pick(k)); };
@@ -701,19 +708,22 @@ function contextWords(tree, src, upTo = Infinity, names = null) {
     switch (n.name) {
       case 'FunctionDeclaration': {
         // 宣言の名前は、外の async に従う（`async function f() { function await() {} }` は誤り、`async function await() {}` は通す）
+        // ジェネレーターも同じ（`function* g() { function yield() {} }` は誤り、`function* yield() {}` は通す）
         const inner = fn(n.getChild('Block'));
-        return children(inner, k => (k.name === 'VariableDefinition' ? { ...inner, async: ctx.async } : inner));
+        return children(inner, k => (k.name === 'VariableDefinition' ? { ...inner, async: ctx.async, generator: ctx.generator } : params(k, inner)));
       }
-      case 'FunctionExpression': return children(fn(n.getChild('Block')));
+      case 'FunctionExpression': { const inner = fn(n.getChild('Block')); return children(inner, k => params(k, inner)); }
       case 'MethodDeclaration': case 'Property': {
         if (!n.getChild('ParamList')) {
           // 省略したプロパティ（`{yield}`）
           const k = n.firstChild;
-          if (k?.name === 'PropertyDefinition' && !k.nextSibling && src.slice(k.from, k.to) === 'yield' && ctx.strict && !ctx.generator) report(k.from, YIELD_STRICT_JA, STRICT_WORD_EN);
+          if (k?.name === 'PropertyDefinition' && !k.nextSibling && src.slice(k.from, k.to) === 'yield') {
+            if (ctx.generator) yieldBinding(k, ctx); else if (ctx.strict) report(k.from, YIELD_STRICT_JA, STRICT_WORD_EN);
+          }
           return children(ctx);
         }
         const inner = fn(n.getChild('Block'));
-        return children(ctx, k => (k.name === 'ParamList' || k.name === 'Block' ? inner : ctx));
+        return children(ctx, k => (k.name === 'ParamList' || k.name === 'Block' ? params(k, inner) : ctx));
       }
       case 'ArrowFunction': {
         const body = n.lastChild;
@@ -722,9 +732,13 @@ function contextWords(tree, src, upTo = Infinity, names = null) {
         // P2-024：async のアロー関数の引数の await（`async (await) => 1`）
         const param = async ? n.getChild('ParamList')?.getChildren('VariableDefinition').find(k => src.slice(k.from, k.to) === 'await') : null;
         if (param) report(param.from, AWAIT_NAME_JA, "'await' is not a valid identifier name in an async function");
-        return children(ctx, k => (k.name === 'ParamList' ? ctx : inner));
+        return children(ctx, k => (k.name === 'ParamList' ? { ...ctx, formal: ctx.generator } : inner));
       }
-      case 'ClassDeclaration': case 'ClassExpression': return children({ ...ctx, strict: true });
+      case 'ClassDeclaration': case 'ClassExpression': {
+        // ジェネレーターの中のクラスの名前の yield は、外の strict に従う（`function* g() { class yield {} }` は Unexpected identifier）
+        const cls = { ...ctx, strict: true };
+        return children(cls, k => (k.name === 'VariableDefinition' && ctx.generator ? ctx : cls));
+      }
       case 'PropertyDeclaration': return children({ async: false, generator: false, strict: true, awaitName: ctx.async });
       case 'StaticBlock': return children({ async: true, generator: false, strict: true, awaitName: false });
       case 'AwaitExpression':
@@ -734,6 +748,7 @@ function contextWords(tree, src, upTo = Infinity, names = null) {
         }
         return children(ctx);
       case 'YieldExpression':
+        if (ctx.formal) report(n.from, YIELD_FORMAL_JA, YIELD_FORMAL_EN);
         if (!ctx.generator) {
           if (ctx.strict) report(n.from, YIELD_STRICT_JA, STRICT_WORD_EN);
           else { const w = wordAfter(src, n.firstChild.to); if (w !== null) asName(w.at); else names?.push(n.firstChild.from); }
@@ -742,11 +757,13 @@ function contextWords(tree, src, upTo = Infinity, names = null) {
       case 'VariableName':
         // strict のコードの名前の let（Lezer は、名前の後の誤りの前の空白を、名前のノードに入れることがある。`"use strict"; f = x => let y` は、本物が y より先に let で止める。誤りのない木では Converter も同じ所で止める）
         if (ctx.strict && /^let(?![\w$\u0080-\uffff])/.test(src.slice(n.from, n.to))) return report(n.from, ...letStrict(n.from));
-        if (ctx.generator) return;
+        if (ctx.generator) { if (src.slice(n.from, n.to) === 'yield') yieldExpression(n, ctx); return; }
       // fall through
       case 'VariableDefinition': case 'Label':
         if (n.name === 'VariableDefinition' && ctx.async && !ctx.awaitName && src.slice(n.from, n.to) === 'await') return awaitBinding(n);
-        if (ctx.strict && src.slice(n.from, n.to) === 'yield') report(n.from, YIELD_STRICT_JA, STRICT_WORD_EN);
+        if (src.slice(n.from, n.to) !== 'yield') return;
+        if (ctx.generator) return generatorYield(n, ctx);
+        if (ctx.strict) report(n.from, YIELD_STRICT_JA, STRICT_WORD_EN);
         return;
       default: return children(ctx);
     }
@@ -759,6 +776,37 @@ function contextWords(tree, src, upTo = Infinity, names = null) {
     const p = n.parent;
     if (p.name === 'ArrayPattern' || (p.name === 'PatternProperty' && n.prevSibling?.name === ':') || (p.name === 'ParamList' && p.parent?.name === 'ArrowFunction')) asName(nextToken(src, n.to));
     else report(n.from, AWAIT_NAME_JA, 'Unexpected reserved word');
+  }
+  /** 関数の引数の並びの ctx（ジェネレーターの引数なら formal） */
+  function params(k, inner) { return k.name === 'ParamList' ? { ...inner, formal: inner.generator } : inner; }
+  /** ジェネレーターの中の、宣言する名前の yield（本物（V8）は yield をキーワードと読み、名前の所で止める。文面は strict かどうかで変わる） */
+  function yieldBinding(k, ctx) { report(k.from, YIELD_GEN_JA, ctx.strict ? STRICT_WORD_EN : "Unexpected identifier 'yield'"); }
+  /**
+   * P5-005：ジェネレーターの中の、Lezer が名前と読んだ yield（宣言・引数・分割代入・ラベル）。
+   * 本物は yield を式と読むので、分割代入・かっこの付いたアロー関数の引数の所は `Invalid destructuring assignment target`（ジェネレーターの引数の中は
+   * `Yield expression not allowed in formal parameter`）、ラベルは「:」、かっこのないアロー関数の引数は「=>」で止める。そのほか（`var yield`・`{yield}`・`...yield`）は名前の所
+   */
+  function generatorYield(n, ctx) {
+    const p = n.parent;
+    if (n.name === 'Label' && escapedYields.has(n.from)) return yieldExpression(n, ctx);
+    if (n.name === 'Label') return report(n.nextSibling.from, 'ジェネレーターの中では、yield をラベルに使えません（yield はキーワードです。ラベルの名前を変えます）', "Unexpected token ':'");
+    if (p.name === 'ParamList' && p.parent?.name === 'ArrowFunction' && n.prevSibling?.name !== 'Spread') {
+      if (p.firstChild.name === '(') return report(n.from, YIELD_TARGET_JA, 'Invalid destructuring assignment target');
+      if (!p.parent.getChild('async')) return report(p.nextSibling.from, YIELD_TARGET_JA, "Unexpected token '=>'");
+    }
+    if (p.name === 'ArrayPattern' || (p.name === 'PatternProperty' && n.prevSibling?.name === ':')) {
+      return ctx.formal ? report(n.from, YIELD_FORMAL_JA, YIELD_FORMAL_EN) : report(n.from, YIELD_TARGET_JA, 'Invalid destructuring assignment target');
+    }
+    return yieldBinding(n, ctx);
+  }
+  /** P5-005：ジェネレーターの中の、引数のない yield の式（Lezer は名前と読む） */
+  function yieldExpression(n, ctx) {
+    if (escapedYields.has(n.from)) return report(n.from, 'キーワード「yield」は、「\\u」のエスケープを使って書けません', 'Keyword must not contain escaped characters');
+    if (ctx.formal) return report(n.from, YIELD_FORMAL_JA, YIELD_FORMAL_EN);
+    const next = n.nextSibling;
+    // for の左の yield（本物は yield の式と読む。`for (yield of a)` は of を yield の値と読み、次の字で止める）
+    if (n.parent.name === 'ForOfSpec' && next?.name === 'of') return asName(nextToken(src, next.to));
+    if (n.parent.name === 'ForInSpec' && next?.name === 'in') report(n.from, 'for の「in」の左には、変数か、代入できる所（o.x など）を書きます（ジェネレーターの中の yield は式です）', 'Invalid left-hand side in for-loop');
   }
   walk(tree.topNode, { async: false, generator: false, strict: treeUseStrict(tree.topNode.firstChild, src), awaitName: false });
   return found;
@@ -2304,6 +2352,7 @@ export function parse(original) {
   } finally {
     escapedLets = new Set();
     escapedStatics = new Set();
+    escapedYields = new Set();
   }
 }
 
@@ -2315,6 +2364,7 @@ function parseScript(original) {
   const esc = identEscapes(source);
   escapedLets = new Set(esc.runs.filter(r => r.name === 'let').map(r => r.from));
   escapedStatics = new Set(esc.runs.filter(r => r.name === 'static').map(r => r.from));
+  escapedYields = new Set(esc.runs.filter(r => r.name === 'yield').map(r => r.from));
   const kw = !esc.bad ? escapedKeyword(esc.text, esc.runs) : null;
   // 文字列の中の誤ったエスケープ（P2-020）も、前から読んで先に出会う誤りを出す
   const str = stringEscape(esc.text);

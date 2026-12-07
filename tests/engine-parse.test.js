@@ -587,6 +587,65 @@ test('P2-008：async の外の await・ジェネレーターの外の yield・st
   assert.deepEqual(ja('yield 1;'), ['ここで「1」は書けません', 1, 7]);
 });
 
+test('P5-005：ジェネレーターの中の名前の yield（宣言・引数・分割代入・ラベル・アロー関数の引数・引数の既定値）と strict の名前の yield は、本物と同じ文面（行）。ジェネレーターの外・strict でない名前の yield は通す', () => {
+  const sameAsNode = (src) => {
+    const real = nodeCheck(src);
+    let mine = null;
+    try { parse(src); } catch (e) { mine = { line: e.loc.line, message: e.messageEn }; assert.ok(e instanceof JSSyntaxError); }
+    assert.deepEqual(mine, real, JSON.stringify(src));
+  };
+  for (const src of [
+    // 宣言する名前（Unexpected identifier 'yield'。strict なら Unexpected strict mode reserved word）
+    'function* g() { const yield = 1; }', 'function* g() { var yield; }', 'function* g() { let yield; }', 'function* g(yield) {}', 'function* g() { let {yield} = o; }',
+    'function* g() { let {yield = 1} = o }', 'function* g() { function yield() {} }', '(function* yield() {})', 'function* g() { class yield {} }', 'function* g() { (class yield {}) }',
+    'function* g() { try {} catch (yield) {} }', 'function* g() { ({yield} = o) }', 'function* g() { x = {yield} }', 'function* g() {\n var o = {yield}\n}',
+    'function* g() { for (var yield of a); }', 'function* g() { for (let yield of a); }', 'function* g({yield}) {}', 'function* g(...yield) {}', 'function* g() { ({yield}) => 1 }',
+    'function* g() { (...yield) => 1 }', 'function* g() { async yield => 1 }', 'function* g() {\nlet\nyield }', 'function* g() { function* h() {} var yield }',
+    'async function* g() { var yield }', 'function* g() { async function* h() { var yield } }', 'function* g() { ({ *m(yield) {} }) }', 'x = { *g(yield) {} }',
+    'var g = function* () { var yield }', 'function* g() { yield\n;\nvar yield }', 'function* g() { var y\\u0069eld }', 'class A { *g(yield) {} }',
+    '"use strict"; function* g() { x = {yield} }', '"use strict"; function* g() { var yield }', '"use strict"; function* g() { function* h(yield) {} }',
+    'function* g() { class A { m(yield) {} } }', 'function* g() { class A { static { var yield } } }',
+    // 本物が yield を式と読む所（分割代入・かっこの付いたアロー関数の引数・ラベル・かっこのないアロー関数の引数・for の左）
+    'function* g() { let [yield] = o; }', 'function* g() { let {a: yield} = o; }', 'function* g() { [yield] = o }', 'function* g() { let [...yield] = o }',
+    'function* g() { (yield) => 1 }', 'function* g() { (x, yield) => 1 }', 'function* g() { async (yield) => 1 }', 'function* g() { yield: ; }', 'function* g() {\n  yield\n  : 1 }',
+    'function* g() { yield\nyield: 1 }', 'function* g() { yield => 1 }', 'function* g() { yield\n=> 1 }', 'function* g() { for (yield of a); }', 'function* g() { for (yield in o); }',
+    '"use strict"; function* g() { let [yield] = o }', '"use strict"; function* g() { let {a: yield} = o }', '"use strict"; function* g() { yield: 1 }',
+    'function* g() { "use strict"; yield: 1 }', '"use strict"; function* g() { (yield) => 1 }', '"use strict"; function* g() { yield => 1 }', '"use strict"; function* g() { [yield] = o }',
+    // ジェネレーターの引数の中の yield（Yield expression not allowed in formal parameter）
+    'function* g(a = yield) {}', 'function* g(a = yield 1) {}', 'function* g(a = [yield]) {}', 'function* g([yield]) {}', 'function* g({a: yield}) {}',
+    'function* g() { (a = yield) => 1 }', 'function* g() { (a = yield 1) => 1 }', 'function* g() { ([yield]) => 1 }', 'function* g() { function* h(a = yield) {} }',
+    'x = { *g(a = yield) {} }', 'class A { *g(a = yield) {} }', 'async function* g(a = yield) {}', '"use strict"; function* g(a = yield) {}',
+    // エスケープで書いた yield の式・ラベル
+    'function* g() { y\\u0069eld }', 'function* g() { x = y\\u0069eld }', 'function* g() { y\\u0069eld: 1 }', '"use strict"; function* g() { y\\u0069eld: 1 }',
+  ]) {
+    assert.ok(nodeCheck(src), `本物は誤りにする：${src}`);
+    sameAsNode(src);
+  }
+  for (const src of [
+    'function* g() { function f(yield) {} }', 'function* g() { function f(a = yield) {} }', 'function* yield() {}', 'function* g() { async function f(yield) {} }',
+    'function* g() { var o = { yield() {} } }', 'function* g() { o.yield }', 'function* g() { var o = { yield: 1 } }', 'function* g() { x = {yield: 1, yield() {}} }',
+    'function* g() { (function yield() {}) }', 'function* g() { ({ m(yield) {} }) }', 'function* g() { ({ get yield() {} }) }', 'function* g() { label: yield }',
+    'function* g(a = () => yield) {}', 'function* g() { let x = (a = yield) }', 'function* g() { ({ m(a = yield) {} }) }', 'function* g() { let [a = yield] = o; }',
+    'function* g() { [a = yield] = o; }', 'function* g() { (a = 1) => yield }', 'function* g() { x => yield }', 'function* g() { (x = yield) }',
+    'var g = function* () { yield 1 }', 'function* g() { ({ m() { var yield } }) }', 'function* g() { ({ m: function() { var yield } }) }', 'function* g() { () => { var yield } }',
+    'function* g() { x => { var yield } }', 'function* g() { for (yield;;); for (let x of yield); }', 'function* g() { yield\n++x }',
+    'yield => 1', '(yield) => 1', 'function f(a = yield) {}', 'let [yield] = o', 'yield: 1', 'var yield', 'function f(yield) { var yield; yield: 1 }', 'y\\u0069eld = 1',
+    'function f() { "use strict"; } function yield() {}', 'class A { yield() {} }',
+  ]) {
+    assert.equal(nodeCheck(src), null, `本物は通す：${src}`);
+    assert.doesNotThrow(() => parse(src), src);
+  }
+  // 日本語の説明と位置
+  const ja = (src) => { try { parse(src); } catch (e) { return [e.message, e.loc.line, e.loc.column]; } return null; };
+  assert.deepEqual(ja('function* g() {\n  const yield = 1;\n}'), ['ジェネレーター（function*）の中では、yield を名前に使えません（yield はキーワードです。名前を変えます）', 2, 9]);
+  assert.deepEqual(ja('function* g(a = yield) {}'), ['ジェネレーターの引数（既定値・分割代入の形）の中には、yield を書けません', 1, 17]);
+  assert.deepEqual(ja('function* g() { [yield] = o }'), ['ジェネレーターの中の yield は式なので、分割代入・アロー関数の引数の名前の所には書けません（名前を変えます）', 1, 18]);
+  assert.deepEqual(ja('function* g() {\n  yield\n  : 1 }'), ['ジェネレーターの中では、yield をラベルに使えません（yield はキーワードです。ラベルの名前を変えます）', 3, 3]);
+  assert.deepEqual(ja('function* g() { yield => 1 }')[2], 23);
+  assert.deepEqual(ja('function* g() { y\\u0069eld }'), ['キーワード「yield」は、「\\u」のエスケープを使って書けません', 1, 17]);
+  assert.match(ja('function* g() { for (yield in o); }')[0], /for の「in」の左/);
+});
+
 test('P2-009：1 つの文の所（if・else・ループ・with・ラベルの後）の宣言と、中身が式のアロー関数の let は、本物と同じ文面（行）。名前の let は通す', () => {
   const sameAsNode = (src) => {
     const real = nodeCheck(src);
