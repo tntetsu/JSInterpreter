@@ -14,7 +14,7 @@
 - **CI が 12-05 の 732539e から 18 回落ち続けていたのを直した**（HAR-004。CppVisualizer のセッションの指摘、12-07）：`tests/.cache/`（生成物）を指す文書のテストと、P2-108。
   P2-108 は、CI の `coverage:check` で本物を動かす子が `NODE_V8_COVERAGE` を受け継ぎ、V8 が文面を変えていた（手元はキャッシュが隠した）。子には空の値で渡す（`node-oracle.js` の `childEnv`）。
   キャッシュを作り直したら出た、本物の時間で揺れる P4-001 の例も直した。本物の Node の版は `.node-version`（22.23.1）で決める（CI・`npm run doctor`・`tests/docs.test.js`）。
-  わざと壊す確認（mutation）が SIGKILL で残した `/tmp/jsl-mutation-*` 18 個を片付け、起動のときに前の回の残りを片付けるようにした
+  わざと壊す確認（mutation）が SIGKILL で残した `/tmp/jsl-mutation-*` 18 個を片付け、起動のときに前の回の残りを片付けるようにした。**cd2e0ac まで push し、CI は通った**（47736296209。田中さんの許可）
 - **わざと壊す確認（mutation）**：HAR-003（比べるテストを記録しないで動かす。`engine-eval.test.js` 500 秒 → 19 秒）と、Cpp-HAR-036 の写し（台帳 XR-034。ふだんは壊すファイルかテストのファイルが変わった通りだけ、
   全部 `-- --all` は高々 1 日 1 回人の手で。1 日たったら SessionStart の hook が知らせる）。P4-006 は 12 分で済んだ（P4-001・P4-002 は 40 分前後）
 - ループ：仕様 [loops/README.md](loops/README.md)・指示 [loops/prompt.md](loops/prompt.md)・[loops/inbox.md](loops/inbox.md)（「まだ」はない）。起動は田中さんの依頼で、人のセッションが `node scripts/loop.mjs --items N` を裏で流す
