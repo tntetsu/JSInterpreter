@@ -11,6 +11,8 @@ CLAUDE.md の「src/ を変えたら、コミットの前に coverage:check」�
     変更に src/engine/・src/lang/・samples/ がある（画面の回帰テスト scripts/capture-dom.mjs を作ってから。Phase 0）
         → 印 test-dom が合わなければ止める（npm run test:dom を流す）。表示が変わったサンプルがあるときは、
           コミットのメッセージに「test:dom」と、意図した違いであることを書く
+    変更に、わざと壊す確認（mutation）の通りの「壊すファイル・テストのファイル」がある
+        → その通りの印が今の中身と合わなければ止める（npm run mutation:check が、変わった通りだけを流す。Cpp-HAR-036、台帳 XR-034）
     変更に CLAUDE.md・docs/・README・manual/ がある
         → 文書のテスト（tests/docs.test.js・tests/manual.test.js。数秒）をその場で流し、失敗したら止める（Cpp-HAR-022）
 - ../JSVisualizer-multilang での git tag（タグを作るとき）
@@ -31,7 +33,6 @@ JSV = os.path.realpath(os.path.join(ROOT, "..", "JSVisualizer-multilang"))
 
 COVERAGE_PATHS = ("src/", "tests/", "samples/", "scripts/coverage-check.mjs", "package.json")
 TEST_DOM_PATHS = ("src/engine/", "src/lang/", "samples/")
-MUTATION_PATHS = ("tests/", ".claude/hooks/", "scripts/mutation-check.mjs", "scripts/loop.mjs")
 DOCS_PATHS = ("CLAUDE.md", "docs/", "README.md", "README.ja.md", "manual/")
 DOCS_TESTS = ("tests/docs.test.js", "tests/manual.test.js")
 
@@ -160,6 +161,16 @@ def check(name):
         return {"ok": False, "reason": "error", "detail": r.stderr.strip()[:300]}
 
 
+def mutation_status(files):
+    """変えたファイルに関わる、わざと壊す確認の通りのうち、まだ流していないもの（印は通りごと。Cpp-HAR-036）"""
+    r = subprocess.run(["node", os.path.join(ROOT, "scripts", "mutation-check.mjs"), "--status", *files],
+                       capture_output=True, text=True, env=os.environ)
+    try:
+        return json.loads(r.stdout)
+    except ValueError:
+        return {"ok": False, "stale": [], "detail": r.stderr.strip()[:300]}
+
+
 def inside(path, root):
     return path == root or path.startswith(root + os.sep)
 
@@ -207,13 +218,14 @@ def main():
                     deny("文書のテストが通りません（" + "、".join(failed[:3]) + "）。node --test tests/docs.test.js tests/manual.test.js で"
                          "中身を見て直してから、コミットしてください")
                     return
-            if any(f.startswith(MUTATION_PATHS) for f in files):
-                r = check("mutation")
-                if not r.get("ok"):
-                    why = "まだ流していない" if r.get("reason") == "missing" else "流したあとでソースが変わった"
-                    deny(f"テスト・hook を変えたコミットの前に、npm run mutation:check（約 5 分）で、わざと壊したコードを"
-                         f"テストが見つけることを確かめてください（{why}。テストを弱めていないかの確認。Cpp-HAR-001・Cpp-HAR-010）")
-                    return
+            r = mutation_status(files)
+            if not r.get("ok"):
+                stale = r.get("stale") or []
+                what = "・".join(stale[:3]) + (f" ほか {len(stale) - 3} 通り" if len(stale) > 3 else "") if stale else r.get("detail", "")
+                deny(f"このコミットで変えたファイルに関わる、わざと壊す確認（mutation）の通りを、まだ流していません（{what}）。"
+                     "npm run mutation:check（前に通ってから変わった通りだけを流す）で、テストがわざと壊したコードを"
+                     "見つけることを確かめてください（テストを弱めていないかの確認。Cpp-HAR-001・Cpp-HAR-010・Cpp-HAR-036）")
+                return
         if sub == "tag" and inside(gdir, JSV):
             listing = not args or any(a in ("-l", "--list", "-d", "--delete", "-v", "--verify") for a in args)
             if not listing:

@@ -9,7 +9,8 @@
  *   node scripts/harness-stamp.mjs hash <名前>    今の中身のハッシュ
  *
  * 対象のファイルは、git が知っているもの（追跡中と、.gitignore にない未追跡のもの）。印の置き場所は
- * 環境変数 HARNESS_STAMP_DIR で変えられる（テスト用）。
+ * 環境変数 HARNESS_STAMP_DIR で変えられる（テスト用）。わざと壊す確認（mutation）の印は通りごとなので、
+ * scripts/mutation-check.mjs が自分で書き、自分で確かめる（--status。Cpp-HAR-036）。
  */
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -25,8 +26,6 @@ export const TARGETS = {
   coverage: { repo: ROOT, paths: ['src', 'tests', 'samples', 'scripts/coverage-check.mjs', 'package.json'] },
   // npm run test:dom：画面の回帰（エンジン・言語プロファイル・サンプルの表示）
   'test-dom': { repo: ROOT, paths: ['src', 'samples', 'scripts/build.mjs'] },
-  // npm run mutation:check：わざと壊して、テストが見つけるか（テスト・hook を変えたとき）
-  mutation: { repo: ROOT, paths: ['src', 'tests', '.claude/hooks', 'scripts/mutation-check.mjs', 'scripts/loop.mjs'] },
   // scripts/check-siblings.mjs：画面（JSVisualizer の作業ブランチ）を変えても、JS・Python・Java の画面が変わらない
   siblings: { repo: JSV, paths: ['src', 'web/index.html', 'web/style.css'] },
 };

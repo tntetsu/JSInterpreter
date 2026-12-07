@@ -1,4 +1,4 @@
-<!-- 反映済み: Cpp-HAR-035 -->
+<!-- 反映済み: Cpp-HAR-036 -->
 # ハーネス（エージェントが動く環境）の記録（feature/js-lezer）
 
 JSInterpreter の作業ブランチ `feature/js-lezer`（JS の Lezer 化と評価器の作り直し。台帳 XR-029）のハーネス（テスト・本物との比較・hooks・権限・CI・スクリプト）と、その変更の記録。
@@ -19,7 +19,7 @@ Cpp-HAR-001〜035 のうち、画面の道具に付いたもの（Cpp-HAR-004 �
 | テストが通り、通っていない行に理由がある状態で push する | CI（[`.github/workflows/ci-js-lezer.yml`](../../.github/workflows/ci-js-lezer.yml)。この作業ブランチの push で `npm run coverage:check` と今の JS 版の jest のテスト。文書だけの push では走らない。Cpp-HAR-028） | `tests/harness.test.js` |
 | `src/`・`tests/` を変えたら、コミットの前に `npm run coverage:check` を通す | 印（`.harness/coverage.json`）と hook [`.claude/hooks/commit-gate.py`](../../.claude/hooks/commit-gate.py) | `tests/harness.test.js` |
 | 新しいエンジンを変えたら、コミットの前に画面の回帰テスト（`test:dom`）を流す | `commit-gate.py`。画面の回帰テストの道具を作る（Phase 0）までは求めない | `tests/harness.test.js` |
-| テスト・hook を変えたら、わざと壊したコードをテストが見つけることを確かめる（わざと壊す確認（mutation）） | [`scripts/mutation-check.mjs`](../../scripts/mutation-check.mjs)（`npm run mutation:check`。段階 L の時点で、ハーネス・ループ・パーサー・比べる道具の 68 通り）と、印・`commit-gate.py`（Cpp-HAR-001・010・031） | `tests/harness.test.js` |
+| テスト・hook・ソースを変えたら、わざと壊したコードをテストが見つけることを確かめる（わざと壊す確認（mutation）） | [`scripts/mutation-check.mjs`](../../scripts/mutation-check.mjs)（`npm run mutation:check`。2026-12-07 の時点で 98 通り）が、前に通ってから壊し方・壊すファイル・テストのファイルが変わった通りだけを流し、見つけた通りの鍵を印（`.harness/mutation.json`）に書く。`commit-gate.py` とループの起動スクリプトが、変えたファイルに関わる通りの印を `--status` で照らし合わせる。全部の通り（`--all`）は高々 1 日 1 回、人の手で流し、1 日以上たったら SessionStart の hook が知らせる（Cpp-HAR-001・010・031・036、台帳 XR-034） | `tests/harness.test.js`・`tests/loop.test.js` |
 | 文書が指すファイルは実在する。HAR は索引にある。他のリポジトリに回す課題は台帳の番号で指す | テスト。文書を変えたコミットの前に、`commit-gate.py` がその場で流す（Cpp-HAR-016・022） | [`tests/docs.test.js`](../../tests/docs.test.js) |
 | 他のリポジトリに回した課題を見落とさない | SessionStart の hook [`.claude/hooks/cross-repo-ledger.py`](../../.claude/hooks/cross-repo-ledger.py)（台帳の、JSInterpreter に関係する「まだ」の項目を見せる） | `tests/harness.test.js` |
 | 利用者が頼まずにセッションを終えても、次のセッションで続きができる | Stop の hook [`.claude/hooks/handoff-gate.py`](../../.claude/hooks/handoff-gate.py)（Cpp-HAR-020）と SessionStart の hook [`.claude/hooks/handoff-show.py`](../../.claude/hooks/handoff-show.py)（Cpp-HAR-027） | `tests/harness.test.js` |
@@ -49,6 +49,6 @@ Cpp-HAR-001〜035 のうち、画面の道具に付いたもの（Cpp-HAR-004 �
 | カバレッジの抜け | `npm run coverage:check`（新しいエンジン `src/engine/` を測る） |
 | 印の確認 | `node scripts/harness-stamp.mjs check coverage｜mutation` |
 | 環境の点検 | `npm run doctor` |
-| わざと壊す確認（mutation） | `npm run mutation:check [名前の一部]` |
+| わざと壊す確認（mutation） | `npm run mutation:check`（前に通ってから変わった通りだけ）・`-- --all`（全部。約 6 分。高々 1 日 1 回、人の手で）・`-- 名前の一部`・`node scripts/mutation-check.mjs --status [ファイル…]`（関わる通りの印の確かめ） |
 | 本物との比較 | `npm run compare`（3 つで比べ、違いの一覧に当てる） |
 | ループ | `node scripts/loop.mjs --dry-run`（選ぶ項目と起動の前の確かめだけ）。起動は田中さん（[loops/README.md](../loops/README.md) の 3 節） |

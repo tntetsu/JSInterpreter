@@ -19,10 +19,10 @@ export const PROBE = 'JSL_LOOP_PROBE';
 /** ループが動く作業ブランチ（GoVisualizer は main） */
 export const BRANCH = 'feature/js-lezer';
 // その印が確かめる対象（scripts/harness-stamp.mjs の TARGETS のうち、このリポジトリの分）。
-// 画面の回帰テスト（test-dom）は、画面に載せる Phase 5 で作るまでない
+// 画面の回帰テスト（test-dom）は、画面に載せる Phase 5 で作るまでない。
+// わざと壊す確認（mutation）の印は通りごとなので、ここには書かず、変えたファイルに関わる通りを mutation-check.mjs --status で確かめる（Cpp-HAR-036）
 const STAMP_PATHS = {
   coverage: ['src/', 'tests/', 'samples/', 'scripts/coverage-check.mjs', 'package.json'],
-  mutation: ['src/', 'tests/', '.claude/hooks/', 'scripts/mutation-check.mjs', 'scripts/loop.mjs'],
 };
 
 // ── 読み書き（テストから使う） ──────────────────────────────────────────────
@@ -110,6 +110,14 @@ const read = (p) => (existsSync(p) ? readFileSync(p, 'utf8') : '');
 function stampOk(name) {
   try {
     execFileSync('node', [join(ROOT, 'scripts/harness-stamp.mjs'), 'check', name], { cwd: ROOT, stdio: 'ignore' });
+    return true;
+  } catch { return false; }
+}
+
+/** 変えたファイルに関わる、わざと壊す確認（mutation）の通りを、すべて流してあるか（Cpp-HAR-036） */
+function mutationOk(files) {
+  try {
+    execFileSync('node', [join(ROOT, 'scripts/mutation-check.mjs'), '--status', ...files], { cwd: ROOT, stdio: 'ignore' });
     return true;
   } catch { return false; }
 }
@@ -214,6 +222,7 @@ async function main() {
     return;
   }
   const seen = new Map();   // hook が止めた理由の鍵 → 回数（この起動の中で、回をまたいで数える）
+  const headStart = git('rev-parse', 'HEAD');   // この起動で変えたファイル（すべて済んだときの、わざと壊す確認の印の確かめ）
   let exitCode = 0, stopReason = null;
   for (let n = 0; n < o.items && !stopReason; n++) {
     const remaining = o.hours * 3600_000 - (Date.now() - started);
@@ -221,7 +230,9 @@ async function main() {
     const items = parseProgress(read(P.progress));
     const pending = items.filter(i => !i.done);
     if (!pending.length) {
+      const changedAll = git('diff', '--name-only', `${headStart}..HEAD`).split('\n').filter(Boolean);
       const bad = Object.keys(STAMP_PATHS).filter(s => !stampOk(s));
+      if (changedAll.length && !mutationOk(changedAll)) bad.push('mutation');
       if (bad.length) {
         addInbox(null, `すべて済みだが、確認の印（${bad.join('・')}）が今の中身とそろわない`, '確認を流し直すか、どこで印が古くなったかを調べる');
         commitRecord(nextRunNumber(), `# 記録：すべて済み（印がそろわない：${bad.join('・')}）\n`, 'loop: すべて済みだが印がそろわない');
@@ -253,6 +264,7 @@ async function main() {
     const checked = parseProgress(progress1).find(i => i.id === item.id)?.done ?? false;
     const linesOk = onlyCheckboxChanged(progress0, progress1, item.id);
     const stamps = requiredStamps(files).map(s => [s, stampOk(s)]);
+    if (files.length) stamps.push(['mutation', mutationOk(files)]);   // 変えたファイルに関わる通り（関わる通りがなければ OK）
     const stampsOk = stamps.every(([, ok]) => ok);
     const inboxNew = openInbox(read(P.inbox)) > inbox0;
     for (const d of r.denials) seen.set(denialKey(d), (seen.get(denialKey(d)) ?? 0) + 1);

@@ -279,10 +279,17 @@ test('コミットの前に、変えたものに応じて coverage:check・test:
   writeStamp('coverage', {}, 'old-hash');
   assert.equal(bash(h, 'git commit -m x', ROOT, engine), 'deny');                                // 流したあとで変わった
   writeStamp('coverage');
-  assert.equal(bash(h, 'git commit -m x', ROOT, env(['tests/a.test.js'])), 'deny');              // テスト：わざと壊す確認も要る
-  writeStamp('mutation');
+  // わざと壊す確認は、変えたファイルに関わる通りの印だけを照らし合わせる（Cpp-HAR-036、台帳 XR-034）
+  assert.equal(bash(h, 'git commit -m x', ROOT, env(['tests/engine-eval.test.js'])), 'deny');     // テスト：わざと壊す確認も要る
+  const pp = '.claude/hooks/protect-production.py';
+  const keys = Object.fromEntries(MUTATIONS.map(m => [m.name, mutationKey(m)]));
+  delete keys[MUTATIONS.find(m => m.file === pp).name];
+  writeMutationStamp(keys);
+  assert.equal(bash(h, 'git commit -m x', ROOT, env(['tests/engine-eval.test.js'])), null);
+  assert.equal(bash(h, 'git commit -m x', ROOT, env([pp])), 'deny');                             // まだ流していない通りが 1 つ
+  assert.equal(bash(h, 'git commit -m x', ROOT, env(['.claude/hooks/x.py'])), null);             // どの通りにも関わらない
   assert.equal(bash(h, 'git commit -m x', ROOT, env(['tests/a.test.js'])), null);
-  assert.equal(bash(h, 'git commit -m x', ROOT, env(['.claude/hooks/x.py'])), null);
+  assert.equal(bash(h, 'git commit -m x', ROOT, env(['scripts/mutation-check.mjs'])), 'deny');   // 表そのもの：どの通りにも関わる
   assert.equal(bash(h, 'git commit -m x', ROOT, engine), 'deny');                                // エンジン：test:dom も要る
   writeStamp('test-dom', { changedSamples: 0 });
   assert.equal(bash(h, 'git commit -m x', ROOT, engine), null);
@@ -523,7 +530,7 @@ test('Cpp-HAR-028 の追記：push の実行が、公開の手動の実行を取
 
 // ── わざと壊す確認の表（Cpp-HAR-031） ──
 
-import { MUTATIONS } from '../scripts/mutation-check.mjs';
+import { MUTATIONS, mutationKey, readMutationStamp, selectStale, touches, writeMutationStamp } from '../scripts/mutation-check.mjs';
 
 test('Cpp-HAR-031：わざと壊す確認の、どの壊し方も、壊す場所がファイルにちょうど 1 か所ある（ソースを変えて古くなったら、全体を流す前にここで分かる）', () => {
   const stale = [];
@@ -535,4 +542,81 @@ test('Cpp-HAR-031：わざと壊す確認の、どの壊し方も、壊す場所
     if (n !== 1) stale.push(`${m.name}：${m.file} に ${n} か所`);
   }
   assert.deepEqual(stale, []);
+});
+
+// ── わざと壊す確認を、変わった通りだけ流す（Cpp-HAR-036、台帳 XR-034） ──
+
+test('Cpp-HAR-036：わざと壊す確認の通りの名前は重ならない（印は名前ごとに鍵を持つ）', () => {
+  const names = MUTATIONS.map(m => m.name);
+  assert.equal(new Set(names).size, names.length);
+});
+
+test('Cpp-HAR-036：前に通ってから「壊し方・壊すファイル・テストのファイル」のどれかが変わった通りだけを選ぶ', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'jsl-mutsel-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  writeFileSync(join(dir, 'a.js'), 'x = 1;\n');
+  writeFileSync(join(dir, 'a.test.js'), 'test 1\n');
+  writeFileSync(join(dir, 'other.js'), 'y\n');
+  const m = { name: 'm', file: 'a.js', from: 'x = 1', to: 'x = 2', test: 'a.test.js' };
+  const n = { name: 'n', file: 'other.js', from: 'y', to: 'z', test: 'a.test.js' };
+  const keys = { m: mutationKey(m, dir), n: mutationKey(n, dir) };
+  const pick = (list, files) => selectStale(list, keys, { root: dir, files }).map(x => x.name);
+  assert.deepEqual(pick([m, n]), []);                                         // 何も変わっていない
+  writeFileSync(join(dir, 'a.js'), 'x = 1;\n// 変えた\n');
+  assert.deepEqual(pick([m, n]), ['m']);                                      // 壊すファイルが変わった
+  writeFileSync(join(dir, 'a.js'), 'x = 1;\n');
+  writeFileSync(join(dir, 'a.test.js'), 'test 2\n');
+  assert.deepEqual(pick([m, n]), ['m', 'n']);                                 // テストのファイルが変わった
+  writeFileSync(join(dir, 'a.test.js'), 'test 1\n');
+  assert.deepEqual(pick([{ ...m, to: 'x = 3' }, n]), ['m']);                  // 壊し方を変えた
+  assert.deepEqual(pick([m, n, { ...m, name: 'new' }]), ['new']);             // 壊し方を足した
+  // 変えたファイルに関わる通りだけ（コミットの前の hook）
+  assert.ok(touches(m, ['a.test.js']) && touches(m, ['a.js']) && touches(m, ['scripts/mutation-check.mjs']));
+  assert.ok(!touches(m, ['other.js', 'b.test.js']));
+  writeFileSync(join(dir, 'other.js'), 'y\n// 変えた\n');
+  assert.deepEqual(pick([m, n], ['other.js']), ['n']);
+  assert.deepEqual(pick([m, n], ['a.js']), []);                               // m は関わるが、鍵は合う。n は関わらない
+  assert.deepEqual(pick([m, n], ['a.test.js']), ['n']);                       // テストのファイルを通じて n も関わる
+  // 文書は、文書のテストに読ませる材料なので、中身が変わっても流し直さない（引継ぎはセッションごとに変わる）
+  const d = { name: 'd', file: 'docs/handoff.md', from: 'a', to: 'b', test: 'a.test.js' };
+  mkdirSync(join(dir, 'docs'));
+  writeFileSync(join(dir, 'docs/handoff.md'), 'a\n');
+  const kd = mutationKey(d, dir);
+  writeFileSync(join(dir, 'docs/handoff.md'), 'a\n変えた\n');
+  assert.equal(mutationKey(d, dir), kd);
+  assert.ok(!touches(d, ['docs/handoff.md']) && touches(d, ['a.test.js']));
+});
+
+test('Cpp-HAR-036：印は、通った通りの鍵を足し、見逃した通りと表にない名前を消す。全部を流したときだけ fullAt を書く', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'jsl-mutstamp-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const prev = process.env.HARNESS_STAMP_DIR;
+  process.env.HARNESS_STAMP_DIR = dir;
+  t.after(() => { if (prev === undefined) delete process.env.HARNESS_STAMP_DIR; else process.env.HARNESS_STAMP_DIR = prev; });
+  const list = [{ name: 'a' }, { name: 'b' }, { name: 'c' }];
+  assert.deepEqual(readMutationStamp().keys, {});
+  writeMutationStamp({ a: '1', b: '2', gone: '9' }, { list });
+  assert.deepEqual(readMutationStamp().keys, { a: '1', b: '2' });
+  assert.equal(readMutationStamp().fullAt, null);
+  writeMutationStamp({ c: '3' }, { list, drop: ['a'] });
+  assert.deepEqual(readMutationStamp().keys, { b: '2', c: '3' });
+  writeMutationStamp({ a: '1' }, { list, full: true });
+  const full = readMutationStamp().fullAt;
+  assert.ok(full);
+  writeMutationStamp({}, { list });
+  assert.equal(readMutationStamp().fullAt, full);                             // 一部だけ流しても、全部の日時は残す
+});
+
+test('Cpp-HAR-036：全部の通りを流してから 1 日以上たっていたら、セッションの始まりに知らせる', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'jsl-mutnotice-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const show = () => spawnSync('python3', [join(HOOKS, 'handoff-show.py')], { encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: dir, HARNESS_STAMP_DIR: dir } }).stdout;
+  assert.equal(show(), '');                                                   // 印がなければ何も出さない
+  const stamp = (fullAt) => writeFileSync(join(dir, 'mutation.json'), JSON.stringify({ keys: {}, fullAt }));
+  stamp(null);
+  assert.match(show(), /全部の通りは、まだ流した記録がない.*--all/);
+  stamp(new Date(Date.now() - 2 * 86400_000).toISOString());
+  assert.match(show(), /2 日前/);
+  stamp(new Date(Date.now() - 3600_000).toISOString());
+  assert.equal(show(), '');                                                   // 1 日以内
 });

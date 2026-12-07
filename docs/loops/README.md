@@ -24,7 +24,7 @@ GoVisualizer の段階 L（2026-12-02）を写した。計画での位置は [de
 1. 項目の題と「済みの条件」を読む。必要なら引継ぎ・ADR・関係するソースを読む
 2. 本物と比べる例を先に書き、本物の Node で動かす（動くプログラムは `tests/cases/*.js` を `tests/compare.test.js`・`npm run compare` で比べる。構文エラーは `tests/engine-parse.test.js` で `node:vm` と比べる）
 3. 新しいエンジン（`src/engine/`）を直す。日本語の説明と英語の本物どおりの文面
-4. 確認を流す：`npm test`・`npm run coverage:check`・（テストを変えたら）`npm run mutation:check`・（エンジンの振る舞いを変えたら）`npm run compare`
+4. 確認を流す：`npm test`・`npm run coverage:check`・`npm run mutation:check`（変わった通りだけ。Cpp-HAR-036）・（エンジンの振る舞いを変えたら）`npm run compare`
 5. 進捗ファイルの、その項目のチェックボックスだけを `[x]` にし、引継ぎを今の状態にして、自分が変えたファイルを名指しでコミットする
 6. 済まなければ、コミットしないで、なぜ済まないかを引継ぎに書いて終わる。人の判断が要るなら `inbox.md` に書く
 

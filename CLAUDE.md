@@ -27,7 +27,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - push・タグの push・公開は、実行する前に確認を取る（**仕組みが強制する**）
 - **引継ぎは、頼まれなくても応答を終える前に今の状態にする**（**hook が強制する**）
 - **他のリポジトリに回す課題**は、台帳 `../agentic-coding-notes/cross-repo/` に 1 件 1 ファイルで載せ、番号（`XR-NNN`）で指す（**テストが強制する**）
-- **ルーチン**：`src/`・`tests/` を変えたら、コミットの前に `npm run coverage:check`（**hook が強制する**）。テスト・hook を変えたら `npm run mutation:check`（わざと壊す確認（mutation）。**hook が強制する**）
+- **ルーチン**：`src/`・`tests/` を変えたら、コミットの前に `npm run coverage:check`（**hook が強制する**）。テスト・hook・ソースを変えたら `npm run mutation:check`（わざと壊す確認（mutation）。前に通ってから変わった通りだけを流し、関わる通りの印を **hook が強制する**。全部の通り `-- --all` は高々 1 日 1 回、人の手で。Cpp-HAR-036）
 - 失敗が起きたら、指示を足すだけで済ませず、ハーネスの側を直して `docs/harness/HAR-NNN-*.md` に記録する
 
 ### コマンド（この作業ブランチ）
@@ -36,7 +36,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 npm test                 # 全テスト（node:test と、今の JS 版の jest）
 npm run test:jest        # 今の JS 版のテストだけ
 npm run coverage:check   # カバレッジの抜けの確認（通ると印を書く）
-npm run mutation:check   # わざと壊す確認（mutation）
+npm run mutation:check   # わざと壊す確認（mutation）。変わった通りだけ（-- --all で全部）
 npm run compare          # 3 つ（新しい JS 版・今の JS 版・本物）で比べ、違いの一覧に当てる
 node scripts/loop.mjs --dry-run   # ループの選ぶ項目と起動の前の確かめ（起動は田中さん）
 npm run doctor           # 開発環境の点検（Node 22・node:inspector・hooks）

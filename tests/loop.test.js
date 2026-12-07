@@ -66,7 +66,7 @@ out({ type: 'result', subtype: 'success', is_error: false, duration_ms: 5, total
 `;
 
 /** 一時的なリポジトリ（進捗・inbox・指示・設定・偽の印の確かめ）を作る */
-function fixture(t, { progress, settings, stampsBad = false, inbox = '' } = {}) {
+function fixture(t, { progress, settings, stampsBad = false, mutationBad = false, inbox = '' } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'jsl-loop-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   mkdirSync(join(dir, 'docs/loops'), { recursive: true });
@@ -78,6 +78,8 @@ function fixture(t, { progress, settings, stampsBad = false, inbox = '' } = {}) 
   writeFileSync(join(dir, 'docs/loops/prompt.md'), '項目：{{ITEM}}\n');
   writeFileSync(join(dir, '.claude/settings.json'), settings ?? JSON.stringify({ hooks: { PreToolUse: [{ hooks: [{ command: 'python3 .claude/hooks/loop-guard.py' }] }] } }));
   writeFileSync(join(dir, 'scripts/harness-stamp.mjs'), `process.exit(${stampsBad ? 1 : 0});\n`);
+  // わざと壊す確認（mutation）の印は通りごと（--status。Cpp-HAR-036）
+  writeFileSync(join(dir, 'scripts/mutation-check.mjs'), `process.exit(${mutationBad ? 1 : 0});\n`);
   writeFileSync(join(dir, 'fake-claude.cjs'), FAKE);
   writeFileSync(join(dir, '.gitignore'), '.loop/\nfake-claude.sh\n');
   const git = (...a) => execFileSync('git', a, { cwd: dir, stdio: 'ignore' });
@@ -117,11 +119,12 @@ test('進捗ファイルの読み書き：項目・済み・試した回数、�
   assert.equal(onlyCheckboxChanged(t, setAttempts(t, 'P2-001', 1), 'P2-001'), false);   // 試した回数はスクリプトだけが変える
   assert.equal(openInbox('## a（状態: まだ）\n## b（状態: 済み）\n## c（状態: まだ）'), 2);
   assert.equal(openInbox('書き方：\n\n```\n## YYYY-MM-DD 項目 P2-NNN（状態: まだ）\n```\n'), 0);   // 例は数えない（本物の inbox.md で起動しなかった）
-  assert.deepEqual(requiredStamps(['tests/a.test.js']), ['coverage', 'mutation']);
-  assert.deepEqual(requiredStamps(['src/engine/parse.js']), ['coverage', 'mutation']);
+  assert.deepEqual(requiredStamps(['tests/a.test.js']), ['coverage']);
+  assert.deepEqual(requiredStamps(['src/engine/parse.js']), ['coverage']);
   assert.deepEqual(requiredStamps(['scripts/build.mjs']), []);
   assert.deepEqual(requiredStamps(['docs/a.md']), []);
-  assert.deepEqual(requiredStamps(['scripts/loop.mjs']), ['mutation']);   // ループの起動スクリプトも壊して確かめる
+  // わざと壊す確認（mutation）は通りごとの印なので、ここでは求めない（変えたファイルに関わる通りを --status で確かめる。Cpp-HAR-036）
+  assert.deepEqual(requiredStamps(['scripts/loop.mjs']), []);
   assert.equal(denialKey('a  b\nc'), 'a b c');
 });
 
@@ -269,6 +272,10 @@ test('人に返す：済みの印を付けたのに、確認の印が古い・�
   let r = loop(fixture(t, { stampsBad: true }), ['probe-ok', 'done-src']);
   assert.equal(r.status, 2);
   assert.match(r.inbox, /coverage 古い/);
+  // 変えたファイルに関わる、わざと壊す確認（mutation）の通りを流していない（Cpp-HAR-036）
+  r = loop(fixture(t, { mutationBad: true }), ['probe-ok', 'done']);
+  assert.equal(r.status, 2);
+  assert.match(r.inbox, /mutation 古い/);
   r = loop(fixture(t), ['probe-ok', 'done-other-line']);
   assert.equal(r.status, 2);
   assert.match(r.inbox, /進捗のほかの行：変わった/);
@@ -357,12 +364,15 @@ test('ループの hook を、設定（.claude/settings.json）が Edit・Write�
 test('印が確かめる対象は、印のスクリプト・コミットの hook・ループの起動スクリプトで同じ（どこかだけを直すと、確かめずに済みとみなす）', async () => {
   const { TARGETS } = await import('../scripts/harness-stamp.mjs');
   const norm = (ps) => ps.map(p => p.replace(/\/$/, '')).sort();
-  for (const name of ['coverage', 'mutation']) {
+  for (const name of ['coverage']) {
     const files = TARGETS[name].paths.map(p => (p.includes('.') && !p.startsWith('.') ? p : `${p}/x`));
     assert.ok(requiredStamps(files).includes(name), `${name}：${TARGETS[name].paths.join('・')}`);
     assert.deepEqual(norm(TARGETS[name].paths).length, TARGETS[name].paths.length);
   }
+  // わざと壊す確認（mutation）は、どこも 1 つのハッシュの印を使わず、通りごとの印（mutation-check.mjs --status）だけを見る（Cpp-HAR-036）
   const gate = readFileSync(join(ROOT, '.claude/hooks/commit-gate.py'), 'utf8');
-  const m = gate.match(/^MUTATION_PATHS = \(([^)]*)\)/m);
-  assert.deepEqual(norm([...m[1].matchAll(/"([^"]+)"/g)].map(x => x[1])), norm(TARGETS.mutation.paths.filter(p => p !== 'src')));
+  assert.equal(TARGETS.mutation, undefined);
+  assert.doesNotMatch(gate, /^MUTATION_PATHS/m);
+  assert.match(gate, /"mutation-check\.mjs"\), "--status"/);
+  assert.match(readFileSync(LOOP, 'utf8'), /mutation-check\.mjs'\), '--status'/);
 });

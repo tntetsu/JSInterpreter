@@ -55,8 +55,10 @@
 
 ### 次にやること
 
-1. push（4971b32 から先）と、P4-006〜007 のループは田中さんの依頼で。ループの 12 回目（P4-005〜007）の結果（記録 0044〜と inbox）を見る。push は田中さんの許可を取ってから
-2. push は田中さんの許可を取ってから（骨組みのコミット）
+1. push（4971b32 から先）と、P4-006〜007 のループは田中さんの依頼で。
+   **XR-034・Cpp-HAR-036 の写し（人のセッション、12-07。コミットした。push していない）**：わざと壊す確認（mutation）は、ふだんは壊すファイルかテストのファイルが変わった通りだけ、全部（`-- --all`）は高々 1 日 1 回人の手で（田中さんの決定）。
+   `mutation-check.mjs`（通りごとの印・`--status`）・`commit-gate.py`・`handoff-show.py`（1 日たったら知らせる）・`harness-stamp.mjs`・`loop.mjs`（関わる通りの印を確かめる）・`tests/harness.test.js`・`tests/loop.test.js`・ループの指示・CLAUDE.md・ハーネスの README（反映済み Cpp-HAR-036）。
+   確認：`npm test`（node:test 221 本・jest 317 本）・`coverage:check`・わざと壊す確認（mutation）`--all` 98 通り（6 分 13 秒。印に fullAt）・続けて引数なしは「変わった通りはない」で 1 秒。台帳 XR-034 に JS の写しの済みを書いた
 3. P3-005 で分かった、PyVisualizer の humanStep にも同じ抜け（全体の計算が、ほかの流れのイベントのはさまったループの範囲で止まる）があるかを見る（あれば台帳に XR を立てる）
 4. 残り（項目にしていない）：`yield*` で止まった外側の流れの行（Phase 5 の画面の前に決める）・ジェネレーターの中の名前の `yield` の構文エラー・`*constructor` の誤りの行・
    Phase 2 の「残り」（`arguments`・`BigInt`・Map の写し・関数の文字列・`static` の改行の残り）

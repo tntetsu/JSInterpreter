@@ -3,18 +3,25 @@
  *
  * ミューテーションテストの考え方だが、壊し方は機械的に作らず、見張り続けたい誤りを人が選んで下の表に書く（docs/harness/README.md）
  *
- *   node scripts/mutation-check.mjs [名前の一部...]   # 引数があれば、名前にそれを含むものだけ
+ *   node scripts/mutation-check.mjs                   # ふだん：前に通ってから「壊すファイル・テストのファイル・壊し方」が変わった通りだけ
+ *   node scripts/mutation-check.mjs --all             # 全部の通り（高々 1 日 1 回、人の手で。CI には載せない。台帳 XR-034）
+ *   node scripts/mutation-check.mjs [名前の一部...]   # 名前にそれを含むものだけ
+ *   node scripts/mutation-check.mjs --status [ファイル...]   # 印の確かめ（commit-gate.py・ループの起動スクリプトが使う）：ファイルに関わる通りのうち、まだ流していないもの
  *
  * 一時的な作業ツリー（HEAD に、今の作業中の変更を重ねたもの）で、ソースやハーネスを 1 か所ずつわざと壊し、
  * 対応するテストが**失敗する**ことを確かめる。失敗しなかった（見逃した）ものがあれば終了コード 1。
- * テストやハーネスを変えたら流す。壊し方を足すときは、下の MUTATIONS に足す（見逃したら、テストを直す）。
+ * 壊し方を足すときは、下の MUTATIONS に足す（見逃したら、テストを直す）。
  * 本物の処理系の結果（tests/.cache/）は一時的な作業ツリーにも写すので、本物の Node は流し直さない。
  * 作業ツリーを JSL_MUTATION_JOBS（既定は 4 と CPU の数の小さいほう）だけ作り、並べて流す（HAR-034、台帳 XR-022）。
+ *
+ * 印（.harness/mutation.json）は通りごとに「壊し方＋壊すファイル＋テストのファイル」のハッシュを持つ（Cpp-HAR-036）。
+ * テストが読むほかのファイル（tests/cases/・tests/tools/ など）は見ない（利用者の決定。台帳 XR-034）。全部を流して見逃しがなかった日時は fullAt
  */
 import { execFileSync, spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { cpus, tmpdir } from 'node:os';
-import { hashOf, writeStamp } from './harness-stamp.mjs';
+import { stampDir } from './harness-stamp.mjs';
 import { dirname, join, resolve } from 'node:path';
 import { overlayFiles } from './lib/worktree-overlay.mjs';
 
@@ -210,16 +217,88 @@ const MUTATIONS = [
     from: "    if os.environ.get(\"JSL_LOOP\") != \"1\":\n        return\n", to: "    pass\n", test: 'tests/loop.test.js' },
   { name: "ループの hook：共通コア（src/core/）の変更を止めない", file: '.claude/hooks/loop-guard.py',
     from: '"src/core/", ', to: '', test: 'tests/loop.test.js' },
+  // わざと壊す確認そのものの選び方（Cpp-HAR-036、台帳 XR-034）。壊す場所の文字列は、この表の中に同じ並びで書かない
+  // （表もこのファイルにあるので 2 か所になる。' + ' で分ける）
+  ...[
+    ['テストのファイルが変わっても流し直さない', 'scripts/mutation-check.mjs', 'for (const f of [m.file, ' + 'm.test]) if', 'for (const f of [m.file]) if'],
+    ['コミットするテストのファイルに関わる通りを選ばない', 'scripts/mutation-check.mjs', '(f === m.file || ' + 'f === m.test ||', '(f === m.file ||'],
+    ['前に通った鍵と比べず、新しい通りだけを流す', 'scripts/mutation-check.mjs', '&& keys[m.name] ' + '!== mutationKey(m, root));', '&& !(m.name in keys));'],
+    ['見逃した通りの鍵を印に残す', 'scripts/mutation-check.mjs', ' && !drop.' + 'includes(n)));', '));'],
+    ['コミットの前に通りの印を照らし合わせない', '.claude/hooks/commit-gate.py', 'r = mutation_status(files)\n            if not r.get("ok"):', 'r = mutation_status(files)\n            if False:'],
+    ['全部を流してから 1 日たっても知らせない', '.claude/hooks/handoff-show.py', 'timedelta(days=1)', 'timedelta(days=7)'],
+  ].map(([name, file, from, to]) => ({ name: `わざと壊す確認：${name}`, file, from, to, test: 'tests/harness.test.js' })),
+  { name: 'わざと壊す確認：ループの起動スクリプトが、変えたファイルに関わる通りの印を確かめない', file: 'scripts/loop.mjs',
+    from: "    if (files.length) stamps.push(['mutation', mutationOk(files)]);", to: '', test: 'tests/loop.test.js' },
 ];
 
 // 表はテストからも読む（壊す場所がソースにあるかを、全体を流す前に確かめる。tests/harness.test.js。HAR-031）
 export { MUTATIONS };
+
+// ── 通りごとの印（Cpp-HAR-036、台帳 XR-034） ──
+
+const STAMP = () => join(stampDir(), 'mutation.json');
+const contents = (root, f) => existsSync(join(root, f)) ? readFileSync(join(root, f)) : Buffer.from('\0absent\0');
+
+/**
+ * 文書（引継ぎ・マニュアル・ADR）は、文書のテストに読ませる材料として壊すだけなので、中身は鍵に入れない
+ * （引継ぎはセッションごとに変わり、文書だけのコミットのたびに流すことになる。文書のテストは commit-gate.py がその場で流す。
+ * 壊す場所が残っているかは tests/harness.test.js の HAR-031 のテストが見る）
+ */
+export const isDoc = (f) => /^(docs\/|manual\/|CLAUDE\.md$|README(\.ja)?\.md$)/.test(f);
+
+/** 通りの鍵：壊し方（ファイル・壊す前後・テスト）と、壊すファイル・テストのファイルの中身のハッシュ */
+export function mutationKey(m, root = ROOT) {
+  const h = createHash('sha256').update(JSON.stringify([m.file, m.from, m.to, m.test])).update('\0');
+  for (const f of [m.file, m.test]) if (!isDoc(f)) h.update(f).update('\0').update(contents(root, f)).update('\0');
+  return h.digest('hex');
+}
+
+/** 通りが、変えたファイルに関わるか（壊すファイル・テストのファイル。表そのものを変えたら、どれも関わる。文書は見ない） */
+export function touches(m, files) {
+  return files.some(f => !isDoc(f) && (f === m.file || f === m.test || f === 'scripts/mutation-check.mjs'));
+}
+
+/** まだ流していない（前に通ってから鍵が変わった）通り。files があれば、それに関わる通りだけ */
+export function selectStale(list, keys, { files = null, root = ROOT } = {}) {
+  return list.filter(m => (!files || touches(m, files)) && keys[m.name] !== mutationKey(m, root));
+}
+
+export function readMutationStamp() {
+  try { return JSON.parse(readFileSync(STAMP(), 'utf8')); } catch { return { keys: {} }; }
+}
+
+/** 通った通りの鍵を印に足し、見逃した通り（drop）と表にない名前は消す。full なら、全部を流して見逃しがなかった日時も書く */
+export function writeMutationStamp(passed, { full = false, drop = [], list = MUTATIONS } = {}) {
+  const old = readMutationStamp();
+  const names = new Set(list.map(m => m.name));
+  const keys = Object.fromEntries(Object.entries({ ...old.keys, ...passed }).filter(([n]) => names.has(n) && !drop.includes(n)));
+  const stamp = { name: 'mutation', at: new Date().toISOString(), fullAt: full ? new Date().toISOString() : old.fullAt ?? null, keys };
+  mkdirSync(stampDir(), { recursive: true });
+  writeFileSync(STAMP(), JSON.stringify(stamp, null, 2));
+  return stamp;
+}
+
 if (process.argv[1] && resolve(process.argv[1]) === new URL(import.meta.url).pathname) main();
 
 async function main() {
-  const only = process.argv.slice(2);
-  const hashAtStart = hashOf('mutation');   // 確かめるソース（途中で変わったら印を書かない。HAR-004）
-  const targets = MUTATIONS.filter(m => !only.length || only.some(o => m.name.includes(o)));
+  const args = process.argv.slice(2);
+  if (args[0] === '--status') {
+    // commit-gate.py・ループの起動スクリプトが使う：変えたファイル（引数）に関わる通りのうち、まだ流していないもの
+    const stale = selectStale(MUTATIONS, readMutationStamp().keys ?? {}, { files: args.slice(1) });
+    console.log(JSON.stringify({ ok: !stale.length, stale: stale.map(m => m.name) }));
+    process.exit(stale.length ? 1 : 0);
+  }
+  const all = args.includes('--all');
+  const only = args.filter(a => a !== '--all');
+  const keysAtStart = new Map(MUTATIONS.map(m => [m.name, mutationKey(m)]));   // 確かめる中身（途中で変わった通りは印に書かない。HAR-004）
+  const targets = all ? MUTATIONS
+    : only.length ? MUTATIONS.filter(m => only.some(o => m.name.includes(o)))
+    : selectStale(MUTATIONS, readMutationStamp().keys ?? {});
+  if (!targets.length) {
+    console.log(only.length ? '名前に合う通りがない' : `前に通ってから変わった通りはない（${MUTATIONS.length} 通り。全部を流すときは --all）`);
+    process.exit(only.length ? 1 : 0);
+  }
+  if (!all && !only.length) console.log(`前に通ってから変わった ${targets.length} 通り（${MUTATIONS.length} 通りのうち）を流す（全部は --all）`);
   // 並べる数（HAR-034。GoVisualizer の HAR-009 を写した。台帳 XR-022）：作業ツリーを 1 つずつ作り、それぞれで 1 通りずつ流す。
   // 1 つずつ順に流すと時間がかかり、1 回分の作業の待ちのいちばん長い所だった。画面のテストは空いたポートを探し、本物の結果のキャッシュは作業ツリーごとなので、並べてもぶつからない
   const jobs = Math.max(1, Math.min(Number(process.env.JSL_MUTATION_JOBS) || Math.min(4, cpus().length), targets.length));
@@ -272,12 +351,14 @@ async function main() {
   if (broken.length) { console.log(`✗ 壊す前から ${broken.join('・')} が失敗している（先に直す）`); process.exit(1); }
 
   let missed = 0;
+  const passed = {}, failed = [];
   await pool(targets, async (dir, m) => {
     const p = join(dir, m.file);
     const orig = m.from === null ? null : readFileSync(p, 'utf8');
     if (orig !== null && orig.split(m.from).length !== 2) {
       console.log(`? ${m.name}：壊す場所が見つからない（${m.file}。ソースが変わったら、ここを直す）`);
       missed++;
+      failed.push(m.name);
       return;
     }
     writeFileSync(p, orig === null ? m.to : orig.replace(m.from, m.to));
@@ -285,17 +366,14 @@ async function main() {
     const caught = r === false;
     if (orig === null) rmSync(p); else writeFileSync(p, orig);
     console.log(`${caught ? '✓' : '✗'} ${m.name}${caught ? '' : r === 'timeout' ? `：${m.test} が 10 分で終わらない（時間切れ。テストの書き方を直す）` : `：${m.test} が見逃した`}`);
-    if (!caught) missed++;
+    if (!caught) { missed++; failed.push(m.name); }
+    else if (mutationKey(m) === keysAtStart.get(m.name)) passed[m.name] = keysAtStart.get(m.name);
   });
   console.log(missed ? `\n${targets.length} 通りのうち ${missed} 通りを見逃した（テストを直す）` : `\n${targets.length} 通りすべてを、テストが見つけた（${jobs} つ並べて流した）`);
-  // 全部を流して見逃しがなければ、印を書く（テスト・hook を変えたコミットの前に、hook が照らし合わせる）
-  if (!missed && !only.length) {
-    if (hashOf('mutation') === hashAtStart) {
-      writeStamp('mutation', { mutations: targets.length }, hashAtStart);
-      console.log('印を書いた（.harness/mutation.json）');
-    } else {
-      console.log('確かめている途中でソースが変わったので、印は書かない（もう一度流す）');
-    }
-  }
+  // 見つけた通りの鍵を印に書く（コミットの前に、hook・ループの起動スクリプトがコミットするファイルに関わる通りを照らし合わせる）
+  const changed = targets.filter(m => keysAtStart.get(m.name) !== mutationKey(m)).length;
+  writeMutationStamp(passed, { full: all && !missed && !changed, drop: failed });
+  console.log(`印を書いた（.harness/mutation.json。${Object.keys(passed).length} 通り${all && !missed && !changed ? '。全部の通りを流した日時も' : ''}）`);
+  if (changed) console.log(`確かめている途中で ${changed} 通りのファイルが変わったので、その通りは印に書かない（もう一度流す）`);
   process.exit(missed ? 1 : 0);
 }
