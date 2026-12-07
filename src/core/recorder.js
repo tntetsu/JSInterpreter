@@ -114,12 +114,26 @@ class Recorder {
    * 1 つの TraceEvent に記録する変数のスナップショットをまとめて作る。
    * クローンの対応表を共有するので、同じ配列やオブジェクトを指す変数は、どのフレームでも同じクローンを指す。
    */
-  snapshotVars(env, seen = new WeakMap()) {
-    return {
+  snapshotVars(env, seen = new WeakMap(), reusable) {
+    const vars = {
       env:             env.snapshot(seen, this.clone),
       frameEnvs:       this.snapshotFrames(env, seen),
       globalBlockVars: this.snapshotGlobalBlocks(seen),
     };
+    const flowFrames = this.snapshotFlowFrames(seen, reusable);
+    if (flowFrames !== undefined) vars.flowFrames = flowFrames;
+    return vars;
+  }
+
+  /**
+   * 止まっている実行の流れのフレームの変数（流れの番号 → フレームごとの写し。外→内の順）。同じ対応表 seen で写すので、
+   * 動いている流れの変数と同じ物を指す変数は、同じ写しを指す。既定はなし（FlowRecorder が options.flowStacks のときに作る。
+   * GoVisualizer の台帳 XR-039）。reusable は、前のイベントから見えている物が何も書き換わっていないときの前のイベント（書き込みの追跡。
+   * そのときは前のイベントの flowFrames をそのまま返してよい）
+   * @returns {Object<number, object[]>|undefined}
+   */
+  snapshotFlowFrames(seen, reusable) {   // eslint-disable-line no-unused-vars
+    return undefined;
   }
 
   /** 派生クラスが TraceEvent に足すフィールド（既定はなし） */

@@ -22,6 +22,14 @@
  * - 'yield'：前の流れはつながっていたジェネレーター。つなげた所（base）から上を、ジェネレーター自身のスタックとして切り離し、
  *   止まった時の変数をフレームごとに写す（vars。メモリのビューが止まっているジェネレーターの箱に描く）
  *
+ * options.flowStacks（GoVisualizer の台帳 XR-039。Go だけ）：止まっている流れ（ゴルーチン・yield で止まったコルーチン）のフレームの変数も、
+ * 各イベントで写して flowFrames（流れの番号 → フレームごとの写し。外→内の順で、flows のその流れの callStack と同じ並び）に入れる。
+ * 本物の Go では、止まったゴルーチンのスタックはその場に残り、ほかのゴルーチンがポインタやクロージャで書き換えた値も見えるので、
+ * 止まった時の 1 回でなく、今の値を写す。写しの対応表はイベントと同じなので、動いている流れの変数と同じ物（チャネルなど）は同じ写しを指す。
+ * 前のイベントから見えている物が何も書き換わっていなければ、前のイベントの flowFrames を使う（書き込みの追跡）。
+ * next() でつながって動いている流れの下の流れ（呼んだ側）のフレームは、イベントの frameEnvs にあるので入れない。
+ * flowStacks のときは、止まったコルーチンの vars（止まった時の 1 回の写し）は作らない（flowFrames が代わる）
+ *
  * 書き込みの追跡（TrackingRecorder。ADR-019）を継ぐ。切り替えた後のイベントは前のイベントとほかの流れのものなので、全部のフレームを写す
  * （invalidate()）。書き込みを追跡しない言語（JS など）は options.trackWrites: false で使う。
  * 派生クラスは eventExtras() を上書きして欄を足せる（super.eventExtras() の flows があるときだけ流れが 2 つ以上。Go のチャネルの comm など）。
@@ -35,6 +43,15 @@ export class FlowRecorder extends TrackingRecorder {
   #flows = null;
   #curFlow = null;
   #flowList = null;
+  /** 止まっている流れのフレームの変数も写すか（options.flowStacks） */
+  #flowStacks;
+  /** 今のイベントの flowFrames（snapshotEvent で作り、eventExtras で足す） */
+  #flowFrames = undefined;
+
+  constructor(maxSteps = 0, options = {}) {
+    super(maxSteps, options);
+    this.#flowStacks = !!options.flowStacks;
+  }
 
   /** 流れを足す（最初の 1 つは今動いている流れ。今の組をそのまま使う） */
   addFlow(g) {
@@ -70,6 +87,8 @@ export class FlowRecorder extends TrackingRecorder {
       e.loc = this.trace[this.trace.length - 1]?.loc ?? e.loc;
       if (how === 'yield') {
         e.base = null; e.joinedTo = null;
+      }
+      if (how === 'yield' && !this.#flowStacks) {
         // 止まっている間、自分の変数は変わらないので、止まった時に 1 回だけ写す（写しの対応表は別。中の配列などは、STACK の物と同じ箱にならない）
         const sv = e.saved, seen = new Map();
         e.vars = Object.freeze(sv.frameEnvStack.map((fe, i) => Object.freeze(fe.snapshotFrom(sv.callSiteEnvs[i + 1] ?? sv.curEnv, seen, this.clone))));
@@ -97,6 +116,27 @@ export class FlowRecorder extends TrackingRecorder {
     this.invalidate();
   }
 
+  snapshotFlowFrames(seen, reusable) {
+    if (!this.#flowStacks || !this.hasFlows) return undefined;
+    if (reusable && 'flowFrames' in reusable) return reusable.flowFrames;
+    // 動いている流れと、それが next() でつながっている下の流れ（そのフレームはイベントの frameEnvs にある）
+    const live = new Set();
+    for (let id = this.#curFlow?.id; id && !live.has(id); id = this.#flows.get(id)?.joinedTo) live.add(id);
+    let out;
+    for (const [id, e] of this.#flows) {
+      if (live.has(id) || e.g.state === 'done' || !e.saved?.callStack.length) continue;
+      const sv = e.saved;
+      (out ??= {})[id] = sv.frameEnvStack.map((fe, i) => fe.snapshotFrom(sv.callSiteEnvs[i + 1] ?? sv.curEnv, seen, this.clone));
+    }
+    return out;
+  }
+
+  snapshotEvent(env, withValue, rawValue) {
+    const r = super.snapshotEvent(env, withValue, rawValue);
+    this.#flowFrames = r.flowFrames;
+    return r;
+  }
+
   eventExtras() {
     if (!this.hasFlows) return {};
     if (!this.#flowList) {
@@ -110,6 +150,8 @@ export class FlowRecorder extends TrackingRecorder {
         ...(vars && g !== this.#curFlow && g.state !== 'done' ? { vars } : {}),
       })));
     }
-    return { flow: this.#curFlow.id, flows: this.#flowList };
+    const flowFrames = this.#flowFrames;
+    this.#flowFrames = undefined;
+    return { flow: this.#curFlow.id, flows: this.#flowList, ...(flowFrames ? { flowFrames } : {}) };
   }
 }

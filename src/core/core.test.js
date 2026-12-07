@@ -308,6 +308,28 @@ describe('写しの共有（ADR-018）', () => {
     expect(after.b.self).toBe(after.b);
   });
 
+  test('しばらく見えなかった物は、その間に中の物が変わっていれば、前の写しを使わない（GoVisualizer の台帳 XR-039）', () => {
+    // Go の go 文の引数のポインタ：作った時（イベントの値）に写され、ゴルーチンが動き始めるまで見えない。その間に指す先が変わる
+    const run = (rec) => {
+      const g = new Scope(null, 'global');
+      const wg = { __type__: 'S', n: 1 };
+      const p = { __type__: 'P', target: wg };
+      g.define('wg', wg);
+      rec.record({ type: 'E', loc: L(1) }, g, 0, 0, () => p);   // p を値として写す（p はどの変数にもない）
+      wg.n = 2;
+      rec.record({ type: 'E', loc: L(2) }, g, 0, 0, () => 0);   // wg だけが写し直される
+      g.define('p', p);
+      rec.record({ type: 'E', loc: L(3) }, g, 0, 0, () => 0);
+      return rec.trace;
+    };
+    const t = run(new Recorder(0));
+    const last = t[t.length - 1].env[0];
+    expect(last.p.target.n).toBe(2);
+    expect(last.p.target).toBe(last.wg);
+    const a = run(new Recorder(0, { share: false }));
+    a.forEach((e, i) => expect(ser(t[i])).toBe(ser(e)));
+  });
+
   test('深い再帰で、外側のフレームの写しの数が呼び出しの数ほどにしかならない', () => {
     const rec = new Recorder(0);
     const g = new Scope(null, 'global');
@@ -731,6 +753,68 @@ describe('実行の流れ（ADR-020。FlowRecorder）', () => {
     expect(last().flow).toBe(2);
     expect(last().flows[0].callStack).toEqual([]);
     expect(last().flows[1].callStack).toBeNull();
+  });
+
+  test('flowStacks：止まっている流れのフレームの変数を flowFrames に写す（つながって動く下の流れ・終わった流れは入れない。vars は作らない）', () => {
+    const { trace, at } = scenario(new FlowRecorder(0, { flowStacks: true }));
+    expect('flowFrames' in trace[at.one]).toBe(false);
+    expect('flowFrames' in trace[at.added]).toBe(false);     // 作ったばかりのゴルーチンはまだフレームがない
+    expect(trace[at.worker].flowFrames).toEqual({ 1: [{ n: 1 }] });
+    expect(trace[at.back].flowFrames).toEqual({ 2: [{ k: 1 }] });
+    expect(trace[at.gen1].flowFrames).toEqual({ 2: [{ k: 1 }] });   // main は next() でつながって、イベントの frameEnvs にある
+    expect(trace[at.yielded].flowFrames).toEqual({ 2: [{ k: 1 }], 3: [{ i: 0 }] });
+    expect('vars' in trace[at.yielded].flows[2]).toBe(false);
+    expect(trace[at.done].flowFrames).toEqual({ 2: [{ k: 1 }] });
+    // 既定（flowStacks なし）は今までどおり
+    const plain = scenario(new FlowRecorder(0)).trace;
+    expect(plain.some(e => 'flowFrames' in e)).toBe(false);
+  });
+
+  test('flowStacks：止まっている流れの変数は今の値で、動いている流れと同じ物は同じ写しを指す。書き換えがなければ前の写しを使う', () => {
+    const run = (rec) => {
+      const g = scope(null, 'global');
+      const mf = scope(g);
+      const xs = [1, 2];
+      mf.define('xs', xs);
+      const m = { id: 1, name: 'main', kind: 'main', state: 'running' };
+      const w = { id: 2, name: 'w', kind: 'goroutine', state: 'runnable' };
+      rec.addFlow(m); rec.switchFlow(m, null);
+      rec.pushFrame({ name: 'main', loc: L(1), args: [] }, mf);
+      ev(rec, mf, 1);
+      rec.addFlow(w);
+      m.state = 'waiting'; w.state = 'running';
+      rec.switchFlow(w, m);
+      const wf = scope(g); wf.define('ys', xs);
+      rec.pushFrame({ name: 'w', loc: L(5), args: [] }, wf);
+      ev(rec, wf, 5);
+      ev(rec, wf, 6);
+      xs[0] = 7; noteHeapWrite();
+      ev(rec, wf, 7);
+      wf.define('k', 1);                                        // 動いている流れの一番内側だけの書き込み
+      ev(rec, wf, 8);
+      return rec.trace;
+    };
+    const t = run(new FlowRecorder(0, { flowStacks: true }));
+    const [, a, b, c, d] = t.filter(e => e.phase === 'exit');
+    expect(a.flowFrames[1][0].xs).toBe(a.frameEnvs[0].ys);
+    expect(b.flowFrames).toBe(a.flowFrames);                    // 何も書き換わっていない
+    expect(c.flowFrames[1][0].xs).toEqual([7, 2]);              // ほかの流れが書き換えた値が見える
+    expect(c.flowFrames[1][0].xs).toBe(c.frameEnvs[0].ys);
+    expect(a.flowFrames[1][0].xs).toEqual([1, 2]);              // 前のイベントの写しは変わらない
+    expect(d.flowFrames).toBe(c.flowFrames);
+    for (const opts of [{ share: false }, { trackWrites: false }]) {
+      const u = run(new FlowRecorder(0, { flowStacks: true, ...opts }));
+      u.forEach((e, i) => expect(ser(e)).toBe(ser(t[i])));
+    }
+  });
+
+  test('flowStacks：写しの共有・書き込みの追跡のあり・なしで、同一性の形まで同じトレースになる', () => {
+    const base = scenario(new FlowRecorder(0, { share: false, flowStacks: true })).trace;
+    for (const opts of [{ trackWrites: false }, {}]) {
+      const t = scenario(new FlowRecorder(0, { ...opts, flowStacks: true })).trace;
+      expect(t.length).toBe(base.length);
+      base.forEach((e, i) => expect(ser(t[i])).toBe(ser(e)));
+    }
   });
 
   test('派生クラスは eventExtras() で欄を足せる（super の flows があるときだけ流れが 2 つ以上）', () => {
