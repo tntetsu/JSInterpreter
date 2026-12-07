@@ -11,6 +11,9 @@
   - 画面の作業ブランチの JS の画面は新しいエンジンで動く。6 つの言語の画面を前のタグと比べ、認めていない違いは 0（印 `.harness/siblings.json`。HAR-005）
   - タグ：画面 `multilang-2026.12.07`（109481c）・エンジン `multilang-lezer-2026.12.07`（9afa0b3）。12-07 に push した（田中さんの許可）。
     2 つのタグだけの作業ツリーで、エンジンの `npm ci` → 画面の `npm ci`・`build:interp` が通ることを確かめた
+  - **試しの公開**（12-07、田中さんの許可）：公開リポジトリ `tntetsu/JSVisualizer-preview`（手元は `../JSVisualizer-preview`）を作り、<https://tntetsu.github.io/JSVisualizer-preview/> に出した。
+    画面のソースは持たず、`deploy.yml` が 3 つのタグ（画面・エンジン・master `multilang-master-2026.11.25.2`）を取ってビルドする。出す版を変えるときは、その `env` のタグを書き換えて push する。
+    授業の JSVisualizer・JSInterpreter の Pages は変えていない。学期後のマージ（XR-001）の後に消すかを決める
   - 台帳 XR-037（ほかの言語の CI がタグを上げるときの手当て）にタグ名を書いた。タグを上げるかは各リポジトリのセッションで
 - ループ：仕様 [loops/README.md](loops/README.md)・[loops/inbox.md](loops/inbox.md)（「まだ」はない）。起動は田中さんの依頼
 
