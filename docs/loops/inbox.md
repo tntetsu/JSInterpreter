@@ -14,6 +14,18 @@
 
 <!-- ここから下に、新しいものを足す -->
 
+## 2026-12-08 項目 P5-001（状態: まだ）
+
+- 理由：コミットの hook（`commit-gate.py`）が、`tests/docs.test.js` の「台帳の一覧（README.md）が、項目のファイルと合っている」で止めた。
+  台帳 `../agentic-coding-notes` の b736fd7（GoVisualizer のセッション。XR-032 を `status: done` にした）が `cross-repo/README.md` を作り直していない（一覧は XR-032 を「まだ」・「まだ 6 件」のまま）。
+  台帳はこのリポジトリの外なので、ループでは直せない
+- P5-001 の直し自体はできている（**作業ツリーに残した。コミットしていない**）：`src/engine/interpreter.js`・`async.js`・`async-generators.js`・`tests/engine-eval.test.js`・
+  `docs/progress.md`（P5-001 を `[x]`）・`docs/differences.md`・`docs/handoff.md`・この inbox。
+  `npm test`（node:test 257 本・jest 321 本）・`npm run compare`（まだ一覧にない違い 0）・`coverage:check`（行 99.9%。印 ok）・わざと壊す確認（mutation。24 通り。印 ok）は通った
+- 人に決めてほしいこと：
+  1. 台帳で `node cross-repo/index.mjs` を流して README を作り直し、コミットしてよいか（GoVisualizer のセッションに頼むか、ここで直すか）
+  2. 直した後、この変更をコミットしてよいか（inbox のこの項目は「済み」にして一緒に）
+
 ## 2026-12-07 項目 P4-005（状態: 済み）
 
 - 理由：わざと壊す確認（mutation）が、ループの中では終わらない。前景の上限 600 秒で裏に回り、裏の上限 10 分（合わせて 20 分）で止められる。3 回流して 3 回とも印が付かなかった：
