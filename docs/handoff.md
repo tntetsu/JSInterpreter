@@ -9,7 +9,7 @@
 - 台帳 XR-029。段階 S・Phase 0〜5・段階 L は済み（ADR-101〜106。Phase 5 は [phase5-report.md](phase5-report.md)）。違いの一覧は [differences.md](differences.md)（D-001〜022）
 - **タグと公開**（12-07、田中さんの許可。経緯は [handoff-history.md](handoff-history.md)）：画面 `multilang-2026.12.07.3`（48ea7e0）・エンジン `multilang-lezer-2026.12.07.2`（91da654。
   共通コア `multilang-core-2026.12.07` を取り込んだもの）。試しの公開 <https://tntetsu.github.io/JSVisualizer-preview/>（手元 `../JSVisualizer-preview`。`deploy.yml` の `env` のタグで出す版を決める）は、画面 `.3` とエンジン `multilang-lezer-2026.12.08`（下の「P5 の直しを載せた」）。
-  Go・Python のセッションは CI を画面 `.3`・エンジン `.07.2` に上げた（台帳 XR-037・039。エンジン `.12.08` に上げるかは各セッション）
+  Go・Python のセッションは CI を画面 `.3`・エンジン `.07.2` に上げた（台帳 XR-037・039。エンジン `.12.08` に上げるかは各セッション。12-08 に田中さんが Go のセッションに `.12.08` を伝えた）
 - **ループの項目 P5-001〜009 はすべて済み**（12-08。記録 0047〜0055。[progress.md](progress.md) の「Phase 5 の後の残り」）。
   P5-001・009 はループがコミットできずに人に返し、人のセッションで差分を読んでコミットした（原因はどちらもほかのリポジトリ：台帳の一覧の古さ・CppVisualizer の HAR-039。
   HAR-039 はこちらの HAR-005 の写し戻しで写すものはなく、印を Cpp-HAR-039 に上げた）。
