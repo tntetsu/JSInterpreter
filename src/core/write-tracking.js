@@ -116,9 +116,12 @@ export class TrackingRecorder extends Recorder {
     const n = this.frameEnvStack.length;
     // 外側のフレームのうち、前のイベントのものをそのまま使えるもの（位置 0〜keep-1）
     let keep = 0;
-    if (prev && heapWrites === this.#heapAt && !dirtyOverflow && n > 1) {
+    // 前のイベントから、一番内側のフレームとグローバルのほかは何も書き換わっていない（止まっている流れのフレームの写しも使い回せる）
+    let reusable = false;
+    if (prev && heapWrites === this.#heapAt && !dirtyOverflow) {
       const inner = this.#innermostChain(env, n);
-      if ([...dirty].every(s => inner.has(s) || !s.parent)) keep = Math.max(0, Math.min(this.#minTouched, n - 1, prev.frameEnvs.length - 1));
+      reusable = [...dirty].every(s => inner.has(s) || !s.parent);
+      if (reusable && n > 1) keep = Math.max(0, Math.min(this.#minTouched, n - 1, prev.frameEnvs.length - 1));
     }
     this.#heapAt = heapWrites;
     this.#minTouched = Infinity;
@@ -127,7 +130,7 @@ export class TrackingRecorder extends Recorder {
     const seen = this.createSeen();
     if (keep === 0) {
       // Recorder.snapshotEvent と同じ手順（対応表だけ createSeen() のものにする）
-      const vars = this.snapshotVars(env, seen);
+      const vars = this.snapshotVars(env, seen, reusable ? prev : undefined);
       const value = withValue ? this.clone(rawValue, seen) : undefined;
       const r = { callStack: shareCallStack(this.callStack, prev?.callStack), ...this.sharer.share(seen, vars, prev, value) };
       this.afterSnapshot(seen);
@@ -141,8 +144,10 @@ export class TrackingRecorder extends Recorder {
       globalBlockVars: this.callSiteEnvs[0]?.snapshotBlocks(seen, this.clone) ?? {},
     };
     for (let i = keep; i < n; i++) fresh.frameEnvs.push(this.frameEnvStack[i].snapshotFrom(this.callSiteEnvs[i + 1] ?? env, seen, this.clone));
+    const flowFrames = this.snapshotFlowFrames(seen, prev);
+    if (flowFrames !== undefined) fresh.flowFrames = flowFrames;
     const value = withValue ? this.clone(rawValue, seen) : undefined;
-    const tailPrev = { env: prev.env, frameEnvs: prev.frameEnvs.slice(keep), globalBlockVars: prev.globalBlockVars };
+    const tailPrev = { env: prev.env, frameEnvs: prev.frameEnvs.slice(keep), globalBlockVars: prev.globalBlockVars, flowFrames: prev.flowFrames };
     const shared = this.sharer.share(seen, fresh, tailPrev, value);
     this.afterSnapshot(seen);
     const sameTail = shared.frameEnvs === tailPrev.frameEnvs && prev.frameEnvs.length === n;
@@ -152,6 +157,7 @@ export class TrackingRecorder extends Recorder {
       frameEnvs: sameTail ? prev.frameEnvs : prev.frameEnvs.slice(0, keep).concat(shared.frameEnvs),
       globalBlockVars: shared.globalBlockVars,
       value: shared.value,
+      ...(shared.flowFrames !== undefined ? { flowFrames: shared.flowFrames } : {}),
     }, prev);
   }
 

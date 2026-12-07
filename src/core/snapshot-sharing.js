@@ -124,7 +124,20 @@ export class SnapshotSharer {
       frameEnvs: list(fresh.frameEnvs, prev?.frameEnvs),
       globalBlockVars: root(fresh.globalBlockVars, prev?.globalBlockVars),
       value: v,
+      ...(fresh.flowFrames !== undefined ? { flowFrames: this.#flowFrames(fresh.flowFrames, prev?.flowFrames, list) } : {}),
     };
+  }
+
+  /**
+   * 止まっている流れのフレームの変数（流れの番号 → フレームの写しの配列。Recorder.snapshotFlowFrames）を、流れごとに前のイベントと共有する。
+   * 前のイベントのものをそのまま渡されたら（書き込みの追跡が使い回した）、そのまま返す
+   */
+  #flowFrames(fresh, prev, list) {
+    if (fresh === prev) return prev;
+    const out = {};
+    for (const id of Object.keys(fresh)) out[id] = list(fresh[id], prev?.[id]);
+    const ids = Object.keys(out);
+    return prev && Object.keys(prev).length === ids.length && ids.every(id => out[id] === prev[id]) ? prev : out;
   }
 
   /**
@@ -148,6 +161,10 @@ export class SnapshotSharer {
     const la = freshOrigin.get(a), lb = this.origin.get(b);
     if (la !== undefined || lb !== undefined) {
       if (la !== lb) return false;
+      // 前の写しの中の物が、その元の物の今の正の写しでない（前の写しを作った後に、中の物だけが別のイベントで写し直された）なら、
+      // 前の写しは古い中身を指しているので使わない。しばらくどのイベントにも見えなかった物（Go の go 文の引数のポインタは、
+      // ゴルーチンが動き始めるまで見えない）が、指す先が変わった後に見えたとき（GoVisualizer の台帳 XR-039 で見つけた）
+      if (this.canon.get(lb) !== b) return false;
       deps.push(la);
       return true;
     }

@@ -185,6 +185,49 @@ p.x = 5;
   }
 });
 
+test('しばらく見えなかった物も、中の物は今の写しを指す（クロージャ・止まっていたジェネレーター。共通コア 840f471・ADR-018 の追記）', () => {
+  // outer が見えない間に inner だけを書き換え、後で outer が見えたとき、outer.inner が古い写しのままだった（前のコアで 14〜15 イベント）
+  const closure = `const inner = { v: 1 };
+function make() { const outer = { inner }; return () => outer; }
+function look(o) { const x = o.inner.v; return x; }
+const get = make();
+inner.v = 2;
+look(get());
+`;
+  const generator = `const inner = { v: 1 };
+function* g() {
+  const outer = { inner };
+  yield 1;
+  const seen = outer.inner.v;
+  yield 2;
+}
+const it = g();
+it.next();
+inner.v = 2;
+inner.v = 3;
+it.next();
+`;
+  for (const [name, src] of [['クロージャ', closure], ['ジェネレーター', generator]]) {
+    const d = new JSDebugger(src);
+    let checked = 0;
+    for (const [i, e] of d.trace.entries()) {
+      const inners = [];
+      const walk = (o, depth) => {
+        if (!o || typeof o !== 'object' || depth > 8) return;
+        for (const [k, v] of Object.entries(o)) {
+          if (k === 'inner' && v && typeof v === 'object') inners.push(v);
+          walk(v, depth + 1);
+        }
+      };
+      walk({ env: e.env, frames: e.frameEnvs, blocks: e.globalBlockVars }, 0);
+      if (inners.length < 2) continue;
+      checked++;
+      for (const x of inners) assert.equal(x, inners[0], `${name}：イベント ${i} で、outer.inner と変数 inner が同じ写し`);
+    }
+    assert.ok(checked > 10, `${name}：outer と inner が両方見えるイベントを確かめた（${checked}）`);
+  }
+});
+
 test('async 関数が返した Promise は、それを決める流れの番号を持つ（画面が Promise の箱と流れの箱を結ぶ。ADR-106 の決定 9）', () => {
   const src = `async function load(x) {
   const v = await Promise.resolve(x * 2);
