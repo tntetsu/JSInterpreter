@@ -64,6 +64,20 @@ Phase 5 では、JSVisualizer の作業ブランチ（`feature/multilang`）の 
     「ジェネレーター count（2 行目の yield で止まっている）」「async 関数 load（5 行目の await で待っている）」「async ジェネレーター ticks（…）」。
     コールスタックのビューは、プログラムの終わりで await で待ったままの流れに「待ったまま終わった」の目立たない印を付ける（本物の Node は何も言わずに終わる）。
     yield で止まったままのジェネレーター・async ジェネレーターは印なし（Python と同じ）。選ばなかった案：Go のゴルーチンと同じく「リーク」と書く
+13. **文のイベントには終わりの位置（`end`）を書かない**（5-4 で画面を比べて足した）：画面のコードの表示は、イベントに `end` があると文字の範囲を強調する。
+    新しいパーサーはすべてのノードに `end` を付けるので、文（`for`・関数の宣言・Program など）のステップで文の全体が強調されていた。
+    今の JS 版・PyVisualizer と同じく、強調するのは式だけにする（`EngineRecorder` の `enter`・`exit` が、文・Program・クラスの本体のイベントの `end` を消す。AST の `end` は残す）。
+    Program のイベントの行も、最初の文の行にする（acorn と同じく Program は 1 行目から始まるので、コメントで始まるプログラムの最初のステップがコメントの行を指していた）。
+    同じく画面を比べて見つけた、呼び出しツリーで関数を返した呼び出しの戻り値が `→ {}` と出る所（JS の関数はホストの関数で、中身の欄を持たない）は、
+    画面の側で、中身の欄のない関数・クラスを `ƒ 名前`・`class 名前` と書くようにした（`../JSVisualizer-multilang/src/views/call-tree/index.js` の `fmtArg`）
+14. **メソッド・コンストラクターの中では、受け手の `this` を変数として見せる**（5-4 で画面を比べて足した）：今の JS 版は、オブジェクトを受け手にして呼んだ関数の
+    フレームに `this` を変数として出していて、メソッドの中でもオブジェクトの図・メモリのビューに受け手のオブジェクトが描かれた。新しいエンジンは出していなかったので、
+    メソッドの中でオブジェクトの図が「オブジェクトがありません」になった。そこで、オブジェクトを受け手にして呼んだ関数（`o.m()`・`new`。派生クラスは `super(...)` の後）の
+    スコープだけ、変数の写しの先頭に `this` を足す（`environment.js` の `Env.shownThis`。本物の DevTools もローカルのスコープに `this` を出す）。
+    ふつうの関数（strict でないモードの `this` はグローバルのオブジェクト）・アロー関数には出さない。今の JS 版が出していた `super` は出さない（変数ではない）。
+    本物との比べ（`npm run compare`）は、もともと `this` を比べない（ADR-103）。
+    同じく、クラスの中の名前のスコープ（`class Dog {}` の中で `Dog` を指す、クラスごとのスコープ）は変数の写しに出さない（`Env` の `hidden`）。
+    出すと、メソッドの中の変数のビューに `Dog = class Dog` が混ざって見えた（今の JS 版は出していない）
 
 ## 結果（5-1。2026-12-07、人のセッション）
 
@@ -109,3 +123,21 @@ Phase 5 では、JSVisualizer の作業ブランチ（`feature/multilang`）の 
 - 例は `tests/adr-examples.test.js` の ADR-106 例 1〜3・`tests/engine-values.test.js`・`tests/engine-eval.test.js`、画面は `../JSVisualizer-multilang/tests/utils/js-flows.test.js`
 - まだ：async ジェネレーターの `next()` が返した Promise と流れは結んでいない（変数は async ジェネレーターの物から流れの箱へ矢印が出る）
 
+
+## 結果（5-4。2026-12-07、人のセッション）
+
+- **比べ方**：CppVisualizer の `check-siblings` は、比べる相手（前のタグ）にも今の JS のエンジンのバンドルを入れて比べるので、JS の画面の違い（エンジンの置き換え）は見えない。
+  そこで JS は、相手をタグ `multilang-2026.12.05.2` の画面＋今の JS 版のエンジン（`../JSInterpreter` の master でバンドルを作る）にして、
+  同じ取り込み（CppVisualizer の `scripts/lib/dom-capture.mjs`）で、組み込みサンプル・記事の題材の 49 本 × 5 つの時点 × 全タブを比べた（一時的なスクリプト。リポジトリには入れていない）。
+  Python・Java・Go は `site-dom-compare.mjs` で比べた。ほかの言語の手元のビルドは stub に `describeValue`・`flowOf` がなくて落ちる（台帳 XR-036）ので、
+  各リポジトリの HEAD の一時的な作業ツリーで stub に 2 つを足してビルドした（ほかのリポジトリのファイルは変えていない）
+- **Python**：28 本すべて同じ
+- **Java**：31 本のうち 2 本が違う。どれも意図した直し：`34_generics` の `Box<String>{…}` が、これまで HTML のタグとして `<String>` が消えていたのが正しく出る
+  （5-2 の後に画面の `wrapItems`・`elided` を HTML でエスケープした、ccb5ae2。C++ の `pair<int, int>` と同じ）、`32_lambdas` の呼び出しツリーの引数が `{}` から `ƒ (a, b) -> a + b` に（決定 13 の `fmtArg`）
+- **Go**：39 本のうち 4 本（`12_closure`・`40_generics`・`47_iterators`・`48_iter_pull`）が違う。どれも呼び出しツリーで、関数の引数・戻り値が `{}` から `ƒ counter.func1` などに（決定 13 の `fmtArg`）
+- **JS**：49 本のうち 48 本が違い、すべて違いの一覧の D-007（関数の巻き上げ）・D-018〜D-022（画面で見える違い。differences.md の 3 節）に当たる。ブラウザのエラーはない。
+  比べて見つけた新しく作った所の誤りは直した：文の全体の強調・Program の行（決定 13）、かっこで囲んだ式から始まる式の範囲が acorn と違い、式のビューの強調がかっこの途中から始まる
+  （`parse.js` の `parenRange`。`tests/engine-parse.test.js` で acorn と範囲を比べる）、メソッドの中の `this`・クラスの中の名前（決定 14）、
+  呼び出しツリーの `→ {}`（決定 13）、式のビューの宣言の前の `let` の欄が空（`../JSVisualizer-multilang/src/views/expr-trace/index.js` の `varCell`。「—」にした）
+- **まだ**：CppVisualizer の印（`.harness/siblings.json`）は、ほかの言語の画面が前のタグとまったく同じときだけ書ける。今回は Java・Go に意図した違いがあり、
+  JS も前のタグとは必ず違うので、そのままでは印が書けない。5-5（タグ）の前に、印の扱い（比べる相手の取り方）を田中さんと決める

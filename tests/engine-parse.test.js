@@ -1152,3 +1152,22 @@ test('P3-002：クラスの constructor は、ジェネレーター・getter／s
     same(src);
   }
 });
+
+test('かっこで囲んだ式を被演算子にする式は、acorn と同じく、かっこから始まる（画面の式のビューの強調が、かっこの途中から始まらない。ADR-106 の結果（5-4））', async () => {
+  const acorn = await import('acorn');
+  for (const src of [
+    'x = Math.floor((a + b) / 2);', 'y = (a) + (b);', 'z = (-a) ** 2;', 'w = (a)++;', 'v = (a) ? (b) : (c);', 'u = !(a);',
+    't = ((a)) * 2;', 's = (a, b) + 1;', 'q = new (F)(1);', 'yy = typeof (a + b);', 'async function f() { await (p); }', 'function* g() { yield (a); }',
+  ]) {
+    const mine = [], ref = [];
+    const walk = (n, out, rangeOf) => {
+      if (!n || typeof n !== 'object') return;
+      if (Array.isArray(n)) { for (const x of n) walk(x, out, rangeOf); return; }
+      if (n.type) out.push(`${n.type} ${rangeOf(n)}`);
+      for (const [k, v] of Object.entries(n)) if (!['loc', 'end', 'range', 'start'].includes(k)) walk(v, out, rangeOf);
+    };
+    walk(parse(src), mine, n => n.range.join('-'));
+    walk(acorn.parse(src, { ecmaVersion: 'latest' }), ref, n => `${n.start}-${n.end}`);
+    assert.deepEqual(mine, ref, src);
+  }
+});

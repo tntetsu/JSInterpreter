@@ -1168,6 +1168,7 @@ class Converter {
     this.forLefts = forLefts;   // P2-014：targets のうち、for-in・for-of の左辺のもの
     this.pm = positions(source);
     this.parens = new WeakSet(); // かっこで囲んだ式（組み直さない・?? の混ぜ方を調べない）
+    this.parenRange = new WeakMap(); // かっこで囲んだ式 → かっこを含めた範囲（それを被演算子にする式は、acorn と同じくかっこから始まる）
     this.opAt = new WeakMap();   // 二項演算子の式 → 演算子の位置（構文エラーの位置）
     this.strict = false;         // strict のコードの中か（"use strict"・クラスの中）
   }
@@ -1196,6 +1197,9 @@ class Converter {
     return out;
   }
   text(n) { return this.src.slice(n.from, n.to); }
+  /** 子の式の始まり・終わり（かっこで囲んだ式は、かっこを含めた所。親の式の範囲に使う） */
+  from(e) { return this.parenRange.get(e)?.[0] ?? e.range[0]; }
+  to(e) { return this.parenRange.get(e)?.[1] ?? e.range[1]; }
   node(type, from, to, props) {
     return { type, ...props, loc: this.pm.loc(from), end: this.pm.end(to), range: [from, to] };
   }
@@ -1275,11 +1279,11 @@ class Converter {
         it.prefixes = it.prefixes.slice(1);
         i--;
         const arg = level(1, true);
-        return self.node('YieldExpression', p.from, arg.range[1], { delegate: pk[1]?.name === 'Star', argument: arg });
+        return self.node('YieldExpression', p.from, self.to(arg), { delegate: pk[1]?.name === 'Star', argument: arg });
       }
       const arg = prefixed(it, j + 1, false);
-      if (p.name === 'NewExpression') return self.node('NewExpression', p.from, arg.range[1], { callee: arg, arguments: [] });
-      return self.unary(p, pk, arg, arg.range[1]);
+      if (p.name === 'NewExpression') return self.node('NewExpression', p.from, self.to(arg), { callee: arg, arguments: [] });
+      return self.unary(p, pk, arg, self.to(arg));
     }
     function level(min, allowYield) {
       let left = operand(allowYield);
@@ -1292,7 +1296,7 @@ class Converter {
         if (it.op === '?') {
           const consequent = self.expr(it.middle);
           const alternate = level(1, true);
-          left = self.node('ConditionalExpression', left.range[0], alternate.range[1], { test: left, consequent, alternate });
+          left = self.node('ConditionalExpression', self.from(left), self.to(alternate), { test: left, consequent, alternate });
           continue;
         }
         const right = level(it.op === '**' ? prec : prec + 1, false);
@@ -1310,7 +1314,7 @@ class Converter {
           throw self.syntax('?? と ||・&& を混ぜるときは、かっこで囲みます', self.opAt.get(right), `Unexpected token '${right.operator}'`);
         }
         const type = it.op === '||' || it.op === '&&' || it.op === '??' ? 'LogicalExpression' : 'BinaryExpression';
-        left = self.node(type, left.range[0], right.range[1], { left, operator: it.op, right });
+        left = self.node(type, self.from(left), self.to(right), { left, operator: it.op, right });
         self.opAt.set(left, it.at);
       }
     }
@@ -1776,7 +1780,7 @@ class Converter {
         return this.ident(n);
       case 'this': return this.node('ThisExpression', n.from, n.to, {});
       case 'super': return this.node('Super', n.from, n.to, {});
-      case 'ParenthesizedExpression': { const e = this.expr(k[1]); this.parens.add(e); return e; }
+      case 'ParenthesizedExpression': { const e = this.expr(k[1]); this.parens.add(e); this.parenRange.set(e, [n.from, n.to]); return e; }
       case 'SequenceExpression':
         return this.node('SequenceExpression', n.from, n.to, { expressions: k.filter(c => c.name !== ',').map(c => this.expr(c)) });
       case 'ArrayExpression':
@@ -1864,7 +1868,7 @@ class Converter {
     const op = this.text(k[1]);
     if (op === '!') throw this.unsupported('TypeScript の !', k[1]);
     this.updateTarget(argument, 'postfix');
-    return this.node('UpdateExpression', argument.range[0], n.to, { operator: op, prefix: false, argument });
+    return this.node('UpdateExpression', this.from(argument), n.to, { operator: op, prefix: false, argument });
   }
 
   /** ++・-- の対象。呼び出し（++f()）は、本物（V8）が構文エラーにせず、実行したときに ReferenceError にする（acorn は構文エラー） */

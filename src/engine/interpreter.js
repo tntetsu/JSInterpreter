@@ -848,7 +848,9 @@ export class Interpreter {
     let thisValue;
     if (info.kind !== 'arrow') thisValue = info.strict ? thisArg : thisArg === null || thisArg === undefined ? this.globalObject : Object(thisArg);
     const { node } = info;
-    const env = new Env(info.closure, 'function', { strict: info.strict, arrow: info.kind === 'arrow', thisValue });
+    // 変数の写しに this を見せるのは、オブジェクトを受け手にして呼んだとき（派生クラスの constructor は super(...) の後）だけ（Env の shownThis）
+    const showThis = thisArg === TDZ || (thisArg !== null && typeof thisArg === 'object');
+    const env = new Env(info.closure, 'function', { strict: info.strict, arrow: info.kind === 'arrow', thisValue, showThis });
     if (info.kind !== 'arrow') Object.assign(env, { home: info.home, newTarget, funcObj: f, ctorCtx });
     if (info.kind !== 'arrow' && usesArguments(node)) {
       // 単純でない引数（既定値・分割・残り）を持つ関数は、strict でなくても strict の形（本物と同じ）
@@ -1165,7 +1167,8 @@ export class Interpreter {
 
   /** クラスを作る（宣言と式。name は名前のないクラスの式に付ける名前） */
   * evalClass(n, env, name) {
-    const classScope = new Env(env, 'block', { strict: true });
+    // クラスの中の名前のスコープは、変数の写しに出さない（メソッドの中で、外のクラスの名前がメソッドの変数に混ざって見えないように。ADR-106 の決定 14）
+    const classScope = new Env(env, 'block', { strict: true, hidden: true });
     if (n.id) classScope.declareConst(n.id.name, TDZ);
     const privateNames = new Map();
     classScope.privateNames = privateNames;

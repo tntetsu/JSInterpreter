@@ -259,3 +259,51 @@ test('捕まえなかった実行時エラーの ExecutionError は、場所（l
   assert.equal(thrown.messageJa, null);
   assert.deepEqual(at('let a = 1;\neval("1");').loc, { line: 2, column: 1 }, 'まだ扱わない組み込み（UnsupportedError）も場所を持つ');
 });
+
+test('文（と Program）のイベントは終わりの位置（end）を持たず、式のイベントだけが持つ。Program の行は最初の文の行（画面が文の全体・コメントの行を強調しない。ADR-106 の決定 13）', () => {
+  const src = 'function f(a) {\n  return a + 1;\n}\nfor (let j = 0; j < 2; j++) {\n  if (j) f(j);\n}\nclass C {}\n';
+  const { trace } = new JSDebugger(src);
+  const ends = new Map();
+  for (const e of trace) if (!ends.has(`${e.phase} ${e.nodeType}`)) ends.set(`${e.phase} ${e.nodeType}`, e.end);
+  for (const t of ['Program', 'FunctionDeclaration', 'ForStatement', 'VariableDeclaration', 'BlockStatement', 'IfStatement', 'ExpressionStatement', 'ReturnStatement', 'ClassDeclaration']) {
+    assert.equal(ends.get(`enter ${t}`), null, `enter ${t}`);
+    assert.equal(ends.get(`exit ${t}`), null, `exit ${t}`);
+  }
+  assert.deepEqual(ends.get('enter BinaryExpression'), { line: 4, column: 21 });   // j < 2
+  // Program のイベントの行は、最初の文の行（前のコメントの行でない）
+  const commented = new JSDebugger('// はじめのコメント\n\nlet x = 1;\n').trace;
+  assert.equal(commented[0].nodeType, 'Program');
+  assert.equal(commented[0].loc.line, 3);
+  assert.equal(commented.at(-1).loc.line, 3);
+  assert.deepEqual(ends.get('exit CallExpression'), { line: 5, column: 13 });
+});
+
+test('メソッド・コンストラクターの中では、受け手の this を変数の写しの先頭に出す（ふつうの関数・アロー関数・super の前は出さない。ADR-106 の決定 14）', () => {
+  const src = `function f(a) { return a; }
+const o = { m() { return 1; } };
+class A { constructor(x) { this.x = x; } }
+class B extends A { constructor() { const k = 1; super(k); this.y = 2; } }
+f(1);
+o.m();
+const g = () => 2;
+g();
+new B();
+`;
+  const { trace } = new JSDebugger(src);
+  const frameAt = (line, type = 'ReturnStatement') => trace.find(e => e.phase === 'enter' && e.loc.line === line && e.nodeType === type && e.callDepth > 0)?.frameEnvs.at(-1);
+  assert.deepEqual(Object.keys(frameAt(1)), ['a']);                     // ふつうの関数（this はグローバルのオブジェクト）
+  assert.deepEqual(Object.keys(frameAt(2)), ['this']);                  // メソッド
+  assert.equal(frameAt(2).this, trace.at(-1).env.at(-1).o);              // 変数 o と同じ写し
+  const inMethod = trace.find(e => e.phase === 'enter' && e.loc.line === 2 && e.nodeType === 'ReturnStatement');
+  assert.equal(inMethod.env.filter(s => 'this' in s).length, 1);       // スコープの列（env）でも、関数のスコープにだけ
+  assert.deepEqual(Object.keys(frameAt(7, 'Literal')), []);             // アロー関数
+  const ctorA = trace.find(e => e.phase === 'enter' && e.nodeType === 'AssignmentExpression' && e.loc.line === 3);
+  assert.deepEqual(Object.keys(ctorA.frameEnvs.at(-1)), ['this', 'x']);  // コンストラクター
+  assert.deepEqual(ctorA.env.slice(0, -1).filter(sc => 'A' in sc), []);  // クラスの中の名前（A）は、メソッドのスコープの列に出ない（グローバルにだけ）
+  assert.ok('A' in ctorA.env.at(-1));
+  const beforeSuper = trace.find(e => e.phase === 'enter' && e.nodeType === 'VariableDeclaration' && e.loc.line === 4);
+  assert.deepEqual(Object.keys(beforeSuper.frameEnvs.at(-1)), ['k']);   // 派生クラスの super(...) の前は this がない
+  const afterSuper = trace.find(e => e.phase === 'enter' && e.nodeType === 'AssignmentExpression' && e.loc.line === 4);
+  assert.deepEqual(Object.keys(afterSuper.frameEnvs.at(-1)), ['this', 'k']);
+  assert.equal(afterSuper.frameEnvs.at(-1).this.x, 1);
+});

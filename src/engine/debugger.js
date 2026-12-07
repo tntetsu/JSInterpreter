@@ -167,9 +167,40 @@ function relinkHostCopies(seen, sharer) {
   }
 }
 
+/** 終わりの位置を書かないノード（文・Program・クラスの本体。EngineRecorder の enter・exit） */
+const NO_END = new Set([
+  'Program', 'BlockStatement', 'ExpressionStatement', 'IfStatement', 'WhileStatement', 'DoWhileStatement', 'ForStatement',
+  'ForInStatement', 'ForOfStatement', 'FunctionDeclaration', 'ClassDeclaration', 'ClassBody', 'VariableDeclaration',
+  'ReturnStatement', 'BreakStatement', 'ContinueStatement', 'ThrowStatement', 'TryStatement', 'CatchClause',
+  'SwitchStatement', 'SwitchCase', 'LabeledStatement', 'EmptyStatement', 'DebuggerStatement', 'WithStatement',
+]);
+
 /** 新しいエンジンの記録：写しの共有の後に、Map・Set の中身を付け替える（relinkHostCopies） */
 class EngineRecorder extends FlowRecorder {
   #seen = null;
+
+  /**
+   * 文（と Program・クラスの本体）のイベントには終わりの位置（end）を書かない。画面のコードの表示は end があると文字の範囲を強調するので、
+   * 文の全体（for の本体まで）が強調されてしまう。今の JS 版・PyVisualizer と同じく、強調するのは式だけ。
+   * Program のイベントの行は、最初の文の行（ADR-106 の決定 13）
+   */
+  enter(node, ...rest) {
+    const tok = super.enter(node, ...rest);
+    this.#trimEvent(this.trace[tok.idx], node);
+    return tok;
+  }
+
+  exit(tok, rawValue) {
+    const r = super.exit(tok, rawValue);
+    this.#trimEvent(this.trace[this.trace[tok.idx].matchIdx], tok.node);
+    return r;
+  }
+
+  /** 文の end を消す。Program の行は、最初の文の行（前にコメントがあっても、最初のステップがコメントの行を指さない。今の JS 版と同じ） */
+  #trimEvent(ev, node) {
+    if (NO_END.has(node.type)) ev.end = null;
+    if (node.type === 'Program' && node.body[0]) ev.loc = node.body[0].loc;
+  }
 
   snapshotVars(env, seen) {
     this.#seen = seen;
