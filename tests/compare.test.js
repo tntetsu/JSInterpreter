@@ -91,6 +91,29 @@ test('エンジンの側：本物が止まる所でだけ記録する（文の�
   assert.ok(stateChanges(runCurrent(src).trace, names).includes('0:d=[1, 1, 2]'));
 });
 
+test('エンジンの側：本物（V8）の止まり方の癖と、ジョブで再開した呼び出し（P5-004）', () => {
+  const same = (src) => {
+    const names = topLevelNames(src);
+    const engine = stateChanges(runNext(src).trace, names, stopPoints(parse(src)));
+    assert.deepEqual(engine, nodeStates(src, names.globals).changes);
+    return engine;
+  };
+  // for…of・for…in の見出しでは、let・const の左の変数はまだ初期化していない（再開したジェネレーターの新しいフレームで、前の回の値を記録しない）
+  const stops = stopPoints(parse('for (const [a, { b, ...c }] of []) {}\nfor (var v of []) {}\n'));
+  assert.deepEqual([...stops.fresh.get('exit:BlockStatement@1:36')], ['a', 'b', 'c']);
+  assert.equal(stops.fresh.size, 1, 'var の左は関数のスコープ（見出しでも値がある）');
+  assert.ok(!same('function* g() {\n  let s = 0;\n  for (const v of [1, 2]) {\n    s += v;\n    yield s;\n  }\n  for (let k in { a: 1, b: 2 }) {\n    yield k;\n  }\n}\n'
+    + 'const it = g();\nit.next();\nit.next();\nit.next();\nit.next();\nit.next();\n').includes('1:v=1', 6));
+  // async ジェネレーターの本体の終わりでは止まらない（最後の a = 2 は本物に見えない）
+  assert.ok(!same('async function* g() {\n  let a = 1;\n  a = 2;\n}\ng().next();\n').includes('1:a=2'));
+  // async ジェネレーターの中の for await：外側が再開してすぐ終わる間（本物は止まらない）、呼んだ側のフレームを残す
+  same('async function* inner() {\n  yield 1;\n  yield 2;\n}\nasync function* outer() {\n  let total = 0;\n  for await (const v of inner()) {\n    total += v;\n    yield total;\n  }\n}\n'
+    + 'async function main() {\n  let last;\n  for await (const t of outer()) {\n    last = t;\n  }\n  console.log(last);\n}\nmain();\n');
+  // next() を続けて呼ぶ：await の続きでほかの await に進む間（本物は止まらない）、再開した呼び出しはフレームを入れ替えない
+  same('async function* countdown(n) {\n  let got;\n  while (n > 0) {\n    await null;\n    got = yield n;\n    n--;\n  }\n}\n'
+    + 'async function main() {\n  const again = countdown(2);\n  const p1 = again.next();\n  const p2 = again.next("again");\n  console.log(await p1, await p2);\n  let last = 0;\n  last = 1;\n}\nmain();\n');
+});
+
 /** tests/cases の例ごとの、今の JS 版の違い（違いの一覧の番号）。空 = 本物と同じ */
 const EXPECTED = {
   '01_basics.js': [], '02_arrays.js': [], '03_objects.js': [], '04_recursion.js': [], '05_strings.js': [],

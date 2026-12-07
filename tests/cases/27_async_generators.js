@@ -1,4 +1,5 @@
 // async ジェネレーターと for await（P4-007。本物と同じ順・例外と変数の状態）
+// next() を続けて呼ぶ・async ジェネレーターの中の for await（P5-004。比べる道具を直して戻した）
 async function* countdown(n) {
   let got;
   try {
@@ -12,6 +13,15 @@ async function* countdown(n) {
   } finally {
     console.log('countdown closed');
   }
+}
+
+async function* running(source) {
+  let total = 0;
+  for await (const v of source) {
+    total += v;
+    yield total;
+  }
+  total = -1;
 }
 
 async function main() {
@@ -30,6 +40,15 @@ async function main() {
     console.log('item', x);
   }
   console.log(await it.return('stop'), await it.next());
+  const again = countdown(2);
+  const p1 = again.next();
+  const p2 = again.next('again');
+  console.log(await p1, await p2);
+  let last;
+  for await (const t of running(countdown(3))) {
+    last = t;
+  }
+  console.log('last', last);
   async function* broken() {
     yield 'ok';
     throw new Error('broken');

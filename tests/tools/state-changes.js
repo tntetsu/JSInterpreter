@@ -15,7 +15,10 @@
  *   （then の関数・await の続き・タイマーの関数）を深さ 1 から数える。エンジンの await の続きの exit のイベントは、止まる前の深さ（callDepth）を
  *   持つので、ジョブの間の深さは呼び出しの積み重ね（callStack）の長さで数える。フレームは呼び出し（関数の名前・呼んだ所・引数）ごとで、
  *   ほかの呼び出しが動いた後に再開した async 関数は新しいフレーム（本物も、前と違う関数のフレームでは、覚えた値を持ち越さない）。
- *   再開した所（await の式の exit）では記録しない（ジェネレーターの yield と同じ）。
+ *   再開した所（await の式の exit）では記録しない（ジェネレーターの yield と同じ）。本物は止まった所でだけスタックを比べるので、
+ *   ジョブで再開した呼び出し（exit のイベントから始まる）は、次の止まる所に来るまでフレームを入れ替えない（P5-004）。
+ * 本物（V8）の止まり方の癖（P5-004）：for…of・for…in の見出し（本体の exit）では、let・const の左の変数はまだ初期化していない（次の回のスコープ）。
+ *   async ジェネレーターの本体の終わり（閉じかっこ）では止まらない。
  * その時点で、いまのフレームの変数を見て、そのフレームで前に記録した値から変わったものを出す
  * （1 つの文の途中の値（交換の途中など）は記録しない。本物も文の途中では止まらない）。
  * 比べる変数は、そのフレームの物だけ（取り込んだ外の変数・this・arguments・まだ初期化していないもの（TDZ）は除く）。
@@ -36,6 +39,12 @@ export function stopPoints(ast) {
   const stops = new Set();
   const quiet = new Set();
   stops.quiet = quiet;
+  // for…of・for…in の見出し（本体の exit）で、本物（V8）は次の回のスコープに入っていて、let・const の左の変数をまだ初期化していない（TDZ）と見せる
+  const fresh = new Map();
+  stops.fresh = fresh;
+  // async ジェネレーターの本体の終わり（閉じかっこ）では、本物（V8）は止まらない（ふつうの関数・async 関数・ジェネレーターは止まる）
+  const noEnd = new Set();
+  stops.noEnd = noEnd;
   const at = (n) => n && stops.add(key(n));
   const annexB = annexBDeclarations(ast);
   const walk = (n) => {
@@ -50,6 +59,10 @@ export function stopPoints(ast) {
     if (n.type === 'ForStatement') { at(n.test); at(n.update); }
     if (n.type === 'WhileStatement' || n.type === 'DoWhileStatement') at(n.test);
     if (n.type === 'ForOfStatement' || n.type === 'ForInStatement') stops.add(`exit:${key(n.body)}`);
+    if ((n.type === 'ForOfStatement' || n.type === 'ForInStatement') && n.left.type === 'VariableDeclaration' && n.left.kind !== 'var') {
+      fresh.set(`exit:${key(n.body)}`, new Set(n.left.declarations.flatMap(d => patternNames(d.id))));
+    }
+    if (n.async && n.generator && n.body?.type === 'BlockStatement') noEnd.add(`exit:${key(n.body)}`);
     if (n.type === 'ArrayExpression') for (const e of n.elements) if (e?.type === 'SpreadElement') quiet.add(key(e.argument));
     if (n.type === 'VariableDeclarator' && n.id.type === 'ArrayPattern' && n.init) quiet.add(key(n.init));
     if (n.type === 'AssignmentExpression' && n.left.type === 'ArrayPattern') quiet.add(key(n.right));
@@ -57,6 +70,19 @@ export function stopPoints(ast) {
   };
   walk(ast);
   return stops;
+}
+
+/** 分割代入の形（宣言の左）が作る名前 */
+function patternNames(p) {
+  if (!p) return [];
+  switch (p.type) {
+    case 'Identifier': return [p.name];
+    case 'ObjectPattern': return p.properties.flatMap(q => patternNames(q.type === 'RestElement' ? q.argument : q.value));
+    case 'ArrayPattern': return p.elements.flatMap(patternNames);
+    case 'AssignmentPattern': return patternNames(p.left);
+    case 'RestElement': return patternNames(p.argument);
+    default: return [];
+  }
 }
 
 /**
@@ -79,6 +105,7 @@ export function stateChanges(trace, names, stops = null) {
   const depthOf = (j) => (j > programEnd ? trace[j].callStack.length : trace[j].callDepth);
   const callId = (c) => `${c.name}@${c.loc?.line}:${c.loc?.column}(${JSON.stringify(c.args)})`;
   let quietAbove = null;   // 本物が中に入らないジェネレーターの再開の間：この深さより深いイベントは飛ばす
+  let resumed = null;   // ジョブで再開して、まだ止まる所に来ていない呼び出し（callStack の呼び出しの列）
   for (let i = 0; i < trace.length; i++) {
     const ev = trace[i];
     // ジョブの後の Program の exit（新しい JS 版。ADR-106 の決定 10）は、本物の止まる所がない（本物はジョブの後にいちばん外のフレームに戻らない）
@@ -97,10 +124,21 @@ export function stateChanges(trace, names, stops = null) {
     frames.length = Math.min(frames.length, depth + 1);
     if (frames.length === depth + 1 && i > frames[depth].end) frames.length = depth;
     const job = i > programEnd;
+    const stopKey = `${ev.phase === 'exit' ? 'exit:' : ''}${ev.nodeType}@${ev.loc.line}:${ev.loc.column}`;
     if (job) {   // ジョブの間：呼び出しが前と違う深さから上のフレームは、新しいフレーム
       const ids = ev.callStack.map(callId);
       let k = 1;
       while (k < frames.length && frames[k].id === ids[k - 1]) k++;
+      // 本物は止まった所でだけスタックを比べる。再開した呼び出し（exit のイベントから始まる。新しく呼んだ関数は enter から始まり、
+      // 本物も入った所で止まる）は、次の止まる所までフレームを入れ替えない（再開してすぐ終わった async ジェネレーターの for await の
+      // 終わり、await の続きでほかの await に進んだ所など、本物が止まらない間に前のフレームが消えないように）
+      const resumedKey = ids.join('>');
+      if (k < frames.length && stops && !stops.has(stopKey) && trace[i + 1] && depthOf(i + 1) >= depth
+        && (ev.phase === 'exit' || resumed === resumedKey)) {
+        resumed = resumedKey;
+        continue;
+      }
+      resumed = null;
       frames.length = k;
     }
     // ジェネレーターの再開（yield の式の exit から続く）は、本物では yield の次の止まる所で初めて止まる。入った所では記録しない
@@ -119,7 +157,9 @@ export function stateChanges(trace, names, stops = null) {
     }
     const next = trace[i + 1];
     const leaving = !next || depthOf(i + 1) < depth || i === frames[depth].end;
-    if (stops && !entered && !leaving && !stops.has(`${ev.phase === 'exit' ? 'exit:' : ''}${ev.nodeType}@${ev.loc.line}:${ev.loc.column}`)) continue;
+    if (stops?.noEnd?.has(stopKey)) continue;
+    if (stops && !entered && !leaving && !stops.has(stopKey)) continue;
+    const tdz = stops?.fresh?.get(stopKey);
     let vars;
     if (depth === 0) {
       vars = {};
@@ -136,7 +176,7 @@ export function stateChanges(trace, names, stops = null) {
     }
     const p = frames[depth].prev;
     for (const name of Object.keys(vars).sort()) {
-      if (name === 'this' || name === 'arguments') continue;
+      if (name === 'this' || name === 'arguments' || tdz?.has(name)) continue;
       const v = repr(vars[name]);
       if (v === '<TDZ>') continue;
       if (p.get(name) !== v) out.push(`${depth}:${name}=${v}`);
