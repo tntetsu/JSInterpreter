@@ -16,7 +16,7 @@
 - 「利用者のコードを動かさない」の例で、エンジンの誤りを 3 つ直した（Phase 2 から）：写しが `get [Symbol.toStringTag]()` を呼んでいた・クラスのフィールドの初期化とエラーの文面が `static get name()` を呼んでいた・
   `console.log.name` が空だった（比べる道具の本物の側も差し替えで空にしていたので両方直した。道具が変わったので本物の答えのキャッシュは作り直しになった）。
   キャッシュを作り直して出た、本物の時間で揺れるタイマーの例（3 ms と 2 ms）は、差を広げた
-- 確かめたこと：`npm test`・`coverage:check`（行 99.9%・分岐 97.9%）・わざと壊す確認（mutation）（変わった 20 通りと、ADR-106 の約束を壊す 5 通りを足した 9 通り。すべてテストが見つけた）
+- 確かめたこと：`npm test`・`coverage:check`（行 99.9%・分岐 97.9%）・わざと壊す確認（mutation）（変わった 20 通りと、ADR-106 の約束を壊す 5 通りを足した 9 通り。すべてテストが見つけた）。**34bdc83 でコミットした（push はまだ。するときは田中さんの許可を取る）**
 - ループ：仕様 [loops/README.md](loops/README.md)・指示 [loops/prompt.md](loops/prompt.md)・[loops/inbox.md](loops/inbox.md)（「まだ」はない）。起動は田中さんの依頼で、人のセッションが `node scripts/loop.mjs --items N` を裏で流す
 
 ### 次にやること
