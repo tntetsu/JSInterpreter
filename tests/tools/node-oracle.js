@@ -21,7 +21,7 @@ import { parse } from '../../src/engine/parse.js';
 const ROOT = resolve(new URL('../..', import.meta.url).pathname);
 const CACHE = join(ROOT, 'tests/.cache');
 /** 道具の版。結果の形を変えたら上げる（動かし方（下の RUNNER の文字列）を変えたときは、キャッシュの鍵が自然に変わる） */
-const VERSION = 'node-oracle-9';
+const VERSION = 'node-oracle-10';   // 10：カバレッジを測る設定を子に渡さない（HAR-004）
 /** 状態を読むとき、止まる回数の上限（超えたら、そこまでの列を truncated として返す） */
 export const MAX_PAUSES = 20000;
 
@@ -241,9 +241,19 @@ function cached(kind, runner, src, extra, run) {
   return result;
 }
 
+/**
+ * 本物を動かす子の環境。カバレッジを測る設定（NODE_V8_COVERAGE）を受け継ぐと、V8 が例外の文面を変える
+ * （`const { a: [b] } = { a: null }` が `Cannot destructure property …` でなく `… is not iterable (…)` になる）。
+ * coverage:check（CI）の中でだけ正解が変わり、手元はキャッシュが当たって隠れた（HAR-004）。
+ * 環境から消すだけでは、親がカバレッジを測っているとき Node の child_process が入れ直すので、空の値で上書きする（空なら測らない）
+ */
+export function childEnv(env = process.env) {
+  return { ...env, NODE_V8_COVERAGE: '' };
+}
+
 function child(runner, input, timeout) {
   try {
-    const out = execFileSync(process.execPath, ['-e', runner], { input: JSON.stringify(input), encoding: 'utf8', timeout, maxBuffer: 256 * 1024 * 1024 });
+    const out = execFileSync(process.execPath, ['-e', runner], { input: JSON.stringify(input), encoding: 'utf8', timeout, maxBuffer: 256 * 1024 * 1024, env: childEnv() });
     return JSON.parse(out);
   } catch (e) {
     if (e.code === 'ETIMEDOUT' || e.signal) return { logs: [], error: { name: 'Timeout', message: `本物が ${timeout} ms で終わらない`, line: null }, timeout: true };

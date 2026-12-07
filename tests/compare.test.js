@@ -13,7 +13,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { repr } from './tools/repr.js';
-import { runNodeReal, nodeStates } from './tools/node-oracle.js';
+import { runNodeReal, nodeStates, childEnv } from './tools/node-oracle.js';
 import { runCurrent } from './tools/current-js.js';
 import { runNext } from './tools/next-js.js';
 import { stateChanges, stopPoints } from './tools/state-changes.js';
@@ -134,4 +134,13 @@ test('違いの一覧：見分け方のある番号は、すべて docs/differen
   for (const m of doc.matchAll(/^- 分け方：(.*)$/gm)) {
     assert.match(m[1].replace(/\*\*/g, ''), /^(今の JS 版の不具合（本物に合わせる）|意図した違い（残す）|新しく作った所の誤り（直す）|田中さんが選ぶ)/, m[0]);
   }
+});
+
+test('HAR-004：本物を動かす子には、カバレッジを測る設定を渡さない（V8 が例外の文面を変え、coverage:check の中でだけ正解が変わる）', () => {
+  // 消すだけでは Node が子に入れ直すので、空の値で上書きする
+  assert.deepEqual(childEnv({ PATH: '/bin', NODE_V8_COVERAGE: '/tmp/cov', HOME: '/h' }), { PATH: '/bin', NODE_V8_COVERAGE: '', HOME: '/h' });
+  assert.deepEqual(childEnv({ PATH: '/bin' }), { PATH: '/bin', NODE_V8_COVERAGE: '' });
+  // 動かした本物の文面（カバレッジを測る中で流れても、測らないときと同じ。キャッシュに当たらない新しいソース）
+  const src = `const { a: [b] } = { a: null, k${process.pid}_${Date.now()}: 1 };`;
+  assert.match(runNodeReal(src).error.message, /^Cannot destructure property 'Symbol\(Symbol\.iterator\)' of/);
 });

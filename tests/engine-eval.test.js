@@ -1332,7 +1332,8 @@ compareTest('タイマーと仮の時計（ADR-105 の決定 2・3。P4-001）�
     "const t = setTimeout(() => console.log(\"x\"), 1);\nclearTimeout(String(+t));",
     "console.log(Date);",
     "console.log(typeof Date.now(), new Date(0).toISOString(), Date.UTC(2020, 0), typeof Date(), new Date() instanceof Date);",
-    "const i = setInterval(() => { console.log(\"i\"); }, 0);\nsetTimeout(() => clearInterval(i), 3);",
+    // 本物の時間で回数が変わる例（setInterval(…, 0) を setTimeout(…, 3) で止める）は、負荷で 2 回にも 3 回にもなる。回数で止める（HAR-004）
+    "let n = 0; const i = setInterval(() => { console.log(\"i\", ++n); if (n === 3) clearInterval(i); }, 0);\nsetTimeout(() => console.log(\"t\"), 50);",
     "async function wait(ms) { await new Promise(r => setTimeout(r, ms)); }\n(async () => { console.log(\"a\"); await wait(10); console.log(\"b\"); })();\nsetTimeout(() => console.log(\"t5\"), 5);\nsetTimeout(() => console.log(\"t15\"), 15);",
     "setTimeout(console.log, 1, \"host fn\", 1);",
   ]) same(t);
