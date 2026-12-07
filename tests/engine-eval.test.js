@@ -886,6 +886,25 @@ compareTest('関数の文字列（P2-106）：String(f)・f.toString()・テン�
   same("function f() {}\nconsole.log('%o', f);");
 });
 
+compareTest('関数の文字列の残り（P5-008）：配列の join・toString・console.log の %s の中の関数も関数のソース', (same) => {
+  const defs = 'function f(a) { return a; }\nconst g = () => 1;\nclass C { m() {} }\n';
+  for (const e of ['[f].join()', "[f, g].join(' | ')", 'String([f])', '`${[f]}`', "'%s', f", "'%s', C", "'%s', [f]", "'' + [g, [C]]", '[f].toString()',
+    "[null, undefined, f, 1].join('-')", "'%s:%s', f, () => 2", "'%s', Math.max", '[class { static x = 1; }].toString()']) {
+    same(`${defs}console.log(${e});`);
+  }
+  // 穴・循環・区切りの物・配列の自分の join・関数の自分の toString・Symbol.toPrimitive・配列でない物・例外
+  same('function f() {}\nconst a = [f, , 2]; a[5] = f; console.log(a.join(), a.join(undefined), a.join(null));');
+  same('function f() {}\nconst b = [1, [2, [f]]]; b[1][1].push(b); const e = [1, 2]; console.log(String(b), [e, e].join(";"));');
+  same("function f() {}\nconsole.log([f].join({ toString() { return '+'; } }));");
+  same("function f() {}\nconst c = [f]; c.join = () => 'J'; const d = [f]; d.join = 5; console.log(String(c), `${c}`, String(d));");
+  same("function f() {}\nf.toString = () => 'mine'; console.log([f].join(), '%s', f);");
+  same("const g = () => 3; g[Symbol.toPrimitive] = () => 'P'; console.log([g] + '', `${[g]}`);");
+  same("console.log(Array.prototype.join.call({ length: 2, 0: 'x', 1: 'y' }, '-'));");
+  same("try { [Symbol('s')].join(); } catch (e) { console.log(e.name, e.message); }\nconsole.log('%s', Symbol('t'));");
+  same("try { [{ toString() { throw new Error('in'); } }].join(); } catch (e) { console.log(e.message); }");
+  same("console.log([Symbol('u')].join());");
+});
+
 // ─── Phase 3：ジェネレーター（ADR-104） ─────────────────────────────────────
 
 compareTest('ジェネレーターの骨組み（ADR-104 の決定 1〜3）：next・return・throw と、繰り返しの道具から動かす', (same) => {

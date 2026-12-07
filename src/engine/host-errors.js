@@ -11,7 +11,8 @@
  * - 関数の文字列（P2-106）：利用者の関数はホストの関数なので、ホストの Function.prototype.toString は評価器のソースを返す。
  *   関数ごとのソースの文字列を表（SOURCES）に持ち、評価器がホストの関数を呼ぶ所（hostApply）と ToPrimitive で、
  *   Function.prototype.toString・String(f) の代わりに表の文字列を返す。関数に自分の toString は足さない（Object.getOwnPropertyNames に出さない）。
- *   ホストの組み込みの中から呼ばれた所（[f].join() など）は、ホストのソースのまま
+ *   配列の join・toString（[f].join()・String([f])・`${[f]}`。P5-008）は評価器が自前で動かし、要素の関数を表のソースにする。
+ *   console.log('%s', f) は stringOf（inspect.js の format）。そのほかのホストの組み込みの中から呼ばれた所は、ホストのソースのまま
  */
 
 import { runtimeError } from './errors.js';
@@ -25,6 +26,10 @@ const SOURCES = new WeakMap();
 const FN_TO_STRING = Function.prototype.toString;
 const FN_CALL = Function.prototype.call;
 const FN_APPLY = Function.prototype.apply;
+const ARRAY_JOIN = Array.prototype.join;
+const ARRAY_TO_STRING = Array.prototype.toString;
+/** いま join している配列（本物と同じく、循環した配列は空の文字列にする） */
+const JOINING = new Set();
 
 /** getter を呼ばずに、プロトタイプの鎖をたどってデータのプロパティを読む（V8 の GetDataProperty。getter なら undefined） */
 function dataProperty(o, key) {
@@ -92,12 +97,43 @@ export function setSource(f, text) {
 export function hostApply(fn, thisArg, args) {
   if (fn === FN_TO_STRING && SOURCES.has(thisArg)) return SOURCES.get(thisArg);
   if ((fn === FN_CALL || fn === FN_APPLY) && thisArg === FN_TO_STRING && SOURCES.has(args[0])) return SOURCES.get(args[0]);
+  if (fn === ARRAY_TO_STRING && Array.isArray(thisArg)) {
+    const join = thisArg.join;   // 本物と同じく、join を読んで呼ぶ（関数でなければ Object.prototype.toString）
+    return typeof join === 'function' ? hostApply(join, thisArg, []) : Object.prototype.toString.call(thisArg);
+  }
+  if (fn === ARRAY_JOIN && Array.isArray(thisArg)) return arrayJoin(thisArg, args[0]);
   if (fn === String && args.length > 0 && isObj(args[0])) {
     const p = toPrimitive(args[0], 'string', null);
     if (typeof p === 'symbol') fail(TypeError, ...SYMBOL_STRING, null);
     return String(p);
   }
   return Reflect.apply(fn, thisArg, args);
+}
+
+/** 値を文字列にする（ECMAScript の ToString。関数は表のソース。Symbol は例外） */
+export function stringOf(v) {
+  const p = toPrimitive(v, 'string', null);
+  if (typeof p === 'symbol') fail(TypeError, ...SYMBOL_STRING, null);
+  return String(p);
+}
+
+/** Array.prototype.join（配列だけ。要素の関数は表のソース。null・undefined は空。循環した配列は空） */
+function arrayJoin(a, separator) {
+  if (JOINING.has(a)) return '';
+  const len = a.length;
+  const sep = separator === undefined ? ',' : stringOf(separator);
+  JOINING.add(a);
+  try {
+    let s = '';
+    for (let i = 0; i < len; i++) {
+      if (i > 0) s += sep;
+      const v = a[i];
+      if (v !== undefined && v !== null) s += stringOf(v);
+    }
+    return s;
+  } finally {
+    JOINING.delete(a);
+  }
 }
 
 /** V8 の「関数ではない」の値の書き方（Symbol.toPrimitive などが関数でないとき。number 1・string "x"・object など） */

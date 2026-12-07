@@ -10,6 +10,8 @@
  * 設定（depth・showHidden・maxArrayLength・breakLength）は、console.dir・%o・console.table が変える（Node と同じ値）。
  */
 
+import { stringOf } from './host-errors.js';
+
 const BREAK = 80;
 const DEPTH = 2;
 const MAX_ARRAY = 100;
@@ -477,8 +479,9 @@ export function format(args, opts = {}) {
           rep = typeof arg === 'string' ? arg
             : typeof arg === 'bigint' ? `${arg}n`
               : typeof arg === 'number' ? formatPrimitive(arg)
-                : arg === null || (typeof arg !== 'object' && typeof arg !== 'function') ? String(arg)
-                  : inspect(arg, opts);
+                : typeof arg === 'function' ? stringOf(arg)   // 本物（Node）は String(f)：関数のソース（P5-008）
+                  : arg === null || typeof arg !== 'object' ? String(arg)
+                    : inspect(arg, opts);
           break;
         case 'd': rep = typeof arg === 'bigint' ? `${arg}n` : typeof arg === 'symbol' || (typeof arg === 'object' && arg !== null) ? 'NaN' : formatPrimitive(Number(arg)); break;
         case 'i': rep = typeof arg === 'bigint' ? `${arg}n` : typeof arg === 'symbol' ? 'NaN' : formatPrimitive(parseInt(arg)); break;
