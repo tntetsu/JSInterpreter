@@ -17,7 +17,8 @@ import { isFatal, defaultSite, jaValue } from './interpreter.js';
 
 /** `await v` の合図（async 関数の Trampoline に渡す） */
 export class AwaitSignal {
-  constructor(value) { this.value = value; }
+  /** loc：async ジェネレーターの yield* の中で待つときの yield* の場所（止まった外側の流れの行。ADR-106 の決定 11） */
+  constructor(value, loc = null) { this.value = value; this.loc = loc; }
 }
 
 const onSignal = (s) => (s instanceof AwaitSignal ? PAUSE : undefined);

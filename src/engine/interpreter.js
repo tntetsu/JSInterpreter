@@ -20,7 +20,7 @@
  * プログラム（同期の部分）を終えたら、Program の exit の前に runJobs がマイクロタスクを空になるまで動かす（ADR-106 の決定 10）。
  * async ジェネレーターと for await：async-generators.js（P4-007）。
  *
- * まだ扱わないもの（扱うと JSUnsupportedError。違いの一覧の D-013）：async ジェネレーターの中の `yield*`・
+ * まだ扱わないもの（扱うと JSUnsupportedError。違いの一覧の D-013）：
  * with・import／export など。進捗（docs/progress.md）の項目で足していく。
  */
 import { drive, ReturnSignal, BreakSignal, ContinueSignal } from '../core/index.js';
@@ -293,6 +293,9 @@ export const jaValue = (v) => {
 };
 
 const NOT_FOLDED = Symbol('not folded');
+
+/** async の yield* で、取り出し役の return() を引数なしで呼ぶ印（AsyncIteratorClose） */
+const NO_ARG = Symbol('no argument');
 
 /** yield* の右の式で、V8 が式を見つけて「yield* (intermediate value)」と書く形（ほかは値の型で書く。UnaryExpression は - + ~ だけ） */
 const DELEGATE_SITE = new Set(['CallExpression', 'NewExpression', 'MemberExpression', 'TaggedTemplateExpression', 'SequenceExpression',
@@ -1017,6 +1020,76 @@ export class Interpreter {
     }
   }
 
+  /**
+   * async ジェネレーターの中の yield*（P5-001。ECMAScript の YieldExpression : yield* AssignmentExpression の async の場合）。
+   * 内側は async の取り出し役（[Symbol.asyncIterator]()。なければ同期の取り出し役を包む）。next(v)・throw(e)・return(v) の結果を待ち、
+   * 内側の結果の value を取り出して外へ渡す（AsyncGeneratorYield。値は待たない）。外の return(v) は v を待ってから内側へ渡す。
+   * 内側に throw がなければ return() を待ってから TypeError。内側が async ジェネレーターなら、next() で外側の流れの上につながる。
+   * 待つ・止まる合図に yield* の場所を付ける（止まった外側の流れの行。ADR-106 の決定 11）
+   */
+  * asyncYieldDelegate(n, env) {
+    const value = yield this.ev(n.argument, env);
+    const iterator = FOR_AWAIT.getAsyncIterator.call(this, value, n, true);
+    const nextMethod = iterator.next;   // 本物と同じく、next は始めに 1 回だけ読む
+    const check = (r) => {
+      if (!isObject(r)) {
+        throw runtimeError(TypeError, `Iterator result ${describeValue(r)} is not an object`,
+          `取り出し役の next()・throw()・return() の結果（${jaValue(r)}）がオブジェクトではありません（{ value, done } の形で返します）`, n.loc);
+      }
+      return r;
+    };
+    const callMethod = function* (m, name, arg) {
+      if (typeof m !== 'function') {
+        throw runtimeError(TypeError, `${defaultSite(m)} is not a function`,
+          `取り出し役の ${name} が関数ではありません（${jaValue(m)}）`, n.loc);
+      }
+      return check(yield new AwaitSignal(arg === NO_ARG ? m.call(iterator) : m.call(iterator, arg), n.loc));
+    };
+    let mode = 'next';
+    let received;
+    for (;;) {
+      let inner;
+      if (mode === 'next') {
+        inner = yield callMethod(nextMethod, 'next', received);
+        if (inner.done) return inner.value;
+      } else if (mode === 'throw') {
+        const t = iterator.throw;
+        if (t === null || t === undefined) {
+          // 内側を閉じてから（return() があれば呼んで待つ）、throw がないことを知らせる（AsyncIteratorClose）
+          const r = iterator.return;
+          if (r !== null && r !== undefined) yield callMethod(r, 'return', NO_ARG);
+          throw runtimeError(TypeError, "The iterator does not provide a 'throw' method.",
+            '取り出し役に throw() がないので、yield* の中へ例外を渡せません（取り出し役は閉じました）', n.loc);
+        }
+        inner = yield callMethod(t, 'throw', received);
+        if (inner.done) return inner.value;
+      } else {
+        const r = iterator.return;
+        // return がなければ、v をもう一度待ってから終わる（本物と同じ。内側の return() の結果の value は待たない）
+        if (r === null || r === undefined) throw new ReturnSignal(yield new AwaitSignal(received, n.loc));
+        inner = yield callMethod(r, 'return', received);
+        if (inner.done) throw new ReturnSignal(inner.value);
+      }
+      try {
+        received = yield new YieldSignal(inner.value, false, n.loc);
+        mode = 'next';
+      } catch (e) {
+        if (isFatal(e)) throw e;
+        if (!(e instanceof ReturnSignal)) { mode = 'throw'; received = e; continue; }
+        // 外の return(v) は、v を待ってから内側の return へ渡す（AsyncGeneratorUnwrapYieldResumption）。
+        // v が拒否されたとき、本物（Node 22 の V8）は拒否の理由を内側の next へ渡す（仕様では throw。本物に合わせる）
+        try {
+          received = yield new AwaitSignal(e.value, n.loc);
+          mode = 'return';
+        } catch (err) {
+          if (isFatal(err)) throw err;
+          mode = 'next';
+          received = err;
+        }
+      }
+    }
+  }
+
   /** 引数を結ぶ（既定値・分割・残りの引数） */
   * bindParams(node, args, env) {
     for (let i = 0; i < node.params.length; i++) {
@@ -1726,15 +1799,21 @@ const FOR_AWAIT = {
   },
 
   /** for await の取り出し役（GetIterator(obj, async)） */
-  getAsyncIterator(value, node) {
+  getAsyncIterator(value, node, delegate = false) {
+    const what = delegate ? 'yield*' : 'for await';
     if (value === null || value === undefined) {
       throw runtimeError(TypeError, `Cannot read properties of ${value} (reading 'Symbol(Symbol.asyncIterator)')`,
-        `${value} は繰り返せないので、for await で 1 つずつ取り出せません`, node.loc);
+        `${value} は繰り返せないので、${what} で 1 つずつ取り出せません`, node.loc);
     }
     const method = value[Symbol.asyncIterator];
     const sync = method === undefined || method === null;
     const m = sync ? value[Symbol.iterator] : method;
     if (sync && (m === undefined || m === null)) {
+      // async ジェネレーターの中の yield* は、本物（V8）では「undefined is not a function」
+      if (delegate) {
+        throw runtimeError(TypeError, `${defaultSite(m)} is not a function`,
+          `${jaValue(value)} は繰り返せないので、yield* で 1 つずつ取り出せません（配列・async ジェネレーターなどではありません）`, node.loc);
+      }
       const site = this.callPrinter(node);
       throw runtimeError(TypeError, `${site} is not async iterable`,
         `${site} は繰り返せないので、for await で 1 つずつ取り出せません（配列・async ジェネレーターなどではありません）`, node.loc);
@@ -1819,8 +1898,7 @@ const HANDLERS = {
   * YieldExpression(n, env) {
     const isAsync = inAsyncGenerator(env);
     if (n.delegate) {
-      if (isAsync) throw new JSUnsupportedError('async ジェネレーターの中の yield*', n.loc, 'yield* in async generator');
-      return yield this.yieldDelegate(n, env);
+      return yield (isAsync ? this.asyncYieldDelegate(n, env) : this.yieldDelegate(n, env));
     }
     let v = n.argument ? yield this.ev(n.argument, env) : undefined;
     // async ジェネレーターは、値を待ってから渡す（AsyncGeneratorYield の前の Await。P4-007）

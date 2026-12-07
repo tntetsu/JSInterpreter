@@ -191,6 +191,8 @@ function run(interp, st) {
       const awaiting = !finished && r.op instanceof AwaitSignal;
       st.flow.state = finished ? 'done' : awaiting ? 'waiting' : 'suspended';
       st.flow.wait = awaiting ? 'await' : null;
+      // yield* で内側に任せて止まった・内側を待っているときは、止まった行は yield* の行（ADR-106 の決定 11）
+      st.flow.pausedAt = finished ? null : r.op.loc;
       rec.switchFlow(from, st.flow, 'yield');
     }
   }
@@ -254,6 +256,16 @@ export function asyncFromSyncIterator(interp, syncIt, syncNext) {
   };
   return {
     next(v) { return continuation(() => Reflect.apply(syncNext, syncIt, arguments.length > 0 ? [v] : [])); },
+    // yield* が使う（for await は使わない）。本物の Node 22 と同じく、同期の取り出し役に throw がなければ、閉じずに v で拒否する
+    throw(v) {
+      const m = syncIt.throw;
+      if (m === undefined || m === null) {
+        const cap = P.capability();
+        cap.reject(v);
+        return cap.promise;
+      }
+      return continuation(() => Reflect.apply(m, syncIt, arguments.length > 0 ? [v] : []));
+    },
     return(v) {
       const m = syncIt.return;
       if (m === undefined || m === null) {

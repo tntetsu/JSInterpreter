@@ -155,9 +155,9 @@
 ### D-013 新しい JS 版がまだ扱わない構文・組み込み
 
 - 新しい JS 版（Phase 2 の骨組み。2026-12-06）は、まだ作っていない構文・組み込みに来ると、`UnsupportedError`（`… is not supported yet`・日本語は「… はまだ対応していません」）で止まる。利用者の `try … catch` では捕まえない
-- 今あるもの：async ジェネレーターの中の `yield*`、`with`、`eval`・`Function`、DOM（`document`・`window`）。
+- 今あるもの：`with`、`eval`・`Function`、DOM（`document`・`window`）。
   `async`・`await`・`Promise`・`queueMicrotask` は Phase 4 の骨組み（ADR-105）で、タイマーは P4-001 で、`Promise` の残り（`finally`・`all`・`allSettled`・`race`・`any`・`withResolvers`）と `AggregateError` は P4-002 で作り、なくなった（2026-12-06）。
-  タグ付きテンプレート（`String.raw` を含む）と `debugger` 文は P2-107 で作り、なくなった（2026-12-06）。`function*`・`yield` は Phase 3 の骨組み（ADR-104）で、`yield*` は P3-001 で作り、なくなった（2026-12-06）。async ジェネレーター（`async function*`・`next()`／`return()`／`throw()` の頼みの列）と `for await`（同期の取り出し役も）は P4-007 で作り、なくなった（2026-12-07）
+  タグ付きテンプレート（`String.raw` を含む）と `debugger` 文は P2-107 で作り、なくなった（2026-12-06）。`function*`・`yield` は Phase 3 の骨組み（ADR-104）で、`yield*` は P3-001 で作り、なくなった（2026-12-06）。async ジェネレーター（`async function*`・`next()`／`return()`／`throw()` の頼みの列）と `for await`（同期の取り出し役も）は P4-007 で作り、なくなった（2026-12-07）。async ジェネレーターの中の `yield*` は P5-001 で作り、なくなった（2026-12-08）
 - 194 本では、async 2 本（`tests/cases/13_async_order.js` も）は Phase 4 の骨組みで本物と同じになり、今は 0 本。クラス（宣言と式・`extends` と `super`・`static`・getter／setter・フィールド・`#private`・`new.target`）は P2-101 で作り、なくなった（2026-12-06）
 - 分け方：新しく作った所の誤り（直す）。進捗（[progress.md](progress.md)）の項目で作り、なくなったら「なくなった」と書く
 

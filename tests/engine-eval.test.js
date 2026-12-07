@@ -492,7 +492,6 @@ test('まだ扱わない構文・組み込みは JSUnsupportedError（違いの�
     assert.equal(r.error.message, `${what} is not supported yet`, src);
   };
   unsupported('try { fetch("a"); } catch (e) { console.log("caught"); }', 'fetch');
-  unsupported('async function* f() { yield* [1]; }\nf().next();', 'yield* in async generator');   // P4-007 の残り
   unsupported('const a = [1]; [a.x] = [1]; fetch;', 'fetch');
   unsupported('let x; [x = 1] = [];\n({ x } = {});\n({ a: x } = { a: 1 });\nfor ([x] of [[1]]) {}\n[...x] = [1];\n({ ...x } = {});\nlabel: { }\nx = fetch;', 'fetch');
   assert.equal(isFatal(new JSUnsupportedError('x', null)), true);
@@ -1558,6 +1557,80 @@ compareTest('async ジェネレーター（P4-007）：next() が Promise を返
   same('async function* bad() { yield 1; throw new Error("unhandled"); }\n(async () => { for await (const v of bad()) console.log("bad", v); })();');
 });
 
+compareTest('async ジェネレーターの中の yield*（P5-001）：内側の async 反復子を待って進め、next・throw・return を内側へ渡す', (same) => {
+  // 内側の async ジェネレーター：頼みの列・await・return の値が式の値（ジョブの順も本物と同じ）
+  same('const log = console.log;\nasync function* inner() { try { const a = yield 1; log("in got", a); await null; yield 2; return "r"; } finally { log("in fin"); } }\n'
+    + 'async function* outer() { const r = yield* inner(); log("outer r", r); yield 3; }\nconst o = outer();\n'
+    + 'o.next("x").then(v => log("n1", v)); o.next("y").then(v => log("n2", v)); o.next("z").then(v => log("n3", v)); o.next().then(v => log("n4", v));\n'
+    + 'Promise.resolve().then(() => log("t1")).then(() => log("t2")).then(() => log("t3")).then(() => log("t4")).then(() => log("t5")).then(() => log("t6"));');
+  // 同期の取り出し役の包み（値の Promise を待つ）・[Symbol.asyncIterator] を持つ物・value と done のゲッターの順
+  same('async function* g() { yield* [1, Promise.resolve(2)]; yield* "ab"; yield* { [Symbol.asyncIterator]: async function* () { yield "x"; } }; }\n'
+    + '(async () => { for await (const v of g()) console.log(v); })();\n'
+    + 'const it = { [Symbol.asyncIterator]() { return { next() { return { get value() { console.log("get value"); return 7; }, get done() { console.log("get done"); return false; } }; } }; } };\n'
+    + 'async function* h() { yield* it; }\nh().next().then(r => console.log(r));');
+  // 取り出せない物・誤った取り出し役（拒否で、async ジェネレーターの中の catch で捕まえられる）
+  const mkA = (o) => `{ [Symbol.asyncIterator]() { return ${o}; } }`;
+  for (const right of ['5', 'undefined', 'x', '{}', '{ [Symbol.asyncIterator]: 1 }', mkA('1'), '{ [Symbol.iterator]() { return 1; } }', '{ [Symbol.iterator]: 1 }',
+    mkA('{ next: 1 }'), mkA('{ next() { return 5; } }'), mkA('{ next: async () => 5 }')]) {
+    same(`const x = null;\nasync function* g() {\n  try { return yield* ${right}; } catch (e) { console.log("caught", e.constructor.name, e.message); }\n}\ng().next().then(r => console.log(r));`);
+  }
+  same('async function* g() {\n  yield* 5;\n}\ng().next();');   // 捕まえなかった拒否（行は yield* の行）
+  // throw(e)・return(v) を内側へ渡す。throw がなければ return() を待ってから TypeError、return がなければ v を待って終わる
+  const drive = (inner, steps) => `const log = console.log;\nconst inner = ${inner};\n`
+    + 'async function* g() { try { return yield* inner; } catch (e) { log("caught", e.constructor.name, e.message); } finally { log("g fin"); } }\n'
+    + `const it = g();\n(async () => { try { ${steps} } catch (e) { log("rej", e && e.message || e); } })();\n`
+    + 'Promise.resolve().then(() => log("t1")).then(() => log("t2")).then(() => log("t3")).then(() => log("t4")).then(() => log("t5"));';
+  const A = (body) => mkA(`{ next: async () => ({ value: 1, done: false })${body} }`);
+  const T = 'log(await it.next()); log(await it.throw(new Error("E")));';
+  const R = 'log(await it.next()); log(await it.return(Promise.resolve("R"))); log(await it.next());';
+  same(drive(A(', return() { log("ret called", arguments.length); return Promise.resolve({ done: true }); }'), T));
+  same(drive(A(''), T));
+  same(drive(A(', return: async () => 3'), T));
+  same(drive(A(', throw: async (e) => { log("inner throw", e.message); return { value: "t", done: true }; }'), T));
+  same(drive(A(', throw: async (e) => ({ value: "again", done: false })'), T + ' log(await it.next());'));
+  same(drive(A(', throw: 1'), T));
+  same(drive(A(''), R));
+  same(drive(A(', return: async (v) => { log("inner return", v); return { value: Promise.resolve("rv"), done: true }; }'), R));
+  same(drive(A(', return: async (v) => ({ value: "again", done: false })'), R));
+  same(drive(A(', return: async (v) => 4'), R));
+  same(drive(A(', return: 4'), R));
+  same(drive(A(', return() { throw new Error("rt"); }'), R));
+  // return(v) の v が拒否されたとき、本物（V8）は拒否の理由を内側の next へ渡す
+  same(drive(A(''), 'log(await it.next()); log(await it.return(Promise.reject(new Error("RJ"))));'));
+  same(drive(mkA('{ next: async (...a) => { log("next", a.length, a[0]?.message); return { value: 1, done: false }; }, return: async (v) => ({ value: v, done: true }) }'),
+    'log(await it.next()); log(await it.return(Promise.reject(new Error("RJ")))); log(await it.return("R"));'));
+  // 同期の取り出し役の包みの throw・return
+  same(drive('{ [Symbol.iterator]() { return { next: () => ({ value: 1, done: false }), return() { log("sync ret"); return {}; } }; } }', T));
+  same(drive('(function* () { try { yield 1; } catch (e) { log("sg caught", e.message); yield Promise.resolve(9); } })()', T + ' log(await it.next());'));
+  same(drive('(function* () { try { yield 1; } finally { log("sg fin"); } })()', R));
+  same(drive('{ [Symbol.iterator]() { return { next: () => ({ value: 1, done: false }), return: (v) => ({ value: Promise.resolve("pv"), done: true }) }; } }', R));
+  same(drive('{ [Symbol.iterator]() { return { next: () => ({ value: 1, done: false }) }; } }', R));
+  // 内側の async ジェネレーターに throw・return を渡す
+  same(drive('(async function* () { try { yield 1; await null; yield 2; } catch (e) { log("ag caught", e.message); yield "c"; } finally { log("ag fin"); } })()', T + ' log(await it.next());'));
+  same(drive('(async function* () { try { yield 1; } finally { log("ag fin"); await null; log("ag fin2"); } })()', R));
+});
+
+test('async ジェネレーターの中の yield*（P5-001）：内側の async ジェネレーターは別の流れで、外側の流れの上につながる。外側の止まった行は yield* の行', () => {
+  const src = 'async function* inner() {\n  yield 1;\n  await null;\n  yield 2;\n}\nasync function* outer() {\n  yield 0;\n  yield* inner();\n  yield 3;\n}\n'
+    + 'const g = outer();\ng.next();\ng.next();\ng.next();\n';
+  const t = new JSDebugger(src).trace;
+  const inInner = t.filter(e => e.flow === 3);
+  assert.ok(inInner.length > 0);
+  // 外側が動いている間に内側の next() を呼ぶと、内側の流れが外側の流れの上につながる
+  assert.match(flowSummary(inInner[0]), /^1:main:running 2:async gen: outer\(\):running\^1@0 3:async gen: inner\(\):running\^2@1$/);
+  assert.equal(inInner[0].callStack.map(f => f.name).join('>'), 'outer>inner');
+  const state = (e, id) => `${e.flows[id].state}@${e.flows[id].loc?.line}`;
+  // next() が 2 回なら、内側の yield 1 で止まる：内側は 2 行目、外側は yield* の 8 行目
+  const paused = new JSDebugger(src.replace(/g\.next\(\);\n$/, '')).trace.at(-1);
+  assert.deepEqual([state(paused, 1), state(paused, 2)], ['suspended@8', 'suspended@2']);
+  // 内側の next() の結果を待つ間（内側はジョブで await の後を動く）、外側の止まった行は yield* の行
+  const waiting = t.find(e => e.flow === 3 && e.flows[1].state === 'waiting');
+  assert.deepEqual([state(waiting, 1), waiting.flows[1].wait, waiting.loc.line], ['waiting@8', 'await', 3]);
+  // 最後は、内側の yield 2 を外へ渡して止まる（外側は 8 行目、内側は 4 行目）
+  const last = t.at(-1);
+  assert.deepEqual([state(last, 1), state(last, 2)], ['suspended@8', 'suspended@4']);
+});
+
 compareTest('for await（P4-007）：async の取り出し役・同期の取り出し役（Promise を待つ）・break と閉じる・例外', (same) => {
   same('(async () => {\n  for await (const v of [1, Promise.resolve(2), 3]) console.log("fa", v);\n'
     + '  async function* h() { try { yield "a"; yield "b"; } finally { console.log("h closed"); } }\n  for await (const v of h()) { console.log("h", v); break; }\n'
@@ -1597,9 +1670,6 @@ test('async ジェネレーターを実行の流れとして記録する（P4-00
   assert.equal(waiting.flows[1].wait, 'await');
   assert.equal(flowSummary(t.at(-1)), '1:main:running 2:async gen: g(1):suspended+vars');   // yield n で止まった（止まった時の変数を持つ）
   assert.equal(new JSDebugger(src).output.map(o => o.text).join(','), '1');
-  // async ジェネレーターの中の yield* はまだ扱わない
-  const r = runPlain('async function* g() { yield* [1]; }\ng().next();\n');
-  assert.match(r.error.message, /not supported|対応していません/);
   // 文字列から async ジェネレーター関数を作る %AsyncGeneratorFunction% はまだ扱わない（利用者の try … catch では捕まえない）
   const agf = 'async function* g() {}\nconst AGF = Object.getPrototypeOf(g).constructor;\ntry { AGF("yield 1"); } catch (e) { console.log("caught"); }';
   assert.deepEqual(runNext(agf).error, { name: 'UnsupportedError', message: 'AsyncGeneratorFunction is not supported yet', line: 3 });
