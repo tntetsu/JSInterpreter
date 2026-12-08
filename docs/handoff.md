@@ -9,7 +9,7 @@
 - 台帳 XR-029。段階 S・Phase 0〜5・段階 L は済み（ADR-101〜106。Phase 5 は [phase5-report.md](phase5-report.md)）。違いの一覧は [differences.md](differences.md)（D-001〜022）
 - **タグと公開**（12-07、田中さんの許可。経緯は [handoff-history.md](handoff-history.md)）：画面 `multilang-2026.12.07.3`（48ea7e0）・エンジン `multilang-lezer-2026.12.07.2`（91da654。
   共通コア `multilang-core-2026.12.07` を取り込んだもの）。試しの公開 <https://tntetsu.github.io/JSVisualizer-preview/>（手元 `../JSVisualizer-preview`。`deploy.yml` の `env` のタグで出す版を決める）は、画面 `.3` とエンジン `multilang-lezer-2026.12.08.2`（下の「P5 の直しを載せた」）。
-  ほかの言語の CI・deploy のエンジン（`INTERP_LEZER_REF`。12-08 に読んだ）：Go・Python・C++ は `.12.08`、Java は `.07.2`（台帳 XR-037）。`.12.08.2` に上げるかは各セッション（田中さんが伝える）
+  ほかの言語の CI・deploy のエンジン（`INTERP_LEZER_REF`。12-08 に読んだ）：Go・Python・C++ は `.12.08`、Java は `.07.2`（台帳 XR-037）。12-08 に、このセッションが 4 つのセッションへ SendMessage で `.12.08.2` に上げる依頼を送った（田中さんの依頼。各セッションがコミットし、push は田中さんが各セッションで許可する。済んだら返事が来る）
 - **ループの項目 P5-001〜009 はすべて済み**（12-08。記録 0047〜0055。[progress.md](progress.md) の「Phase 5 の後の残り」）。
   P5-001・009 はループがコミットできずに人に返し、人のセッションで差分を読んでコミットした（原因はどちらもほかのリポジトリ：台帳の一覧の古さ・CppVisualizer の HAR-039。
   HAR-039 はこちらの HAR-005 の写し戻しで写すものはなく、印を Cpp-HAR-039 に上げた）。
@@ -51,3 +51,4 @@
 - push・タグの push・公開は、その回ごとに利用者の許可を取る
 - 説明では `mutation:check` を「わざと壊す確認（mutation）」と両方書く
 - 開発計画（development-plan.md の 4 節の表）の状態も、段階が進んだら引継ぎと一緒に直す（2026-12-06、田中さんの指摘）
+- 新しいエンジンのタグを付けたら、ほかの言語のセッション（Go・Python・C++・Java）には、このセッションが SendMessage で直接依頼する（`ListAgents` で探す。2026-12-08、田中さんの依頼）
