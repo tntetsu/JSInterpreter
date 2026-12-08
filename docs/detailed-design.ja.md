@@ -927,7 +927,9 @@ getVariables(scope):
          state 1: callDepth 増加を検出済み、関数本体の最初の文を探索中
          state 2: 最初の文の enter を追加済み
 
-       (A) enter CallExpression 時: エントリをスタックに push（state=0）
+       (A) enter CallExpression 時: 下の「callDepth > baseCallDepth」の判定（外側の呼び出し）の後で、
+           エントリをスタックに push（state=0）。先に push すると、本体の最初のノードが
+           呼び出し式の関数（`v => g(v)`）で外側の呼び出しの (A)(B)(C) がすべて落ちる
        callDepth > baseCallDepth になった時:
          state 0 → 1 へ遷移: enter CallExpression インデックス(enterIdx)を set に追加
          state 1 かつ phase=enter:
@@ -1257,11 +1259,11 @@ const e = event.end.column;        // 0-based 終端位置（exclusive）
 | `src/lexer/lexer.test.js` | Lexer | 50 |
 | `src/parser/parser.test.js` | Parser | 42 |
 | `src/interpreter/interpreter.test.js` | Interpreter・Recorder | 55 |
-| `src/interpreter/debugger.test.js` | JSDebugger | 64 |
+| `src/interpreter/debugger.test.js` | JSDebugger | 69 |
 | `src/interpreter/virtual-dom.test.js` | VirtualDOM | 58 |
-| `src/core/core.test.js` | 共通コア（別の言語の評価器から使う場合） | 18 |
+| `src/core/core.test.js` | 共通コア（別の言語の評価器から使う場合） | 50 |
 
-**合計: 287テスト**
+**合計: 324テスト**
 
 ### 9.2 デバッガーテストの方針
 

@@ -142,6 +142,24 @@ describe('TraceDebugger', () => {
     expect(dbg.nodeCategories.stopOnExit).toContain('LoopBinding');
   });
 
+  test('関数の本体の最初のノードが呼び出し式でも、外側の呼び出しの enter・本体・exit で止まる', () => {
+    // f(1) の本体が g(v)（式の本体）：外側の Call(1) の中で、callDepth が 1 つ深い Call(2) が最初のノード
+    class CallDebugger extends TraceDebugger {
+      static nodeCategories = { ...EMPTY_CATEGORIES, call: ['Call'], block: ['Block'], exprStmt: ['Stmt'] };
+    }
+    const ev = (phase, nodeType, depth, callDepth, matchIdx) => ({ phase, nodeType, depth, callDepth, matchIdx, loc: { line: 1, column: 1 } });
+    const trace = [
+      ev('enter', 'Stmt', 0, 0, 5),
+      ev('enter', 'Call', 1, 0, 4),
+      ev('enter', 'Call', 2, 1, 3),
+      ev('exit',  'Call', 2, 1, 2),
+      ev('exit',  'Call', 1, 0, 1),
+      ev('exit',  'Stmt', 0, 0, 0),
+    ];
+    const dbg = CallDebugger.fromTrace('src', trace, null, []);
+    expect([...dbg._getHumanIndices()].sort((x, y) => x - y)).toEqual([1, 2, 4]);
+  });
+
   test('ステップ操作（stepIn / stepOver / stepBack / stepOut）', () => {
     const dbg = new MiniDebugger('src');
     dbg.stepIn();
@@ -172,6 +190,25 @@ describe('finalizePartialTrace / ExecutionError', () => {
     expect(new ExecutionError(new RangeError('[MaxSteps] 上限')).message).toBe('上限');
     const e = new ExecutionError(new Error('x'), 's', [1], { a: 1 }, [2]);
     expect([e.partialSource, e.partialTrace, e.partialAst, e.partialConsoleLogs]).toEqual(['s', [1], { a: 1 }, [2]]);
+  });
+
+  test('投げられた値を文字列にするとき、利用者の getter・toString を呼ばない', () => {
+    const calls = [];
+    const thrown = { toString() { calls.push('toString'); return 'T'; } };
+    expect(new ExecutionError(thrown).message).toBe('[object Object]');
+    const fn = () => {};
+    fn.toString = () => { calls.push('fn.toString'); return 'F'; };
+    expect(new ExecutionError(fn).message).toBe('[object Function]');
+    const getter = { get message() { calls.push('getter'); return 'M'; } };
+    expect(new ExecutionError(getter).message).toBe('[object Object]');
+    const throwing = { toString() { throw new Error('inner'); } };
+    expect(new ExecutionError(throwing)).toBeInstanceOf(ExecutionError);
+    expect(calls).toEqual([]);
+    // データのプロパティの message（プロトタイプにあっても）とプリミティブはそのまま
+    expect(new ExecutionError(Object.create({ message: 'proto' })).message).toBe('proto');
+    expect(new ExecutionError(42).message).toBe('42');
+    expect(new ExecutionError(Symbol('s')).message).toBe('Symbol(s)');
+    expect(new ExecutionError(undefined).message).toBe('undefined');
   });
 });
 

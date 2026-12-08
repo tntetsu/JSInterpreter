@@ -430,6 +430,18 @@ describe('JSDebugger', () => {
       expect(event.phase).toBe('exit');
     });
 
+    test('本体が呼び出し式のアロー関数でも、呼び出し・本体・戻りで停止する', () => {
+      const lines = src => {
+        const dbg = new JSDebugger(src);
+        const out = [];
+        while (!dbg.humanStep().done) out.push(`${dbg.getCurrentEvent().loc.line}${dbg.getCurrentEvent().phase}`);
+        return out;
+      };
+      expect(lines('[1].forEach(v =>\n  console.log(v));\n')).toEqual(['1enter', '2enter', '1exit']);
+      expect(lines('function g(x) { return x; }\nconst f = v =>\n  g(v);\nf(1);\n'))
+        .toEqual(['2exit', '4enter', '3enter', '1enter', '1exit', '3exit', '4exit']);
+    });
+
     test('代入式で停止する', () => {
       const dbg = new JSDebugger('let x = 1; x = 99;');
       dbg.humanStep(); // VariableDeclaration (let x = 1)
