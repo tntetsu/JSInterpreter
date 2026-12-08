@@ -33,7 +33,7 @@
   「=」の後の初期値だけを別の関数の ctx にし、名前の所は外の ctx）。評価器は直さずに本物と同じ値・変数の状態の変化（`engine-eval.test.js`）
 - **P5-011 は済み**（12-08。ループ（記録 0057）が `tests/docs.test.js` の Cpp-HAR-040 の印で落ちて人に返し、人のセッションで片付けた）：ジェネレーターの中のクラスの
   `extends yield` を本物と同じ strict の文面に（`parse.js` の `heritageYield`）。Cpp-HAR-040（共有のリポジトリのブランチの push は、確かめたコミットを名指しした
-  `push origin <コミット>:main` だけ）を `command-guard.py` に写し、印を Cpp-HAR-040 に上げた
+  `push origin <コミット>:main` だけ）を `command-guard.py` に写し、印を Cpp-HAR-040 に上げた。HAR-040 の追記（名前だけのタグの判定を、テストの中で作ったリポジトリで確かめる）も写した
 - **P5-010 は済み**（12-08。ループが人に返し、人のセッションで片付けた。[loops/inbox.md](loops/inbox.md)）：比べる道具のエンジンの側（`tests/tools/state-changes.js`）が、await で止まって外したフレームを覚え、再開したら戻す。
   台帳の一覧の作り直し（ループが外のスクリプトで書いた）は台帳でコミットした（56015aa。push していない）。
   ループの hook が、リポジトリの外のスクリプトを動かすのを止めるようにした（[LOOP-002](loops/LOOP-002-outside-script-wrote-ledger.md)。hook を変えたら `TMPDIR=/tmp npm run mutation:check`）。

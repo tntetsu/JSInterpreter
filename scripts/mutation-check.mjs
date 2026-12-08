@@ -194,6 +194,8 @@ const MUTATIONS = [
     from: '    if other_push and unpinned_branch_push(other_push[0], other_push[2]):', to: '    if False:', test: 'tests/harness.test.js' },
   { name: 'hook：共有のリポジトリで、行き先だけの push（今のブランチ）を名指しとみなす（Cpp-HAR-040）', file: '.claude/hooks/command-guard.py',
     from: '        return True       # 今のブランチを、その時の先頭まで出す', to: '        return False', test: 'tests/harness.test.js' },
+  { name: 'hook：共有のリポジトリで、名前だけのタグの push をタグと見分けない（Cpp-HAR-040 の追記）', file: '.claude/hooks/command-guard.py',
+    from: '["git", "-C", target, "rev-parse", "-q", "--verify", f"refs/tags/{r}"], capture_output=True).returncode == 0):', to: '["false"], capture_output=True).returncode == 0):', test: 'tests/harness.test.js' },
   { name: 'hook：共有のリポジトリの git add -A を止めない（Cpp-HAR-029、台帳 XR-013）', file: '.claude/hooks/command-guard.py',
     from: '    bulk = bulk_stage_in_other_repo(command, cwd)\n', to: '    bulk = []\n', test: 'tests/harness.test.js' },
   { name: 'hook：同じコマンドの中の書き換え＋コミットを止めない', file: '.claude/hooks/commit-gate.py',

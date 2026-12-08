@@ -24,6 +24,24 @@ function run(hook, tool_name, tool_input, cwd = ROOT, env = {}) {
 }
 const bash = (hook, command, cwd, env) => run(hook, 'Bash', { command }, cwd, env);
 
+/**
+ * 名前だけのタグの push（`push origin multilang-x`）の判定は、行き先のリポジトリにそのタグがあるかで決まる（Cpp-HAR-040）。
+ * 兄弟の ../JSVisualizer-multilang に頼ると、わざと壊す確認の作業ツリー（/tmp の下）や CI では隣にないので結果が変わる。
+ * テストの中で、タグ 1 つだけのリポジトリを置いた親ディレクトリを作り、その中の here を cwd にする（Cpp-HAR-040 の追記を写した）
+ */
+const TAGGED = (() => {
+  const parent = mkdtempSync(join(tmpdir(), 'jsl-harness-'));
+  const repo = join(parent, 'JSVisualizer-multilang');
+  mkdirSync(join(parent, 'here'));
+  mkdirSync(repo);
+  const git = (...a) => assert.equal(spawnSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@example.com', ...a]).status, 0, a.join(' '));
+  git('init', '-q');
+  git('commit', '-q', '--allow-empty', '-m', 'x');
+  git('tag', 'multilang-2026.12.07.3');
+  process.on('exit', () => rmSync(parent, { recursive: true, force: true }));
+  return join(parent, 'here');
+})();
+
 // ── 運用中のリポジトリを守る（Cpp-HAR-007） ──
 
 test('運用中のリポジトリのファイルは Edit・Write できない（作業ブランチの worktree はできる）', () => {
@@ -219,6 +237,9 @@ test('共有のリポジトリの push は、ほかのコマンドとつなげ�
     'git -C ../JSVisualizer-multilang push --tags']) {
     assert.equal(bash(h, c), 'ask', c);
   }
+  // 名前だけのタグは、行き先にそのタグがあるときだけ通す（テストの中で作ったリポジトリ。兄弟のリポジトリに頼らない）
+  assert.equal(bash(h, 'git -C ../JSVisualizer-multilang push origin multilang-2026.12.07.3', TAGGED), 'ask');
+  assert.equal(bash(h, 'git -C ../JSVisualizer-multilang push origin multilang-no-such-tag', TAGGED), 'deny');
   // このリポジトリの push は、これまでどおり確かめるだけ（つないでもよい）
   assert.equal(bash(h, 'git push 2>&1 | tail -1'), 'ask');
 });
