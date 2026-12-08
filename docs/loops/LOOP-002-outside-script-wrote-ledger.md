@@ -12,7 +12,7 @@
   （`node`・`python3`・`bash` などに渡す形と、パスで直接動かす形。`cd` で移った先をたどる）。台帳の確かめは `npm test` の中のテストが行うので、ループが直接動かす要はない。
   `node -e`・`npm --prefix <外>` のような間接の形は、今までどおり止めきれないもの（[README.md](README.md) の 7 節）
 - 確かめ方：`tests/loop.test.js` の「リポジトリの外のスクリプトを動かすのを止める」（0056 の回が流した形そのものを含む）
-- GoVisualizer に知らせるか：GoVisualizer の loop-guard.py も同じ作り（こちらはそれを写した）なので、同じ穴がある。台帳に載せるかは田中さんと決める
+- GoVisualizer に知らせるか：GoVisualizer の loop-guard.py も同じ作り（こちらはそれを写した）なので、同じ穴がある。台帳に載せた（XR-041。12-08、田中さんの依頼）
 - 直すときに分かったこと：Claude Code のセッションでは `TMPDIR` が `/tmp/claude-<uid>` なので、わざと壊す確認（mutation）の作業ツリーがその下にでき、
   `tests/loop.test.js` の「リポジトリの外」の例（`../CppVisualizer` など）が一時の場所の中になって、壊す前から落ちる（前からあった。hook を変えた回にだけ流れる）。
   人のセッションで hook を変えたときは `TMPDIR=/tmp npm run mutation:check` で流す。今度の例は絶対パスで書き、置き場所によらず通るようにした
