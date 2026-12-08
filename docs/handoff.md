@@ -19,7 +19,7 @@
   humanStep だけが 3 本（`asyncAwait`・`eventLoopOrder`・`promiseAll`）で、ジョブから呼んだコールバックの本体にも止まる（P5-003 のとおり）。
   画面のタグは `.3` のまま（check-siblings は相手にも今のエンジンを入れるので、エンジンの違いは見えない）
 - PyVisualizer の停止点の抜け・`yield from` の行は台帳 XR-040 に立てた（PyVisualizer のセッションが済みにした）
-- **push**：このリポジトリは c2ec10c まで push した（12-08、田中さんの許可）。58857bf から後は push していない。
+- **push**：このリポジトリは c2ec10c まで push した（12-08、田中さんの許可）。58857bf から後（ループの記録 0057〜0060 を含む）は push していない。
   台帳は、CppVisualizer のセッションの push で、こちらの 6067685・56015aa・37c160b もまとめて出た（その件が Cpp-HAR-040。手元に push していないコミットはない）
 - ループ：仕様 [loops/README.md](loops/README.md)・[loops/inbox.md](loops/inbox.md)（「まだ」はない）。起動は田中さんの依頼。
   **P5-013・014 も済み。まだの項目はない**（12-08。記録 0050・0051・0054 の「気づいた残り」から田中さんが選んだ。[progress.md](progress.md) の最後の節）
@@ -42,7 +42,7 @@
 ### 次にやること
 
 1. **Phase 6（違いを選ぶ・マージ）は学期後（2027-02〜）**。田中さんが違いの一覧から 1 件ずつ選ぶ（台帳 XR-001）
-2. ループの項目 P5-013・014 は済み（GoVisualizer の loop-guard.py の同じ穴は台帳 XR-041 に載せ、12-08 に田中さんが GoVisualizer のセッションに伝えた。選ばなかった残り（0049 の同期の `forEach`・0053 の `toString` の中の `console.log`）は共通コアに関わるので、項目にしていない）
+2. ループの項目 P5-013・014 は済み（GoVisualizer の loop-guard.py の同じ穴は台帳 XR-041。12-08 に GoVisualizer のセッションが直して済みにした。選ばなかった残り（0049 の同期の `forEach`・0053 の `toString` の中の `console.log`）は共通コアに関わるので、項目にしていない）
 
 ### 利用者とのやり取りで決まっていること
 
