@@ -19,7 +19,7 @@
   humanStep だけが 3 本（`asyncAwait`・`eventLoopOrder`・`promiseAll`）で、ジョブから呼んだコールバックの本体にも止まる（P5-003 のとおり）。
   画面のタグは `.3` のまま（check-siblings は相手にも今のエンジンを入れるので、エンジンの違いは見えない）
 - PyVisualizer の停止点の抜け・`yield from` の行は台帳 XR-040 に立てた（PyVisualizer のセッションが済みにした）
-- **push**：このリポジトリは c459a33 まで push した（12-08、田中さんの許可）。
+- **push**：このリポジトリは 39b80b0 まで push した（12-08、田中さんの許可）。
   台帳の 6067685（一覧の作り直し）も push していない
 - ループ：仕様 [loops/README.md](loops/README.md)・[loops/inbox.md](loops/inbox.md)（「まだ」はない）。まだの項目はない。起動は田中さんの依頼
 
