@@ -13,6 +13,8 @@ scripts/loop.mjs が、環境変数 JSL_LOOP=1 を付けて claude -p を呼ぶ�
     共通コア（src/core/）と今の JS 版（src/interpreter/・src/lexer/・src/parser/・src/errors.js・src/index.js・web/）の変更
         … 共通コアは ../JSInterpreter-core で変える。今の JS 版は、学期後のマージで入れ替えるまで比べる相手として残す（CLAUDE.md）
     確かめ用の印のコマンド（JSL_LOOP_PROBE）… scripts/loop.mjs が起動の前に、このフックが効くことを確かめる
+    リポジトリの外のスクリプトを動かすこと（node・python3・bash などに渡す、または直接動かす。cd でたどる。LOOP-002）
+        … 外のスクリプトが自分で書き込むと、文面からは書き込む先が読めない（台帳の index.mjs は知らない引数でも一覧を作り直す。0056）
     確認（npm test・coverage:check・test:dom・mutation:check）を run_in_background で流すこと（LOOP-001）
         … 終わりの知らせを待つ間に、知らせが来たと思い込んで、まだ動いている確認のログを読んだ（0027・0078）。前景で終わりまで待たせる
 
@@ -80,12 +82,51 @@ def command_words(command):
             yield words
 
 
-def forbidden_command(command):
+# スクリプトを動かすもの（最初の引数でないファイルの名前が、動かすスクリプト）
+RUNNERS = ("node", "python", "python3", "bash", "sh", "zsh", "deno", "bun", "tsx", "perl", "ruby")
+
+
+def outside(path, cwd):
+    """リポジトリとセッションの一時ディレクトリ（ループが自分で書いたスクリプト）の外のパスか"""
+    full = path if os.path.isabs(path) else os.path.join(cwd, path)
+    root = repo_root()
+    # リンクはたどらずにも見る（わざと壊す確認の作業ツリーの node_modules は、元のリポジトリへのリンク）
+    for p in (os.path.realpath(full), os.path.normpath(full)):
+        if p == root or p.startswith(root + os.sep) or any(p.startswith(t) for t in TMP_OK):
+            return False
+    return True
+
+
+def outside_script(words, cwd):
+    """リポジトリの外のスクリプトを動かすなら、そのパス（LOOP-002）"""
+    cmd, args = os.path.basename(words[0]), words[1:]
+    if "/" in words[0] and cmd not in RUNNERS:
+        return words[0] if outside(words[0], cwd) else None
+    if cmd not in RUNNERS:
+        return None
+    for a in args:
+        if a in ("-e", "-c", "--eval", "-p", "--print", "-m"):
+            return None   # 文面の中のコード・モジュール（止めきれないもの。docs/loops/README.md の 7 節）
+        if a.startswith("-"):
+            continue
+        return a if outside(a, cwd) else None
+    return None
+
+
+def forbidden_command(command, cwd=None):
     """ループに許さないコマンドなら、その説明"""
     if PROBE in command:
         return f"確かめ用の印（{PROBE}）"
+    cwd = cwd or repo_root()
     for words in command_words(command):
         cmd, args = os.path.basename(words[0]), words[1:]
+        if cmd == "cd":
+            target = args[0] if args else os.path.expanduser("~")
+            cwd = os.path.realpath(target if os.path.isabs(target) else os.path.join(cwd, target))
+            continue
+        script = outside_script(words, cwd)
+        if script:
+            return f"リポジトリの外のスクリプト（{script}）を動かすこと"
         if cmd in ("gh", "claude"):
             return f"{cmd} の実行"
         if cmd == "git":
@@ -140,7 +181,7 @@ def main():
     if inp.get("run_in_background") and CHECKS.search(command):
         deny(BACKGROUND_REASON)
         return
-    what = forbidden_command(command)
+    what = forbidden_command(command, cwd)
     if not what:
         protect = load_protect()
         protect.protected_of_path = guarded_of_path   # 書き込む先の読み方はそのまま、守る範囲だけを差し替える

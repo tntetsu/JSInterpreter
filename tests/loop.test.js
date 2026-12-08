@@ -326,6 +326,21 @@ test('ループの hook：リポジトリの外とハーネス・ループの仕
   }
 });
 
+test('ループの hook：リポジトリの外のスクリプトを動かすのを止める（cd でたどる）。中と一時の場所のスクリプトは通す（LOOP-002）', () => {
+  // 0056 の回が実際に流した形（台帳の index.mjs は --help を知らず、一覧を作り直した）
+  for (const c of ['cd /home/tanaka/projects/agentic-coding-notes/cross-repo && node index.mjs --help 2>&1 | head -3',
+    // 外は絶対パスで書く（わざと壊す確認は /tmp/claude-* の下の作業ツリーで流すので、../ の先が一時の場所になる）
+    'node /home/x/agentic-coding-notes/cross-repo/index.mjs --check', 'python3 /home/x/PyVisualizer/scripts/x.py', '/home/x/CppVisualizer/scripts/a.sh',
+    'cd /home/x && bash CppVisualizer/x.sh', 'npm test; node --no-warnings /home/x/JSVisualizer-multilang/scripts/check-siblings.mjs']) {
+    assert.equal(sh(c), 'deny', c);
+    assert.equal(sh(c, {}), null, `人とのセッションでは止めない：${c}`);
+  }
+  for (const c of ['node main.js', 'node --test tests/docs.test.js', 'node -e 1', 'python3 -c "print(1)"', 'node /tmp/claude-1/x.mjs',
+    'cd src && node ../scripts/compare-three.mjs', 'node --experimental-vm-modules node_modules/.bin/jest', './node_modules/.bin/esbuild x', 'cat ../CppVisualizer/x.sh']) {
+    assert.equal(sh(c), null, c);
+  }
+});
+
 test('ループの hook：確認を run_in_background で流すのを止め、前景なら通す。人とのセッションでは止めない（GoVisualizer の LOOP-001）', () => {
   const bg = (command, env) => guard('Bash', { command, run_in_background: true }, env);
   // 0078 の回が実際に流した形

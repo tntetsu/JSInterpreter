@@ -91,15 +91,19 @@ node scripts/loop.mjs --dry-run       # 選ぶ項目と、起動の前の確か�
   - ハーネスとループ自身の変更：`.claude/`・`.github/`・`.harness/`（確認の印）・`scripts/loop.mjs`・`docs/loops/README.md`・`docs/loops/prompt.md`・
     `tests/loop.test.js`・`tests/harness.test.js`・確認のスクリプト（`scripts/coverage-check.mjs`・`scripts/mutation-check.mjs`・`scripts/harness-stamp.mjs`）
   - 確かめ用の印のコマンド（`JSL_LOOP_PROBE`）
+  - このリポジトリとセッションの一時ディレクトリの外のスクリプトを動かすこと（`node`・`python3`・`bash` などに渡す・直接動かす。`cd` でたどる。[LOOP-002](LOOP-002-outside-script-wrote-ledger.md)）
   - 確認（`npm test`・`test:jest`・`coverage:check`・`mutation:check`・`compare`）を `run_in_background` で流すこと（前景で終わりまで待たせる。GoVisualizer の LOOP-001）
 - push・公開の確認（`.claude/settings.json` の `ask`）は、`-p` では人に尋ねられないので通らない。ループの hook は、それより前に理由を付けて止める
-- **止めきれないもの**：hook はコマンドの文面を読むので、`node -e`・`python3 -c` の中で直接ファイルを書くことまでは読めない（確認の印 `.harness/` を書き換えるなど）。
+- **止めきれないもの**：hook はコマンドの文面を読むので、`node -e`・`python3 -c` の中で直接ファイルを書くこと（確認の印 `.harness/` を書き換えるなど）や、`npm --prefix <外>` のように外のスクリプトを間接に動かすことまでは読めない。
   スクリプトが済んだ回を判定するときに、確認の印を自分で照らし合わせ、人が push の前に各回の記録とコミットを見ることで補う
 
 ## 8. ループで起きた失敗
 
 HAR と分けて `docs/loops/LOOP-NNN-*.md` に記録する（GoVisualizer と同じ）。形は HAR と同じ（起きた失敗・変えた仕組み・確かめ方）。
 ループの仕組みを直すのは、人とのセッションで行う（ループは自分の仕組みを変えられない）。
+
+- [LOOP-001](LOOP-001-stale-stamp-after-fix.md)：落ちた確認だけを流し直し、通っていた確認の印が古いまま、済みの回が人に返った
+- [LOOP-002](LOOP-002-outside-script-wrote-ledger.md)：外のスクリプトを `node` で動かし、台帳の一覧を書き換えた
 
 ## 9. 比べるために残すもの
 
