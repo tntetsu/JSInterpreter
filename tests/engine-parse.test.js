@@ -646,6 +646,31 @@ test('P5-005：ジェネレーターの中の名前の yield（宣言・引数�
   assert.match(ja('function* g() { for (yield in o); }')[0], /for の「in」の左/);
 });
 
+test('P5-011：ジェネレーターの中のクラスの extends の後の、かっこのない yield は、本物と同じ strict の文面（行）。かっこの中の yield は通す', () => {
+  for (const src of [
+    'function* g() { class A extends yield {} }', 'function* g() { class A extends yield 1 {} }', 'function* g() { (class extends yield {}) }',
+    'function* g() {\n  class A extends yield\n  {} }', 'function* g() { class A extends yield.x {} }', 'function* g() { class A extends yield() {} }',
+    'function* g() { class A extends yield => 1 {} }', 'function* g() { class A extends y\\u0069eld {} }', 'function* g(a = class extends yield {}) {}',
+    'function* g() { class A extends yield, B {} }', 'function* g() {\n  x = 1;\n  class A extends yield\n{} }', 'function* g() { class yield extends yield {} }',
+  ]) {
+    const real = nodeCheck(src);
+    assert.ok(real, `本物は誤りにする：${src}`);
+    let mine = null;
+    try { parse(src); } catch (e) { mine = { line: e.loc.line, message: e.messageEn }; assert.ok(e instanceof JSSyntaxError); }
+    assert.deepEqual(mine, real, JSON.stringify(src));
+  }
+  for (const src of [
+    'function* g() { class A extends (yield) {} }', 'function* g() { class A extends f(yield) {} }', 'function* g() { class A extends (yield, B) {} }',
+    'function* g() { class A extends B { m() { return 1 } } }', 'function* g() { class A extends (yield 1) {} }',
+  ]) {
+    assert.equal(nodeCheck(src), null, `本物は通す：${src}`);
+    assert.doesNotThrow(() => parse(src), src);
+  }
+  try { parse('function* g() {\n  class A extends yield {}\n}'); assert.fail('誤りにする'); } catch (e) {
+    assert.deepEqual([e.message, e.loc.line, e.loc.column], ['クラスの extends の後には、かっこなしで yield を書けません（クラスの中は strict モードです。yield の式は、かっこで囲みます）', 2, 19]);
+  }
+});
+
 test('P2-009：1 つの文の所（if・else・ループ・with・ラベルの後）の宣言と、中身が式のアロー関数の let は、本物と同じ文面（行）。名前の let は通す', () => {
   const sameAsNode = (src) => {
     const real = nodeCheck(src);

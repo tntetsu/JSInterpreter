@@ -655,6 +655,7 @@ const LET_STRICT_JA = 'strict モードでは、let を名前に使えません'
 const YIELD_GEN_JA = 'ジェネレーター（function*）の中では、yield を名前に使えません（yield はキーワードです。名前を変えます）';
 const YIELD_FORMAL_EN = 'Yield expression not allowed in formal parameter';
 const YIELD_FORMAL_JA = 'ジェネレーターの引数（既定値・分割代入の形）の中には、yield を書けません';
+const YIELD_HERITAGE_JA = 'クラスの extends の後には、かっこなしで yield を書けません（クラスの中は strict モードです。yield の式は、かっこで囲みます）';
 const YIELD_TARGET_JA = 'ジェネレーターの中の yield は式なので、分割代入・アロー関数の引数の名前の所には書けません（名前を変えます）';
 /** strict のコードの名前の let の [日本語, 英語]。エスケープで書いたもの（`l\u0065t`）は、本物がキーワードのエスケープとして止める（P2-024） */
 const letStrict = at => (escapedLets.has(at)
@@ -737,7 +738,10 @@ function contextWords(tree, src, upTo = Infinity, names = null) {
       case 'ClassDeclaration': case 'ClassExpression': {
         // ジェネレーターの中のクラスの名前の yield は、外の strict に従う（`function* g() { class yield {} }` は Unexpected identifier）
         const cls = { ...ctx, strict: true };
-        return children(cls, k => (k.name === 'VariableDefinition' && ctx.generator ? ctx : cls));
+        return children(cls, k => {
+          if (ctx.generator && k.prevSibling?.name === 'extends') heritageYield(k);
+          return k.name === 'VariableDefinition' && ctx.generator ? ctx : cls;
+        });
       }
       case 'PropertyDeclaration': return children({ async: false, generator: false, strict: true, awaitName: ctx.async });
       case 'StaticBlock': return children({ async: true, generator: false, strict: true, awaitName: false });
@@ -776,6 +780,15 @@ function contextWords(tree, src, upTo = Infinity, names = null) {
     const p = n.parent;
     if (p.name === 'ArrayPattern' || (p.name === 'PatternProperty' && n.prevSibling?.name === ':') || (p.name === 'ParamList' && p.parent?.name === 'ArrowFunction')) asName(nextToken(src, n.to));
     else report(n.from, AWAIT_NAME_JA, 'Unexpected reserved word');
+  }
+  /**
+   * P5-011：ジェネレーターの中のクラスの extends の後の、かっこのない yield（`extends yield`・`extends yield 1`・`extends yield.x`・`extends yield => 1`・`extends yield`）。
+   * 本物（V8）は extends の後を左辺の式として読むので yield の式にならず、strict（クラスの中）の名前の yield として `Unexpected strict mode reserved word`
+   * （ジェネレーターの引数の中・エスケープで書いたものも同じ）。かっこの中（`extends (yield)`・`extends f(yield)`）は yield の式なので通す
+   */
+  function heritageYield(h) {
+    while (h.firstChild && !['VariableName', 'ParenthesizedExpression'].includes(h.name)) h = h.firstChild;
+    if (src.slice(h.from, h.to) === 'yield' || escapedYields.has(h.from)) report(h.from, YIELD_HERITAGE_JA, STRICT_WORD_EN);
   }
   /** 関数の引数の並びの ctx（ジェネレーターの引数なら formal） */
   function params(k, inner) { return k.name === 'ParamList' ? { ...inner, formal: inner.generator } : inner; }

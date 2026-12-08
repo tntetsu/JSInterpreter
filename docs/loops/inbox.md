@@ -139,7 +139,7 @@
   2 は人のセッションで差分（`tests/tools/state-changes.js` の `suspended`・`compare.test.js` の例 2 本）を読み、`coverage:check` を流し直してコミットした。
   3 はループの hook が外のスクリプトを動かすのを止めるようにし、[LOOP-002](LOOP-002-outside-script-wrote-ledger.md) に記録した
 
-## 2026-12-08 項目 P5-011（状態: まだ）
+## 2026-12-08 項目 P5-011（状態: 済み）
 
 - 理由：`npm test` が `tests/docs.test.js` の「ハーネスの写しは、CppVisualizer の最新の HAR まで読んだ印がある」で落ちる（印は Cpp-HAR-039、向こうは HAR-040）。
   HAR-040（共有のリポジトリの push は、確かめたコミットを名指しした形 `git -C <リポジトリ> push origin <コミット>:main` だけを通す。`command-guard.py`）を写すかどうかはハーネスの判断で、ループは変えられない。
@@ -151,3 +151,6 @@
 - 人に決めてほしいこと：
   1. Cpp-HAR-040 を写すか（こちらのハーネスにも共有のリポジトリへの push を名指しの形に限る hook が要るか）を決め、`docs/harness/README.md` の印を Cpp-HAR-040 に上げる
   2. その後、`coverage:check` を流し、P5-011 の差分を読んでコミットしてよいか（inbox のこの項目は「済み」にして一緒に）
+- 片付けた（12-08、人とのセッション。田中さんが「ループを進めて」）：1 は Cpp-HAR-040 を写した（`command-guard.py` の `unpinned_branch_push`。共有のリポジトリのブランチの push は、確かめたコミットを名指しした `push origin <コミット>:main` だけを通す。
+  CppVisualizer のセッションの台帳の push で、こちらの 56015aa・37c160b も出ていった件そのもの）。印を Cpp-HAR-040 に上げた。
+  2 は差分を読み（`heritageYield`。空白の抜け 1 か所を直した）、`coverage:check`・わざと壊す確認（mutation。47 通り）を流してコミットした
