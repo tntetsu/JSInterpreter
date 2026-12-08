@@ -1,4 +1,4 @@
-<!-- 反映済み: Cpp-HAR-040 -->
+<!-- 反映済み: Cpp-HAR-041 -->
 # ハーネス（エージェントが動く環境）の記録（feature/js-lezer）
 
 JSInterpreter の作業ブランチ `feature/js-lezer`（JS の Lezer 化と評価器の作り直し。台帳 XR-029）のハーネス（テスト・本物との比較・hooks・権限・CI・スクリプト）と、その変更の記録。
@@ -20,7 +20,7 @@ Cpp-HAR-001〜035 のうち、画面の道具に付いたもの（Cpp-HAR-004 �
 | `src/`・`tests/` を変えたら、コミットの前に `npm run coverage:check` を通す | 印（`.harness/coverage.json`）と hook [`.claude/hooks/commit-gate.py`](../../.claude/hooks/commit-gate.py) | `tests/harness.test.js` |
 | 新しいエンジンを変えたら、コミットの前に画面の回帰テスト（`test:dom`）を流す | `commit-gate.py`。画面の回帰テストの道具を作る（Phase 0）までは求めない | `tests/harness.test.js` |
 | テスト・hook・ソースを変えたら、わざと壊したコードをテストが見つけることを確かめる（わざと壊す確認（mutation）） | [`scripts/mutation-check.mjs`](../../scripts/mutation-check.mjs)（`npm run mutation:check`。2026-12-07 の時点で 98 通り）が、前に通ってから壊し方・壊すファイル・テストのファイルが変わった通りだけを流し、見つけた通りの鍵を印（`.harness/mutation.json`）に書く。`commit-gate.py` とループの起動スクリプトが、変えたファイルに関わる通りの印を `--status` で照らし合わせる。全部の通り（`--all`）は高々 1 日 1 回、人の手で流し、1 日以上たったら SessionStart の hook が知らせる（Cpp-HAR-001・010・031・036、台帳 XR-034） | `tests/harness.test.js`・`tests/loop.test.js` |
-| 画面（JSVisualizer の作業ブランチ）にタグを付ける前に、6 つの言語の画面の違いがすべて意図したものだと確かめる | [`scripts/check-siblings.mjs`](../../scripts/check-siblings.mjs) が JS・Python・Java・C・C++・Go を前のタグと比べ、違いがすべて認めた違いの一覧（[`scripts/siblings-accepted.json`](../../scripts/siblings-accepted.json)。前と後の表示のハッシュと理由）に載っていれば印（`.harness/siblings.json`）を書く。`commit-gate.py` が `../JSVisualizer-multilang` での `git tag` の前に照らし合わせる（HAR-005。Cpp-HAR-004・015） | `tests/siblings.test.js` |
+| 画面（JSVisualizer の作業ブランチ）にタグを付ける前に、6 つの言語の画面の違いがすべて意図したものだと確かめる | [`scripts/check-siblings.mjs`](../../scripts/check-siblings.mjs) が JS・Python・Java・C・C++・Go を前のタグと比べ、違いがすべて認めた違いの一覧（[`scripts/siblings-accepted.json`](../../scripts/siblings-accepted.json)。前と後の表示のハッシュと理由）に載っていれば印（`.harness/siblings.json`）を書く。`commit-gate.py` が `../JSVisualizer-multilang` での `git tag`（タグを作る形だけ。`--sort`・`--contains` などの一覧の形は通す：Cpp-HAR-041）の前に照らし合わせる（HAR-005。Cpp-HAR-004・015） | `tests/siblings.test.js` |
 | 文書が指すファイルは実在する。HAR は索引にある。他のリポジトリに回す課題は台帳の番号で指す | テスト。文書を変えたコミットの前に、`commit-gate.py` がその場で流す（Cpp-HAR-016・022） | [`tests/docs.test.js`](../../tests/docs.test.js) |
 | 他のリポジトリに回した課題を見落とさない | SessionStart の hook [`.claude/hooks/cross-repo-ledger.py`](../../.claude/hooks/cross-repo-ledger.py)（台帳の、JSInterpreter に関係する「まだ」の項目を見せる） | `tests/harness.test.js` |
 | 利用者が頼まずにセッションを終えても、次のセッションで続きができる | Stop の hook [`.claude/hooks/handoff-gate.py`](../../.claude/hooks/handoff-gate.py)（Cpp-HAR-020）と SessionStart の hook [`.claude/hooks/handoff-show.py`](../../.claude/hooks/handoff-show.py)（Cpp-HAR-027） | `tests/harness.test.js` |

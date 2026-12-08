@@ -227,8 +227,7 @@ def main():
                      "見つけることを確かめてください（テストを弱めていないかの確認。Cpp-HAR-001・Cpp-HAR-010・Cpp-HAR-036）")
                 return
         if sub == "tag" and inside(gdir, JSV):
-            listing = not args or any(a in ("-l", "--list", "-d", "--delete", "-v", "--verify") for a in args)
-            if not listing:
+            if tag_creates(args):
                 r = check("siblings")
                 if not r.get("ok"):
                     why = "まだ流していない" if r.get("reason") == "missing" else "流したあとで画面のソースが変わった"
@@ -236,6 +235,33 @@ def main():
                          f"JS 版・Python 版・Java 版・C/C++ 版・Go 版の画面が変わらないことを確かめてください（{why}。約 1 時間）")
                     return
 
+
+
+# git tag の、値を次の引数に取る選択肢（その値はタグの名前ではない）
+TAG_VALUE_OPTS = {"-m", "--message", "-F", "--file", "-u", "--local-user", "--cleanup",
+                  "--contains", "--no-contains", "--points-at", "--merged", "--no-merged", "--sort", "--format"}
+# 一覧・消す・確かめるの形にする選択肢（あれば、タグを作らない）
+TAG_LIST_OPTS = ("-l", "--list", "-d", "--delete", "-v", "--verify", "-n", "--contains", "--no-contains",
+                 "--points-at", "--merged", "--no-merged", "--sort", "--format", "--column")
+
+
+def tag_creates(args):
+    """git tag の引数が、タグを作る形か（Cpp-HAR-041。GoVisualizer の HAR-023、台帳 XR-042）。
+    タグの名前（選択肢でない引数）があり、一覧の形の選択肢がないとき。選択肢の値（-m のメッセージなど）は名前とみなさない。
+    以前は -l・-d・-v だけを一覧の形とみなし、git tag --sort=-creatordate（一覧を見るだけ）をタグを作る形として止めた（2026-12-08）"""
+    if any(a.split("=")[0] in TAG_LIST_OPTS or (a.startswith("-n") and a[2:].isdigit()) for a in args):
+        return False
+    skip = False
+    for a in args:
+        if skip:
+            skip = False
+            continue
+        if a in TAG_VALUE_OPTS:
+            skip = True
+            continue
+        if not a.startswith("-"):
+            return True
+    return False
 
 if __name__ == "__main__":
     main()
