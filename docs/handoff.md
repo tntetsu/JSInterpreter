@@ -9,7 +9,7 @@
 - 台帳 XR-029。段階 S・Phase 0〜5・段階 L は済み（ADR-101〜106。Phase 5 は [phase5-report.md](phase5-report.md)）。違いの一覧は [differences.md](differences.md)（D-001〜022）
 - **タグと公開**（12-07、田中さんの許可。経緯は [handoff-history.md](handoff-history.md)）：画面 `multilang-2026.12.07.3`（48ea7e0）・エンジン `multilang-lezer-2026.12.07.2`（91da654。
   共通コア `multilang-core-2026.12.07` を取り込んだもの）。試しの公開 <https://tntetsu.github.io/JSVisualizer-preview/>（手元 `../JSVisualizer-preview`。`deploy.yml` の `env` のタグで出す版を決める）は、画面 `.3` とエンジン `multilang-lezer-2026.12.08.2`（下の「P5 の直しを載せた」）。
-  ほかの言語の CI・deploy のエンジン（`INTERP_LEZER_REF`。12-08 に読んだ）：4 つとも `.12.08.2` に上げた（台帳 XR-037）。12-08 に、このセッションが 4 つのセッションへ SendMessage で `.12.08.2` に上げる依頼を送り、4 つとも上げた（Java aaa52df・C++ 07f940d は push 済み、Python 36b627f・Go 3c2db0d は各セッションで push の許可待ち）。
+  ほかの言語の CI・deploy のエンジン（`INTERP_LEZER_REF`。12-08 に読んだ）：4 つとも `.12.08.2` に上げた（台帳 XR-037）。12-08 に、このセッションが 4 つのセッションへ SendMessage で `.12.08.2` に上げる依頼を送り、4 つとも上げた（Java aaa52df・C++ 07f940d は push 済み、Python 36b627f も push 済み（CI 成功）、Go 3c2db0d は Go のセッションで push の許可待ち）。
   台帳 XR-037 の 4 行（88c29e3・e6a46f5・7259d07・8751103）は、このセッションが 8751103 を名指しして 1 回で push した（田中さんの許可）
 - **ループの項目 P5-001〜009 はすべて済み**（12-08。記録 0047〜0055。[progress.md](progress.md) の「Phase 5 の後の残り」）。
   P5-001・009 はループがコミットできずに人に返し、人のセッションで差分を読んでコミットした（原因はどちらもほかのリポジトリ：台帳の一覧の古さ・CppVisualizer の HAR-039。
@@ -22,7 +22,7 @@
   続けて P5-010〜014 も載せた（12-08、田中さんの許可）：エンジンのタグ `multilang-lezer-2026.12.08.2`（838922b）を push、preview の `ENGINE_REF` を上げて push（bb10443）。
   Pages のビルド・公開ページ（エラーなし・新しいエンジン）を確かめた。画面の JS の題材 58 本は前のエンジン（1b38bf2）と出力・変数・humanStep がすべて同じ
 - PyVisualizer の停止点の抜け・`yield from` の行は台帳 XR-040 に立てた（PyVisualizer のセッションが済みにした）
-- **push**：このリポジトリは ae32a27 まで push した（12-08、田中さんの許可）。
+- **push**：このリポジトリは d84c23f まで push した（12-08、田中さんの許可）。
   台帳は、CppVisualizer のセッションの push で、こちらの 6067685・56015aa・37c160b もまとめて出た（その件が Cpp-HAR-040。手元に push していないコミットはない）
 - ループ：仕様 [loops/README.md](loops/README.md)・[loops/inbox.md](loops/inbox.md)（「まだ」はない）。起動は田中さんの依頼。
   **P5-013・014 も済み。まだの項目はない**（12-08。記録 0050・0051・0054 の「気づいた残り」から田中さんが選んだ。[progress.md](progress.md) の最後の節）
