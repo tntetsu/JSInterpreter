@@ -8,7 +8,7 @@
 
 - 台帳 XR-029。段階 S・Phase 0〜5・段階 L は済み（ADR-101〜106。Phase 5 は [phase5-report.md](phase5-report.md)）。違いの一覧は [differences.md](differences.md)（D-001〜022）
 - **タグと公開**（12-07、田中さんの許可。経緯は [handoff-history.md](handoff-history.md)）：画面 `multilang-2026.12.07.3`（48ea7e0）・エンジン `multilang-lezer-2026.12.07.2`（91da654。
-  共通コア `multilang-core-2026.12.07` を取り込んだもの）。試しの公開 <https://tntetsu.github.io/JSVisualizer-preview/>（手元 `../JSVisualizer-preview`。`deploy.yml` の `env` のタグで出す版を決める）は、画面 `.3` とエンジン `multilang-lezer-2026.12.08.2`（下の「P5 の直しを載せた」）。
+  共通コア `multilang-core-2026.12.07` を取り込んだもの）。試しの公開 <https://tntetsu.github.io/JSVisualizer-preview/>（手元 `../JSVisualizer-preview`。`deploy.yml` の `env` のタグで出す版を決める）は、画面 `.3` とエンジン `multilang-lezer-2026.12.08.3`（共通コア `multilang-core-2026.12.08` を含む）。
   ほかの言語の CI・deploy のエンジン（`INTERP_LEZER_REF`。12-08 に読んだ）：4 つとも `.12.08.2` に上げた（台帳 XR-037）。12-08 に、このセッションが 4 つのセッションへ SendMessage で `.12.08.2` に上げる依頼を送り、4 つとも上げた（Java aaa52df・C++ 07f940d は push 済み、Python 36b627f も push 済み（CI 成功）、Go 3c2db0d も push 済み。4 つとも済み）。
   台帳 XR-037 の 4 行（88c29e3・e6a46f5・7259d07・8751103）は、このセッションが 8751103 を名指しして 1 回で push した（田中さんの許可）
 - **ループの項目 P5-001〜009 はすべて済み**（12-08。記録 0047〜0055。[progress.md](progress.md) の「Phase 5 の後の残り」）。
@@ -45,8 +45,9 @@
 - **共通コア `multilang-core-2026.12.08`（b5d2906。共通コアのセッションが push 済み）を取り込み、P5-016 を直した**（12-08、田中さんの了承）：件 A（式の本体が呼び出しの関数の呼び出しにも止まる。記録 0049）・
   件 B（`ExecutionError` は利用者のコードを呼ばない。記録 0053）。エンジンの側は `debugger.js` の `thrownText`（Error でない値の文字列を記録を閉じる前に 1 回だけ作る）と、比べる道具 `next-js.js`。
   画面の JS の題材 58 本を `.12.08.2` と比べ、変わったのは `sortByStringKey` の humanStep だけ（3 → 6。`sort(` の呼び出しと式の本体のコールバックに止まる。件 A のとおり）。
-  取り込みと P5-016 は 4bf89d8 にコミットした（push していない。236c745・8a2e0e2・dbcc554 も）。田中さんの許可待ち：
-  次：エンジンのタグ `multilang-lezer-2026.12.08.3`（P5-015・016 と共通コア）と preview（田中さんの許可）→ 4 つの言語に、共通コアとエンジンのタグを上げる依頼（Python は式の本体が呼び出しのラムダで止まり方が変わる）
+  取り込みと P5-016 は 4bf89d8 にコミットした（ブランチは push していない。タグの push でコミットはリモートにある）。田中さんの許可を取って、下のとおりタグと preview に載せた：
+  エンジンのタグ `multilang-lezer-2026.12.08.3`（4bf89d8）を push、preview の `ENGINE_REF` を上げて push（d925387）、Pages のビルド・公開ページ（エラーなし・新しいエンジン）を確かめた（12-08、田中さんの許可）。
+  次：4 つの言語に、共通コアとエンジンのタグを上げる依頼（Python は式の本体が呼び出しのラムダで止まり方が変わる）
 - **P5-015 は済み**（12-08。ループ）：計算したプロパティ名（ToPropertyKey）を `host-errors.js` の `propertyKey`（toPrimitive の string。関数・クラスは表のソース）に。
   `o[f]`・`{ [g]: 1 }`・クラスの `[f]() {}`・分割代入・`delete o[f]`・`f in o`（`binaryOp` の `in`）も。例は `engine-eval.test.js`
   P5-015 は、P5-016 と共通コアの取り込みと一緒にエンジンのタグに載せる
