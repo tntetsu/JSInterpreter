@@ -168,7 +168,7 @@ test('Cpp-HAR-034：while・until の条件の pgrep -f は止める（待って
 
 test('push・公開につながる gh の操作は、利用者に確かめる（-C の形も）', () => {
   const h = 'command-guard.py';
-  for (const c of ['git push origin main', 'cd x && git push', 'git -C ../JSVisualizer-multilang push origin v1',
+  for (const c of ['git push origin main', 'cd x && git push', 'git -C ../JSVisualizer-multilang push origin refs/tags/v1',
     'gh workflow run deploy.yml', 'gh release create v1', 'gh repo edit --visibility public']) {
     assert.equal(bash(h, c), 'ask', c);
   }
@@ -213,11 +213,27 @@ test('共有のリポジトリの push は、ほかのコマンドとつなげ�
     'git -C ../agentic-coding-notes commit -m x && git -C ../agentic-coding-notes push',
     'git -C ../JSVisualizer-multilang push origin multilang-x && echo done',
   ]) assert.equal(bash(h, c), 'deny', c);
-  for (const c of ['git -C ../agentic-coding-notes push', 'cd ../agentic-coding-notes && git push']) {
+  // push だけで、確かめたコミットを名指ししたもの・タグは、出ていくコミットを見せて確かめる（Cpp-HAR-040）
+  for (const c of ['git -C ../agentic-coding-notes push origin 37c160b:main', 'cd ../agentic-coding-notes && git push origin c88ac9d7:refs/heads/main',
+    'git -C ../JSVisualizer-multilang push origin refs/tags/multilang-x',
+    'git -C ../JSVisualizer-multilang push --tags']) {
     assert.equal(bash(h, c), 'ask', c);
   }
   // このリポジトリの push は、これまでどおり確かめるだけ（つないでもよい）
   assert.equal(bash(h, 'git push 2>&1 | tail -1'), 'ask');
+});
+
+test('共有のリポジトリのブランチの push は、確かめたコミットを名指しする（確かめたあとに足されたコミットを出さない。Cpp-HAR-040）', () => {
+  const h = 'command-guard.py';
+  for (const c of [
+    // 2026-12-08 に CppVisualizer のセッションが実行したもの：許可を取ったあと、push までに別のセッションが 37c160b を足し、それも出ていった
+    'git -C /home/tanaka/projects/agentic-coding-notes push',
+    'git -C ../agentic-coding-notes push', 'cd ../agentic-coding-notes && git push',
+    'git -C ../agentic-coding-notes push origin main',
+    'git -C ../agentic-coding-notes push origin HEAD:main',
+    'git -C ../JSVisualizer-multilang push origin feature/multilang',
+    'git -C ../agentic-coding-notes push origin 37c160b:main main',
+  ]) assert.equal(bash(h, c), 'deny', c);
 });
 
 test('リポジトリと一時ディレクトリの外の rm -r は、利用者に確かめる', () => {

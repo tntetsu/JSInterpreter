@@ -1,4 +1,4 @@
-<!-- 反映済み: Cpp-HAR-039 -->
+<!-- 反映済み: Cpp-HAR-040 -->
 # ハーネス（エージェントが動く環境）の記録（feature/js-lezer）
 
 JSInterpreter の作業ブランチ `feature/js-lezer`（JS の Lezer 化と評価器の作り直し。台帳 XR-029）のハーネス（テスト・本物との比較・hooks・権限・CI・スクリプト）と、その変更の記録。
@@ -14,7 +14,7 @@ Cpp-HAR-001〜035 のうち、画面の道具に付いたもの（Cpp-HAR-004 �
 | JSInterpreter（master）・JSVisualizer・BhvVisualizer（運用中）を書き換えない | PreToolUse の hook [`.claude/hooks/protect-production.py`](../../.claude/hooks/protect-production.py)：そのファイルの Edit・Write と、書き換えるコマンドを止める（Cpp-HAR-007・026・035）。この worktree（`../JSInterpreter-lezer`）と、共通コア・画面の作業ブランチの worktree は止めない | `tests/harness.test.js` |
 | push・タグの push・公開につながる操作は、確認を取る | `.claude/settings.json` の `permissions.ask` と、hook [`.claude/hooks/command-guard.py`](../../.claude/hooks/command-guard.py) | `tests/harness.test.js` |
 | `pkill -f`・`killall`・待ちの条件の `pgrep -f` を使わない（自分のシェルに当たる） | hook `command-guard.py` が止める（Cpp-HAR-005・034） | `tests/harness.test.js` |
-| 共有のリポジトリ（agentic-coding-notes・ほかの worktree）で、ほかのセッションの変更を自分のコミット・push に入れない | hook `command-guard.py`（Cpp-HAR-029・032） | `tests/harness.test.js` |
+| 共有のリポジトリ（agentic-coding-notes・ほかの worktree）で、ほかのセッションの変更を自分のコミット・push に入れない | hook `command-guard.py`（Cpp-HAR-029・032。ブランチの push は確かめたコミットを名指しした `push origin <コミット>:main` だけ：Cpp-HAR-040） | `tests/harness.test.js` |
 | リポジトリの直下に、決まったもの以外を置かない | テスト（Cpp-HAR-006） | `tests/harness.test.js` |
 | テストが通り、通っていない行に理由がある状態で push する | CI（[`.github/workflows/ci-js-lezer.yml`](../../.github/workflows/ci-js-lezer.yml)。この作業ブランチの push で `npm run coverage:check` と今の JS 版の jest のテスト。文書だけの push では走らない。Cpp-HAR-028） | `tests/harness.test.js` |
 | `src/`・`tests/` を変えたら、コミットの前に `npm run coverage:check` を通す | 印（`.harness/coverage.json`）と hook [`.claude/hooks/commit-gate.py`](../../.claude/hooks/commit-gate.py) | `tests/harness.test.js` |
