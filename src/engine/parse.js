@@ -743,7 +743,12 @@ function contextWords(tree, src, upTo = Infinity, names = null) {
           return k.name === 'VariableDefinition' && ctx.generator ? ctx : cls;
         });
       }
-      case 'PropertyDeclaration': return children({ async: false, generator: false, strict: true, awaitName: ctx.async });
+      case 'PropertyDeclaration': {
+        // P5-012：計算した名前（`[yield 1] = 1`）はクラスを書いた所で計算するので、外の ctx（ジェネレーターの中なら yield の式）。「=」の後の初期値だけが別の関数
+        const field = { async: false, generator: false, strict: true, awaitName: ctx.async };
+        let init = false;
+        return children(ctx, k => (init ||= k.name === 'Equals') ? field : ctx);
+      }
       case 'StaticBlock': return children({ async: true, generator: false, strict: true, awaitName: false });
       case 'AwaitExpression':
         if (!ctx.async) {

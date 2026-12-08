@@ -1810,3 +1810,24 @@ compareTest('記録も評価器も、利用者のゲッターの toStringTag・�
   same('for (const k of ["log", "info", "warn", "error", "debug", "dir", "table", "group", "groupCollapsed", "groupEnd", "count", "countReset", "assert", "dirxml"]) console.log(k, console[k].name, console[k].length);');
   same('console.log(console.log);\nconsole.log([console.group]);');
 });
+
+test('P5-012：ジェネレーターの中のクラスの計算したフィールド名・メソッド名の yield は、クラスを書いた所で止まり、送った値が名前になる（本物と同じ出力・変数の状態の変化）', () => {
+  const src = [
+    'function* g() {',
+    '  class C { [yield 1] = 1; static [yield 2] = 2; [yield 3]() { return 3; } }',
+    '  return C;',
+    '}',
+    'const it = g();',
+    'console.log(it.next().value);',
+    "console.log(it.next('a').value);",
+    "console.log(it.next('b').value);",
+    "const r = it.next('c');",
+    'const o = new r.value();',
+    'console.log(r.done, o.a, r.value.b, o.c());',
+  ].join('\n');
+  const real = runNodeReal(src);
+  assert.deepEqual(real.logs.map(l => l.text), ['1', '2', '3', 'true 1 2 3']);
+  assert.deepEqual(runNext(src).logs, real.logs);
+  const names = topLevelNames(src);
+  assert.deepEqual(stateChanges(runNext(src).trace, names, stopPoints(parse(src))), nodeStates(src, names.globals).changes);
+});

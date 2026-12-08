@@ -22,7 +22,9 @@
 - **push**：このリポジトリは c2ec10c まで push した（12-08、田中さんの許可）。58857bf から後は push していない。
   台帳は、CppVisualizer のセッションの push で、こちらの 6067685・56015aa・37c160b もまとめて出た（その件が Cpp-HAR-040。手元に push していないコミットはない）
 - ループ：仕様 [loops/README.md](loops/README.md)・[loops/inbox.md](loops/inbox.md)（「まだ」はない）。起動は田中さんの依頼。
-  **まだの項目は P5-012〜014**（12-08。記録 0050・0051・0054 の「気づいた残り」から田中さんが選んだ。[progress.md](progress.md) の最後の節。どれも本物の Node で動きを確かめた）
+  **まだの項目は P5-013・014**（12-08。記録 0050・0051・0054 の「気づいた残り」から田中さんが選んだ。[progress.md](progress.md) の最後の節。どれも本物の Node で動きを確かめた）
+- **P5-012 は済み**（12-08。ループ）：ジェネレーター・async の関数の中のクラスの計算したフィールド名（`[yield 1] = 1`・`[await 1] = 1`）を通す（`parse.js` の `PropertyDeclaration`：
+  「=」の後の初期値だけを別の関数の ctx にし、名前の所は外の ctx）。評価器は直さずに本物と同じ値・変数の状態の変化（`engine-eval.test.js`）
 - **P5-011 は済み**（12-08。ループ（記録 0057）が `tests/docs.test.js` の Cpp-HAR-040 の印で落ちて人に返し、人のセッションで片付けた）：ジェネレーターの中のクラスの
   `extends yield` を本物と同じ strict の文面に（`parse.js` の `heritageYield`）。Cpp-HAR-040（共有のリポジトリのブランチの push は、確かめたコミットを名指しした
   `push origin <コミット>:main` だけ）を `command-guard.py` に写し、印を Cpp-HAR-040 に上げた
@@ -34,7 +36,7 @@
 ### 次にやること
 
 1. **Phase 6（違いを選ぶ・マージ）は学期後（2027-02〜）**。田中さんが違いの一覧から 1 件ずつ選ぶ（台帳 XR-001）
-2. ループの項目 P5-012〜014 を、田中さんの依頼でループで進める（GoVisualizer の loop-guard.py の同じ穴は台帳 XR-041 に載せ、12-08 に田中さんが GoVisualizer のセッションに伝えた。選ばなかった残り（0049 の同期の `forEach`・0053 の `toString` の中の `console.log`）は共通コアに関わるので、項目にしていない）
+2. ループの項目 P5-013・014 を、田中さんの依頼でループで進める（GoVisualizer の loop-guard.py の同じ穴は台帳 XR-041 に載せ、12-08 に田中さんが GoVisualizer のセッションに伝えた。選ばなかった残り（0049 の同期の `forEach`・0053 の `toString` の中の `console.log`）は共通コアに関わるので、項目にしていない）
 
 ### 利用者とのやり取りで決まっていること
 

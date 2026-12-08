@@ -671,6 +671,26 @@ test('P5-011：ジェネレーターの中のクラスの extends の後の、�
   }
 });
 
+test('P5-012：ジェネレーター・async の関数の中のクラスの計算したフィールド名（`[yield 1] = 1`）は通す。「=」の後の初期値の yield・await は本物と同じ文面（行）', () => {
+  for (const src of [
+    'function* g() { class C { [yield 1] = 1; } }', 'function* g() { class C { static [yield] = 1; } }', 'function* g() { class C { [yield 1]; } }',
+    'function* g() { (class { [yield 1] = 1; [yield 2]() {} }) }', 'async function f() { class C { [await 1] = 1; } }',
+  ]) {
+    assert.equal(nodeCheck(src), null, `本物は通す：${src}`);
+    assert.doesNotThrow(() => parse(src), src);
+  }
+  for (const src of [
+    'function* g() { class C { x = yield; } }', 'function* g() { class C { [yield] = yield; } }', 'function* g() {\n  class C {\n    static [yield 1] =\n      yield 2; } }',
+    'async function f() { class C { x = await 1; } }',
+  ]) {
+    const real = nodeCheck(src);
+    assert.ok(real, `本物は誤りにする：${src}`);
+    let mine = null;
+    try { parse(src); } catch (e) { mine = { line: e.loc.line, message: e.messageEn }; assert.ok(e instanceof JSSyntaxError); }
+    assert.deepEqual(mine, real, JSON.stringify(src));
+  }
+});
+
 test('P2-009：1 つの文の所（if・else・ループ・with・ラベルの後）の宣言と、中身が式のアロー関数の let は、本物と同じ文面（行）。名前の let は通す', () => {
   const sameAsNode = (src) => {
     const real = nodeCheck(src);
