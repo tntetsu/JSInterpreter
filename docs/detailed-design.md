@@ -928,7 +928,10 @@ For each event at index i:
          state 1: callDepth increase detected; searching for first statement in body
          state 2: first statement enter already added
 
-       (A) On enter CallExpression: push entry (state=0)
+       (A) On enter CallExpression: push entry (state=0), *after* the
+           "ev.callDepth > baseCallDepth" check below has run for the outer call.
+           Pushing first would make a body whose first node is itself a call
+           (`v => g(v)`) hide that node from the outer call, losing its (A)(B)(C)
        When ev.callDepth > baseCallDepth:
          state 0 → 1: add enterIdx (enter CallExpression) to set
          state 1 and phase=enter:
@@ -1256,11 +1259,11 @@ Variable snapshots are obtained via `getMergedVars(event)` (same logic as `rende
 | `src/lexer/lexer.test.js` | Lexer | 50 |
 | `src/parser/parser.test.js` | Parser | 42 |
 | `src/interpreter/interpreter.test.js` | Interpreter / Recorder | 55 |
-| `src/interpreter/debugger.test.js` | JSDebugger | 64 |
+| `src/interpreter/debugger.test.js` | JSDebugger | 69 |
 | `src/interpreter/virtual-dom.test.js` | VirtualDOM | 58 |
-| `src/core/core.test.js` | Shared core (used from another language's evaluator) | 18 |
+| `src/core/core.test.js` | Shared core (used from another language's evaluator) | 50 |
 
-**Total: 287 tests**
+**Total: 324 tests**
 
 ### 9.2 Debugger Test Policy
 

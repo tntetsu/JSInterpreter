@@ -298,7 +298,7 @@ npx jest src/interpreter/debugger.test.js
 npm run test:watch
 ```
 
-287 tests across 6 files.
+324 tests across 6 files.
 
 ## Known Limitations
 

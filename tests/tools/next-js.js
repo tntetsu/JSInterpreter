@@ -36,7 +36,11 @@ export function runNext(src, { maxSteps = 100_000 } = {}) {
     const d = new JSDebugger(src, { maxSteps });
     return { logs: d.output, error: null, trace: withSyncEnd(d.trace, d.syncEnd) };
   } catch (e) {
-    if (e instanceof ExecutionError) return { logs: e.partialOutput, error: describeError(e.cause), trace: withSyncEnd(e.partialTrace, e.syncEnd) };
+    if (e instanceof ExecutionError) {
+      // Error でない値の文字列は、エンジンが記録しながら作ったもの（P5-016。ここで String(e) をもう一度呼ぶと、利用者の toString が 2 度動く）
+      const error = e.thrownTextError ? describeError(e.thrownTextError) : e.thrownText != null ? { name: null, message: e.thrownText, line: null } : describeError(e.cause);
+      return { logs: e.partialOutput, error, trace: withSyncEnd(e.partialTrace, e.syncEnd) };
+    }
     return { logs: [], error: describeError(e), trace: [] };   // 構文エラー（JSSyntaxError）
   }
 }

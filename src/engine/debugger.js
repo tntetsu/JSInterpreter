@@ -10,12 +10,25 @@
 import { parse } from './parse.js';
 import { Interpreter, MAX_RECORDED_CALL_DEPTH } from './interpreter.js';
 import { errorInfo, uncaughtLoc, JSSyntaxError } from './errors.js';
-import { thrownFunctionText } from './host-errors.js';
+import { thrownFunctionText, stringOf } from './host-errors.js';
 import { promiseInfo } from './async.js';
 import { markSnapshot } from './values.js';
 import { isGeneratorObject } from './generators.js';
 import { isAsyncGeneratorObject } from './async-generators.js';
 import { FlowRecorder, TraceDebugger, ExecutionError, finalizePartialTrace, createCloner } from '../core/index.js';
+
+/**
+ * Error でない値を投げた・拒否したときの文字列（P5-016）。Error（ホストの Error を継ぐ物）は null（共通コアの文面のまま）。
+ * 関数はソース（P5-007）、プリミティブは String、ほかは ToString（利用者の toString・Symbol.toPrimitive を呼ぶ。エンジンの関数なので記録される）。
+ * ToString が投げたら { error }
+ */
+function thrownText(v) {
+  if (v instanceof Error) return null;
+  const fn = thrownFunctionText(v);
+  if (fn !== null) return { text: fn };
+  if (v === null || (typeof v !== 'object' && typeof v !== 'function')) return { text: String(v) };
+  try { return { text: stringOf(v) }; } catch (error) { return { error: error instanceof Error ? error : new Error(String(error)) }; }
+}
 
 /** humanStep の停止点の計算に使う、JS のノード型の役割（今の JS 版と同じ） */
 export const JS_NODE_CATEGORIES = Object.freeze({
@@ -259,11 +272,19 @@ export class JSDebugger extends TraceDebugger {
     try {
       interp.run();
     } catch (err) {
+      // Error でない値を投げた・拒否した：本物（の比べる道具の String(e)）と同じ文字列を、記録を閉じる前にエンジンの中で作る（P5-016）。
+      // 共通コア（multilang-core-2026.12.08）の ExecutionError は利用者のコードを呼ばない（toString は '[object Function]' などにする）ので、
+      // 利用者の toString・Symbol.toPrimitive はここで 1 回だけ、記録しながら呼ぶ（その中の console.log・例外も記録に入る）
+      const thrown = thrownText(err);
       const tr = finalizePartialTrace(recorder.trace);
       const e = new ExecutionError(err, source, tr, ast, recorder.consoleLogs);
       e.messageJa = errorInfo(err)?.messageJa ?? null;
       e.loc = uncaughtLoc(err) ?? (err instanceof JSSyntaxError ? err.loc : null) ?? null;   // 画面がエラーの行を示す（ADR-106 の決定 6。まだ扱わない構文・組み込みも。stack を消した例外は行なし。P5-007）
-      e.message = thrownFunctionText(err) ?? e.message;   // 関数を投げた・拒否した：本物と同じく関数のソース（P5-007）
+      if (thrown) {
+        e.message = thrown.text ?? thrown.error.message;
+        e.thrownText = thrown.text ?? null;   // Error でない値の文字列（比べる道具が使う。String(e) を二度呼ばない）
+        e.thrownTextError = thrown.error ?? null;   // その文字列を作る所で出た例外（Object.create(null) など。本物の String(e) も同じ例外を投げる）
+      }
       e.partialOutput = interp.output;
       e.syncEnd = interp.syncEnd ?? null;
       throw e;

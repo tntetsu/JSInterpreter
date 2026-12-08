@@ -39,6 +39,32 @@ const EMPTY_CATEGORIES = Object.freeze({
 });
 
 /**
+ * 投げられた値の文面を、利用者のコードを呼ばずに作る。
+ * 評価器によっては利用者が投げた値そのもの（getter・toString を持つかもしれない）が来るので、
+ * getter・toString・Symbol.toPrimitive は呼ばない：プロトタイプをたどって見つけた message が
+ * 文字列のデータのプロパティならそれ、プリミティブは String、ほかのオブジェクトは固定の文字列（'[object Object]'・'[object Function]'）。
+ * Proxy の罠（getPrototypeOf・getOwnPropertyDescriptor）だけは避けられない（素の JS では Proxy を見分けられない）。
+ * 本物と同じ文面（toString を呼ぶなど）が要る評価器は、部分トレースを整える前に、自分の中で作って message を上書きする。
+ * @param {*} cause
+ * @returns {string}
+ */
+function causeMessage(cause) {
+  if (cause === null || (typeof cause !== 'object' && typeof cause !== 'function')) {
+    return typeof cause === 'symbol' ? cause.toString() : String(cause);
+  }
+  try {
+    for (let p = cause; p !== null; p = Object.getPrototypeOf(p)) {
+      const d = Object.getOwnPropertyDescriptor(p, 'message');
+      if (d) {
+        if ('value' in d && typeof d.value === 'string') return d.value;
+        break;
+      }
+    }
+  } catch { /* Proxy などで見られないときは固定の文字列 */ }
+  return typeof cause === 'function' ? '[object Function]' : '[object Object]';
+}
+
+/**
  * 実行時エラー（maxSteps 超過を含む）が発生したときに、言語ごとのデバッガーが throw する例外。
  * エラー発生直前までの部分トレースを保持するため、呼び出し側がエラー前の実行状態を表示できる。
  *
@@ -47,7 +73,7 @@ const EMPTY_CATEGORIES = Object.freeze({
  */
 class ExecutionError extends Error {
   constructor(cause, source, trace, ast, consoleLogs) {
-    const rawMsg = cause?.message ?? String(cause);
+    const rawMsg = causeMessage(cause);
     super(cause instanceof RangeError && /call stack|too much recursion/i.test(rawMsg)
       ? '関数の呼び出しが深くなりすぎたため停止しました（再帰が止まっていない可能性があります）'
       : rawMsg.replace(/^\[MaxSteps\]\s*/, ''));
@@ -281,10 +307,6 @@ class TraceDebugger {
       }
 
       // ② call
-      if (ev.phase === 'enter' && CALL.has(ev.nodeType)) {
-        callStack.push({ baseCallDepth: ev.callDepth, enterIdx: i, state: 0, innerDepth: -1 });
-      }
-
       if (callStack.length > 0) {
         const top = callStack[callStack.length - 1];
         if (ev.callDepth > top.baseCallDepth) {
@@ -306,6 +328,12 @@ class TraceDebugger {
             }
           }
         }
+      }
+
+      // 積むのは外側の呼び出しの判定の後：本体の最初のノードが呼び出し式のとき（式本体の `v => g(v)` など）、
+      // 先に積むと外側の呼び出しがそのノードを見られず、(A)(B)(C) がすべて落ちる
+      if (ev.phase === 'enter' && CALL.has(ev.nodeType)) {
+        callStack.push({ baseCallDepth: ev.callDepth, enterIdx: i, state: 0, innerDepth: -1 });
       }
 
       if (ev.phase === 'exit' && CALL.has(ev.nodeType)) {

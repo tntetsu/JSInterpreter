@@ -47,3 +47,22 @@ JS の部品はコアの派生クラスにする。外から見える名前・im
 - 他の言語の評価器は `js-interpreter/core` だけを使えばよい。PyVisualizer の Python エンジンは、Phase 0 の回避策をすべて外してコアの API に乗せ換えた
 - `console.log` の 2 番目以降の文字列の引数に引用符が付く既存の不具合（`console.log(1, "a")` が `1 'a'` になる）は、切り出しの時点では挙動を変えないためそのまま残した。その後 ADR-016 で master を直し（2026-11-24）、このブランチにも取り込んだ（JS の Recorder は `formatLog: (v) => formatLogArg(v)`）
 - コアの `Recorder` は、既定では端末に出力しない（JS の `Recorder` は従来どおり出力する）
+
+## 追記（2026-12-08）：ExecutionError は利用者のコードを呼ばない（JS の新しいエンジンのループの記録 0053 で見つけた）
+
+**不具合**：`ExecutionError` のコンストラクターは文面を `cause?.message ?? String(cause)` で作っていた。評価器によっては利用者が投げた値そのもの
+（JS の新しいエンジン：ゲストの値がホストの値）が `cause` に来るので、`message` の getter・`toString`・`Symbol.toPrimitive` といった利用者のコードが動いていた。
+しかも部分トレースを整えた（`finalizePartialTrace`）後に動くので、
+
+- そのイベントが部分トレースの末尾に足され、Program の enter の `matchIdx` が toString の本体の enter を指していた（トレースが壊れる）
+- toString が例外を投げると `ExecutionError` ではなく生の例外が外へ漏れ、部分トレースがなくなっていた（無限ループなら生の `[MaxSteps]` の RangeError）
+
+**直し**：文面は利用者のコードを呼ばずに作る（`causeMessage`）。プロトタイプをたどって見つけた `message` が文字列のデータのプロパティならそれを使い、
+プリミティブは `String`（Symbol は説明つき）にする。そのほかのオブジェクトは固定の文字列（`[object Object]`・`[object Function]`）にする。
+本物と同じ文面（toString を 1 回呼ぶなど）が要る評価器は、部分トレースを整える**前に**、自分の中で（記録して、maxSteps も効く形で）作り、`message` を上書きする。
+避けられないのは Proxy の罠（`getPrototypeOf`・`getOwnPropertyDescriptor`）だけ（素の JS では Proxy を見分けられない）。
+
+- 影響：Python・Java・C/C++・Go と今の JS 版の評価器は、`cause` がいつも、文字列の `message` を自分で持つホストのエラーなので変わらない
+  （Python の `__str__`・Go の `Error()` は各評価器が自分で呼んでいて、コアではない）。変わるのは JS の新しいエンジンだけで、
+  toString を変えた値・`message` が getter の値・`Object.create(null)` を投げたときの文面は、エンジンの側で作る必要がある
+- 確かめ方：`core.test.js` に 1 件（toString・getter・投げる toString を呼ばない。データの message とプリミティブはそのまま）

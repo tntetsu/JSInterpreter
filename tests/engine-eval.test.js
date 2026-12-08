@@ -1492,6 +1492,44 @@ test('捕まえなかった例外の画面の文面と行：関数はソース�
   assert.equal(fail('const e = new Error("x");\nPromise.reject(e);').loc.line, 1);
 });
 
+test('Error でない値を投げたときの文字列は、エンジンが記録を閉じる前に 1 回だけ作る（P5-016。共通コア multilang-core-2026.12.08 は利用者のコードを呼ばない）', () => {
+  const fail = (src) => { try { new JSDebugger(src); } catch (e) { assert.ok(e instanceof ExecutionError, String(e)); return e; } assert.fail('例外にならない'); };
+  // toString の中の console.log は 1 回（本物の String(e) と同じ）。そのイベントは記録の中にあり、トレースの対応は壊れない
+  const e = fail('function f() {}\nf.toString = () => { console.log("called"); return "C"; };\nthrow f;');
+  assert.equal(e.message, 'C');
+  assert.deepEqual(e.partialOutput.map(l => l.text), ['called']);
+  for (const [i, ev] of e.partialTrace.entries()) {
+    if (ev.phase === 'enter') assert.ok(ev.matchIdx > i && ev.matchIdx <= e.partialTrace.length, `matchIdx ${i}`);
+  }
+  const prog = e.partialTrace[0];
+  assert.equal(prog.nodeType, 'Program');
+  assert.ok(prog.matchIdx === e.partialTrace.length || e.partialTrace[prog.matchIdx]?.nodeType === 'Program');
+  // オブジェクト・Symbol.toPrimitive・プリミティブ
+  assert.equal(fail('throw { toString() { return "o"; } };').message, 'o');
+  assert.equal(fail('throw { [Symbol.toPrimitive]() { return "p"; } };').message, 'p');
+  assert.equal(fail('throw {};').message, '[object Object]');
+  assert.equal(fail('throw 42;').message, '42');
+  assert.equal(fail('throw Symbol("s");').message, 'Symbol(s)');
+  assert.equal(fail('throw null;').message, 'null');
+  // toString が投げても、ExecutionError で部分のトレースを持つ（生の例外を外へ漏らさない）
+  const inner = fail('throw { toString() { throw new Error("inner"); } };');
+  assert.equal(inner.message, 'inner');
+  assert.equal(inner.thrownTextError?.message, 'inner');
+  assert.ok(inner.partialTrace.length > 0);
+  assert.equal(fail('throw Object.create(null);').thrownTextError?.message, 'Cannot convert object to primitive value');
+  // Error は共通コアの文面のまま（ここでは文字列を作らない）。message が getter の Error でも、トレースの対応は壊れない
+  const g = fail('class E extends Error { get message() { console.log("getter"); return "m"; } }\nthrow new E();');
+  assert.equal(g.thrownText, undefined);
+  for (const [i, ev] of g.partialTrace.entries()) if (ev.phase === 'enter') assert.ok(ev.matchIdx > i && ev.matchIdx <= g.partialTrace.length, `matchIdx ${i}`);
+});
+
+compareTest('Error でない値を投げた・拒否したときの文字列と、その中の console.log（P5-016。ループの記録 0053 で外した例）', (same) => {
+  same('function f() {}\nf.toString = () => { console.log("called"); return "C"; };\nthrow f;');
+  same('throw { toString() { console.log("t"); return "o"; } };');
+  same('Promise.reject({ toString() { console.log("r"); return "R"; } });');
+  // toString が投げる例は、本物の側（node-oracle.js の describe の String(e)）が子プロセスごと落ちるので、上の画面のテストだけで確かめる
+});
+
 compareTest('タイマーと仮の時計（ADR-105 の決定 2・3。P4-001）：起きる時刻・作った順・タイマーごとのマイクロタスク・Node の文面', (same) => {
   for (const t of [
     "setTimeout(() => console.log(\"b0\"), 0);\nsetTimeout(() => console.log(\"a1\"), 1);\nsetTimeout(() => console.log(\"c2\"), 2);\nsetTimeout(() => console.log(\"b0b\"), 0);",
