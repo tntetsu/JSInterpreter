@@ -138,3 +138,16 @@
 - 片付けた（12-08、人とのセッション。田中さんが「3 つとも進めて」）：1 は台帳でループが書いた一覧をそのままコミットした（56015aa。`--check` は合う。台帳は push していない）。
   2 は人のセッションで差分（`tests/tools/state-changes.js` の `suspended`・`compare.test.js` の例 2 本）を読み、`coverage:check` を流し直してコミットした。
   3 はループの hook が外のスクリプトを動かすのを止めるようにし、[LOOP-002](LOOP-002-outside-script-wrote-ledger.md) に記録した
+
+## 2026-12-08 項目 P5-011（状態: まだ）
+
+- 理由：`npm test` が `tests/docs.test.js` の「ハーネスの写しは、CppVisualizer の最新の HAR まで読んだ印がある」で落ちる（印は Cpp-HAR-039、向こうは HAR-040）。
+  HAR-040（共有のリポジトリの push は、確かめたコミットを名指しした形 `git -C <リポジトリ> push origin <コミット>:main` だけを通す。`command-guard.py`）を写すかどうかはハーネスの判断で、ループは変えられない。
+  このテストはコミットの前の確認（`coverage:check` も同じテストを流す）なので、コミットできない
+- P5-011 の作業自体はできている（**作業ツリーに残した。コミットしていない**）：`src/engine/parse.js` の contextWords に heritageYield を足し、ジェネレーターの中のクラスの
+  extends の後のかっこのない yield（`extends yield`・`yield 1`・`yield.x`・`yield()`・`yield => 1`・`yield`・引数の既定値の中のクラス）を `Unexpected strict mode reserved word` にした。
+  かっこの中（`extends (yield)`・`f(yield)`）は通す。例は `tests/engine-parse.test.js` の「P5-011」（本物と行・文面が同じ 12 本、通す 5 本、日本語の説明と位置）。`docs/progress.md`（P5-011 を `[x]`）・`docs/handoff.md` も変えた。
+  確認：`npm test` は上の 1 本だけが落ちる（ほかは通る）・`npm run compare` は「まだ一覧にない違い」0・わざと壊す確認（mutation。14 通り。印 ok）は通った。`coverage:check` は流していない（同じテストで落ちる）
+- 人に決めてほしいこと：
+  1. Cpp-HAR-040 を写すか（こちらのハーネスにも共有のリポジトリへの push を名指しの形に限る hook が要るか）を決め、`docs/harness/README.md` の印を Cpp-HAR-040 に上げる
+  2. その後、`coverage:check` を流し、P5-011 の差分を読んでコミットしてよいか（inbox のこの項目は「済み」にして一緒に）
