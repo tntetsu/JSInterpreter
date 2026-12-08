@@ -8,7 +8,7 @@
 
 - 台帳 XR-029。段階 S・Phase 0〜5・段階 L は済み（ADR-101〜106。Phase 5 は [phase5-report.md](phase5-report.md)）。違いの一覧は [differences.md](differences.md)（D-001〜022）
 - **タグと公開**（12-07、田中さんの許可。経緯は [handoff-history.md](handoff-history.md)）：画面 `multilang-2026.12.07.3`（48ea7e0）・エンジン `multilang-lezer-2026.12.07.2`（91da654。
-  共通コア `multilang-core-2026.12.07` を取り込んだもの）。試しの公開 <https://tntetsu.github.io/JSVisualizer-preview/>（手元 `../JSVisualizer-preview`。`deploy.yml` の `env` のタグで出す版を決める）は、画面 `.3` とエンジン `multilang-lezer-2026.12.08`（下の「P5 の直しを載せた」）。
+  共通コア `multilang-core-2026.12.07` を取り込んだもの）。試しの公開 <https://tntetsu.github.io/JSVisualizer-preview/>（手元 `../JSVisualizer-preview`。`deploy.yml` の `env` のタグで出す版を決める）は、画面 `.3` とエンジン `multilang-lezer-2026.12.08.2`（下の「P5 の直しを載せた」）。
   Go・Python のセッションは CI を画面 `.3`・エンジン `.07.2` に上げた（台帳 XR-037・039。エンジン `.12.08` に上げるかは各セッション。12-08 に田中さんが Go・PyVisualizer のセッションに `.12.08` を伝えた）
 - **ループの項目 P5-001〜009 はすべて済み**（12-08。記録 0047〜0055。[progress.md](progress.md) の「Phase 5 の後の残り」）。
   P5-001・009 はループがコミットできずに人に返し、人のセッションで差分を読んでコミットした（原因はどちらもほかのリポジトリ：台帳の一覧の古さ・CppVisualizer の HAR-039。
@@ -18,6 +18,8 @@
   Pages のビルド・公開ページ（エラーなし・新しいエンジン）を確かめた。画面の JS の題材 58 本を前のエンジン（91da654）と比べ、出力・変数は同じ、
   humanStep だけが 3 本（`asyncAwait`・`eventLoopOrder`・`promiseAll`）で、ジョブから呼んだコールバックの本体にも止まる（P5-003 のとおり）。
   画面のタグは `.3` のまま（check-siblings は相手にも今のエンジンを入れるので、エンジンの違いは見えない）
+  続けて P5-010〜014 も載せた（12-08、田中さんの許可）：エンジンのタグ `multilang-lezer-2026.12.08.2`（838922b）を push、preview の `ENGINE_REF` を上げて push（bb10443）。
+  Pages のビルド・公開ページ（エラーなし・新しいエンジン）を確かめた。画面の JS の題材 58 本は前のエンジン（1b38bf2）と出力・変数・humanStep がすべて同じ
 - PyVisualizer の停止点の抜け・`yield from` の行は台帳 XR-040 に立てた（PyVisualizer のセッションが済みにした）
 - **push**：このリポジトリは 838922b まで push した（12-08、田中さんの許可）。
   台帳は、CppVisualizer のセッションの push で、こちらの 6067685・56015aa・37c160b もまとめて出た（その件が Cpp-HAR-040。手元に push していないコミットはない）
