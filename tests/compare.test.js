@@ -114,6 +114,20 @@ test('エンジンの側：本物（V8）の止まり方の癖と、ジョブで
     + 'async function main() {\n  const again = countdown(2);\n  const p1 = again.next();\n  const p2 = again.next("again");\n  console.log(await p1, await p2);\n  let last = 0;\n  last = 1;\n}\nmain();\n');
 });
 
+test('エンジンの側：同期で呼んだ async 関数が await の後にジョブで再開しても、同じフレームのまま（P5-010）', () => {
+  const same = (src) => {
+    const names = topLevelNames(src);
+    const engine = stateChanges(runNext(src).trace, names, stopPoints(parse(src)));
+    assert.deepEqual(engine, nodeStates(src, names.globals).changes);
+    return engine;
+  };
+  // 再開した続きは、await の前に覚えた a=1 を持ち越す（新しいフレームにして 1:a=1 を二度出さない）
+  assert.deepEqual(same('async function g() {\n  let a = 1;\n  await null;\n  a = 2;\n}\ng();\n'), ['0:g=<function>', '1:a=1', '1:a=2']);
+  // await を 2 回くぐっても同じフレーム
+  assert.deepEqual(same('async function g() {\n  let a = 1;\n  await null;\n  a = 2;\n  await null;\n  a = 3;\n}\ng();\n'),
+    ['0:g=<function>', '1:a=1', '1:a=2', '1:a=3']);
+});
+
 /** tests/cases の例ごとの、今の JS 版の違い（違いの一覧の番号）。空 = 本物と同じ */
 const EXPECTED = {
   '01_basics.js': [], '02_arrays.js': [], '03_objects.js': [], '04_recursion.js': [], '05_strings.js': [],

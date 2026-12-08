@@ -17,6 +17,8 @@
  *   ほかの呼び出しが動いた後に再開した async 関数は新しいフレーム（本物も、前と違う関数のフレームでは、覚えた値を持ち越さない）。
  *   再開した所（await の式の exit）では記録しない（ジェネレーターの yield と同じ）。本物は止まった所でだけスタックを比べるので、
  *   ジョブで再開した呼び出し（exit のイベントから始まる）は、次の止まる所に来るまでフレームを入れ替えない（P5-004）。
+ *   同期の部分（やジョブ）で呼んで await で止まった呼び出しは、await の続きで再開したとき、止まる前のフレーム（覚えた値）に戻す
+ *   （本物も同じ呼び出しのフレームのまま。新しいフレームにすると、await の前の値をもう一度出す。P5-010）。
  * 本物（V8）の止まり方の癖（P5-004）：for…of・for…in の見出し（本体の exit）では、let・const の左の変数はまだ初期化していない（次の回のスコープ）。
  *   async ジェネレーターの本体の終わり（閉じかっこ）では止まらない。
  * その時点で、いまのフレームの変数を見て、そのフレームで前に記録した値から変わったものを出す
@@ -106,6 +108,13 @@ export function stateChanges(trace, names, stops = null) {
   const callId = (c) => `${c.name}@${c.loc?.line}:${c.loc?.column}(${JSON.stringify(c.args)})`;
   let quietAbove = null;   // 本物が中に入らないジェネレーターの再開の間：この深さより深いイベントは飛ばす
   let resumed = null;   // ジョブで再開して、まだ止まる所に来ていない呼び出し（callStack の呼び出しの列）
+  // 外したフレーム（呼び出しの列 → フレーム）。await で止まって外したフレームは、その呼び出しが await の続きで再開したときに
+  // 同じフレームに戻す（本物（V8）は await の後も同じ呼び出しのフレームのまま止まり、覚えた値を持ち越す。P5-010）
+  const suspended = new Map();
+  const cut = (n) => {
+    for (let j = n; j < frames.length; j++) if (frames[j].path) suspended.set(frames[j].path, frames[j]);
+    frames.length = Math.min(frames.length, n);
+  };
   for (let i = 0; i < trace.length; i++) {
     const ev = trace[i];
     // ジョブの後の Program の exit（新しい JS 版。ADR-106 の決定 10）は、本物の止まる所がない（本物はジョブの後にいちばん外のフレームに戻らない）
@@ -121,7 +130,7 @@ export function stateChanges(trace, names, stops = null) {
       quietAbove = before.callDepth;
       continue;
     }
-    frames.length = Math.min(frames.length, depth + 1);
+    cut(depth + 1);
     if (frames.length === depth + 1 && i > frames[depth].end) frames.length = depth;
     const job = i > programEnd;
     const stopKey = `${ev.phase === 'exit' ? 'exit:' : ''}${ev.nodeType}@${ev.loc.line}:${ev.loc.column}`;
@@ -139,7 +148,7 @@ export function stateChanges(trace, names, stops = null) {
         continue;
       }
       resumed = null;
-      frames.length = k;
+      cut(k);
     }
     // ジェネレーターの再開（yield の式の exit から続く）は、本物では yield の次の止まる所で初めて止まる。入った所では記録しない
     // いちばん外は、本物と同じく最初の止まる所で初めて記録する（プログラムの始まりでは記録しない。本物はスクリプトを動かす前に
@@ -153,7 +162,10 @@ export function stateChanges(trace, names, stops = null) {
     // 例外で抜けたブロックは閉じるイベントがない（matchIdx が -1）。そのフレームは深さが下がるまで同じフレーム
     const end = ev.matchIdx == null || ev.matchIdx < 0 ? Infinity : ev.matchIdx;
     while (frames.length < depth + 1) {
-      frames.push({ prev: new Map(), end: switched || job ? Infinity : end, id: job ? callId(ev.callStack[frames.length - 1]) : null });
+      const path = frames.length > 0 && ev.callStack ? ev.callStack.slice(0, frames.length).map(callId).join('>') : null;
+      // await の続きで再開した呼び出し（いまの深さのフレーム）は、await で外した同じ呼び出しのフレームの覚えた値を持ち越す
+      const kept = awaited && frames.length === depth ? suspended.get(path) : undefined;
+      frames.push({ prev: kept?.prev ?? new Map(), end: switched || job ? Infinity : end, id: job ? callId(ev.callStack[frames.length - 1]) : null, path });
     }
     const next = trace[i + 1];
     const leaving = !next || depthOf(i + 1) < depth || i === frames[depth].end;

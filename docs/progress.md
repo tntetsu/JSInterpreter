@@ -105,7 +105,7 @@ Phase 0 の 30 件（`scripts/spike/syntax-errors.mjs`）のうち、本物（No
 選ばなかったもの：本体が呼び出しだけの同期の `forEach` の中で止まらない（0049。共通コアの計算）、関数の `toString` の中の `console.log` が 1 回多く出る（0053。共通コアの `ExecutionError` と比べる道具）、
 直すものでないもの（0049 の `g(yield 1)` の例・0050 の V8 のループの本体の `const`）。
 
-- [ ] P5-010 ふつうの async 関数を同期で呼び、await の後にジョブで再開した続き（`async function g() { let a = 1; await null; a = 2; } g();`）を、本物と同じく同じフレームのままにする（今はエンジンだけが新しいフレームにし、`1:a=1` を二度出す。ループの記録 0050） — `npm run compare` の状態の変化が本物と同じ例（`tests/cases/` か `same`）・フレームの欄のテスト（試した回数: 0）
+- [x] P5-010 ふつうの async 関数を同期で呼び、await の後にジョブで再開した続き（`async function g() { let a = 1; await null; a = 2; } g();`）を、本物と同じく同じフレームのままにする（今はエンジンだけが新しいフレームにし、`1:a=1` を二度出す。ループの記録 0050） — `npm run compare` の状態の変化が本物と同じ例（`tests/cases/` か `same`）・フレームの欄のテスト（試した回数: 0）
 - [ ] P5-011 ジェネレーターの中のクラスの `extends yield` を本物と同じ構文エラー（strict の文面）にする（ループの記録 0051） — 例が本物と同じ行・文面（`tests/engine-parse.test.js` の `nodeCheck`）（試した回数: 0）
 - [ ] P5-012 ジェネレーターの中のクラスの計算したフィールド名 `[yield 1] = 1` を、本物と同じく通す（今は新しいエンジンが誤りにする。ループの記録 0051）。動かしたときの値も本物と同じにする — 例が本物と同じ（`nodeCheck` と `same`）（試した回数: 0）
 - [ ] P5-013 自分の `toString` を持つ物を `console.log('%s', o)` で出したとき、本物と同じ文字列にする（本物は `T`、今は `{ toString: [Function: toString] }`。ループの記録 0054） — 例が本物と同じ出力（`same`）（試した回数: 0）
