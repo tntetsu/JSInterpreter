@@ -22,7 +22,7 @@
   続けて P5-010〜014 も載せた（12-08、田中さんの許可）：エンジンのタグ `multilang-lezer-2026.12.08.2`（838922b）を push、preview の `ENGINE_REF` を上げて push（bb10443）。
   Pages のビルド・公開ページ（エラーなし・新しいエンジン）を確かめた。画面の JS の題材 58 本は前のエンジン（1b38bf2）と出力・変数・humanStep がすべて同じ
 - PyVisualizer の停止点の抜け・`yield from` の行は台帳 XR-040 に立てた（PyVisualizer のセッションが済みにした）
-- **push**：このリポジトリは 0378762 まで push した（12-08、田中さんの許可）。
+- **push**：このリポジトリは af0a408 まで push した（12-08、田中さんの許可）。
   台帳は、CppVisualizer のセッションの push で、こちらの 6067685・56015aa・37c160b もまとめて出た（その件が Cpp-HAR-040。手元に push していないコミットはない）
 - ループ：仕様 [loops/README.md](loops/README.md)・[loops/inbox.md](loops/inbox.md)（「まだ」はない）。起動は田中さんの依頼。
   **P5-013・014 も済み。まだの項目はない**（12-08。記録 0050・0051・0054 の「気づいた残り」から田中さんが選んだ。[progress.md](progress.md) の最後の節）
