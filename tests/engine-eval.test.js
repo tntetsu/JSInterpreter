@@ -918,6 +918,16 @@ compareTest('関数の文字列の残り（P5-008）：配列の join・toString
   same("console.log([Symbol('u')].join());");
 });
 
+compareTest('console.log の %s の物（P5-013）：自分の toString・Symbol.toPrimitive・利用者のクラスの toString は String(o)、組み込みは深さ 0 の inspect', (same) => {
+  same("const o = { toString() { return 'T'; } };\nconsole.log('%s', o);");
+  same("class T { toString() { return 'cls'; } }\nclass B extends T {}\nclass A {}\nconsole.log('%s|%s|%s', new T(), new B(), new A());");
+  same("console.log('%s', { [Symbol.toPrimitive](h) { return h; } });");
+  same("console.log('%s', { a: { b: { c: 1 } } }, [1, [2, [3]]]);\nconsole.log('%s', [1, [2, [3]]]);");
+  same("console.log('%s', Object.create(null), '%s');\nconsole.log('%s', { toString: 5 });");
+  same("const p = Object.create({ toString() { return 'proto'; } });\nconsole.log('%s', p, '%s', new Map([[1, { x: [1] }]]));");
+  same("try { console.log('%s', { toString() { throw new Error('in'); } }); } catch (e) { console.log(e.message); }");
+});
+
 // ─── Phase 3：ジェネレーター（ADR-104） ─────────────────────────────────────
 
 compareTest('ジェネレーターの骨組み（ADR-104 の決定 1〜3）：next・return・throw と、繰り返しの道具から動かす', (same) => {

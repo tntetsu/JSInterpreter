@@ -452,6 +452,23 @@ function isBelowBreakLength(output, start, base, breakLength) {
   return base === '' || !base.includes('\n');
 }
 
+/** 組み込みのコンストラクター（Node の builtInObjects：グローバルの、大文字で始まる名前） */
+const BUILT_IN_OBJECTS = new Set(Object.getOwnPropertyNames(globalThis).filter(n => /^[A-Z][a-zA-Z0-9]+$/.test(n)));
+
+/**
+ * %s で、物を inspect で書くか（Node の hasBuiltInToString）。Symbol.toPrimitive・自分の toString を持つ物、
+ * toString を持つプロトタイプの constructor が組み込みでない物（利用者のクラスの toString）は false（String(o) で書く）
+ */
+function hasBuiltInToString(v) {
+  if (typeof v[Symbol.toPrimitive] === 'function') return false;
+  if (typeof v.toString !== 'function') return true;
+  if (Object.prototype.hasOwnProperty.call(v, 'toString')) return false;
+  let p = v;
+  do { p = Object.getPrototypeOf(p); } while (!Object.prototype.hasOwnProperty.call(p, 'toString'));
+  const d = Object.getOwnPropertyDescriptor(p, 'constructor');
+  return d !== undefined && typeof d.value === 'function' && BUILT_IN_OBJECTS.has(d.value.name);
+}
+
 /**
  * util.format と同じ（console.log の引数の並べ方）。文字列の最初の引数の %s・%d・%i・%f・%j・%o・%O・%c・%% を置き換える
  * @param {any[]} args
@@ -481,7 +498,8 @@ export function format(args, opts = {}) {
               : typeof arg === 'number' ? formatPrimitive(arg)
                 : typeof arg === 'function' ? stringOf(arg)   // 本物（Node）は String(f)：関数のソース（P5-008）
                   : arg === null || typeof arg !== 'object' ? String(arg)
-                    : inspect(arg, opts);
+                    : hasBuiltInToString(arg) ? inspect(arg, { ...opts, depth: 0 })
+                      : stringOf(arg);   // 自分の toString・Symbol.toPrimitive を持つ物は String(o)（P5-013）
           break;
         case 'd': rep = typeof arg === 'bigint' ? `${arg}n` : typeof arg === 'symbol' || (typeof arg === 'object' && arg !== null) ? 'NaN' : formatPrimitive(Number(arg)); break;
         case 'i': rep = typeof arg === 'bigint' ? `${arg}n` : typeof arg === 'symbol' ? 'NaN' : formatPrimitive(parseInt(arg)); break;

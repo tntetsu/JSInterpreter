@@ -22,7 +22,9 @@
 - **push**：このリポジトリは c2ec10c まで push した（12-08、田中さんの許可）。58857bf から後は push していない。
   台帳は、CppVisualizer のセッションの push で、こちらの 6067685・56015aa・37c160b もまとめて出た（その件が Cpp-HAR-040。手元に push していないコミットはない）
 - ループ：仕様 [loops/README.md](loops/README.md)・[loops/inbox.md](loops/inbox.md)（「まだ」はない）。起動は田中さんの依頼。
-  **まだの項目は P5-013・014**（12-08。記録 0050・0051・0054 の「気づいた残り」から田中さんが選んだ。[progress.md](progress.md) の最後の節。どれも本物の Node で動きを確かめた）
+  **まだの項目は P5-014**（P5-013 は済み。12-08。記録 0050・0051・0054 の「気づいた残り」から田中さんが選んだ。[progress.md](progress.md) の最後の節。どれも本物の Node で動きを確かめた）
+- **P5-013 は済み**（12-08。ループ）：`console.log('%s', o)` の物を本物（Node の `hasBuiltInToString`）と同じに（`inspect.js` の `format`）。
+  Symbol.toPrimitive・自分の toString・利用者のクラスの toString を持つ物は `stringOf`（String(o)）、組み込みは深さ 0 の inspect（`{ a: [Object] }`）。例は `engine-eval.test.js`
 - **P5-012 は済み**（12-08。ループ）：ジェネレーター・async の関数の中のクラスの計算したフィールド名（`[yield 1] = 1`・`[await 1] = 1`）を通す（`parse.js` の `PropertyDeclaration`：
   「=」の後の初期値だけを別の関数の ctx にし、名前の所は外の ctx）。評価器は直さずに本物と同じ値・変数の状態の変化（`engine-eval.test.js`）
 - **P5-011 は済み**（12-08。ループ（記録 0057）が `tests/docs.test.js` の Cpp-HAR-040 の印で落ちて人に返し、人のセッションで片付けた）：ジェネレーターの中のクラスの
