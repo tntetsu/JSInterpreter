@@ -178,6 +178,15 @@ const STRING_ARGS = new Map();
   STRING_ARGS.set(RegExp, { self: false, args: at(regExpLike, always) });
 }
 
+/**
+ * プロパティの名前にする（ECMAScript の ToPropertyKey。hint は string）。関数・クラスは表のソース（P5-015）。
+ * 自分の toString・Symbol.toPrimitive を持つ物はそれを呼ぶ。Symbol はそのまま
+ */
+export function propertyKey(v) {
+  const p = toPrimitive(v, 'string', null);
+  return typeof p === 'symbol' ? p : String(p);
+}
+
 /** 値を文字列にする（ECMAScript の ToString。関数は表のソース。Symbol は例外） */
 export function stringOf(v) {
   const p = toPrimitive(v, 'string', null);
@@ -272,7 +281,7 @@ export function binaryOp(op, a, b, loc) {
   if (op === 'instanceof') return instanceOf(a, b, loc);
   switch (op) {
     case '==': return a == b; case '!=': return a != b; case '===': return a === b; case '!==': return a !== b; // eslint-disable-line eqeqeq
-    case 'in': return a in b;
+    case 'in': return propertyKey(a) in b;
   }
   throw new Error(`評価器の誤り：二項演算子 ${op}`);
 }

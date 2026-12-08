@@ -951,6 +951,22 @@ compareTest('関数の文字列の残り（P5-014）：toLocaleString・文字�
   same("const n = { toLocaleString(l) { return 'L' + l; } };\nconsole.log([n, n].toLocaleString('ja'), [1n].toLocaleString());");
 });
 
+compareTest('計算したプロパティ名の中の関数・クラス（P5-015）：名前（ToPropertyKey）は関数・クラスのソース。自分の toString・Symbol.toPrimitive はそれを呼ぶ', (same) => {
+  const defs = "function f(a) { return a; }\nconst g = () => 1;\nclass K { m() {} }\nconst t = { toString() { console.log('ts'); return 'T'; } };\n" +
+    "const p = { [Symbol.toPrimitive](h) { console.log('tp', h); return 'P'; } };\nconst h = function () {}; h.toString = () => 'H';\n";
+  for (const body of ['const o = {}; o[f] = 1; o[g] = 2; o[K] = 3; o[t] = 4; o[p] = 5; o[h] = 6; console.log(Object.keys(o), o[f], o[g], o[K], o[t], o[p], o[h]);',
+    'const o = { [g]: 1, [f]() {}, get [K]() { return 2; }, [t]: 3, [[f, g]]: 4 }; console.log(JSON.stringify(Object.keys(o)), o[K]);',
+    'class C { [f]() {} static [g] = 1; [K] = 2; get [t]() { return 3; } }\nconsole.log(Object.getOwnPropertyNames(C.prototype), Object.keys(C), Object.keys(new C()));',
+    'const r = {}; r[[f]] = 1; r[[g, K]] = 2; console.log(JSON.stringify(Object.keys(r)), r[[f]]);',
+    'const o = {}; o[f] = 1; console.log(f in o, g in o, t in { T: 1 }, [f] in o); console.log(delete o[f], f in o, Object.keys(o).length);',
+    'const o = {}; o[f] = 1; o[g] = 2; const { [f]: x, [g]: y, [t]: z = 9 } = o; let w; ({ [K]: w = 7 } = o); console.log(x, y, z, w);',
+    'const o = {}; o[f] = 1; o[f]++; o[f] += 2; console.log(o[f], o?.[f], Object.keys(o).length);']) {
+    same(defs + body);
+  }
+  same(`${defs}try { ({})[{ [Symbol.toPrimitive]() { return {}; } }]; } catch (e) { console.log(e.name, e.message); }`);
+  same(`${defs}try { console.log({ toString: null, valueOf: null } in {}); } catch (e) { console.log(e.name, e.message); }`);
+});
+
 // ─── Phase 3：ジェネレーター（ADR-104） ─────────────────────────────────────
 
 compareTest('ジェネレーターの骨組み（ADR-104 の決定 1〜3）：next・return・throw と、繰り返しの道具から動かす', (same) => {

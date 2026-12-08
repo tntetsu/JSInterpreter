@@ -27,7 +27,7 @@ import { drive, ReturnSignal, BreakSignal, ContinueSignal } from '../core/index.
 import { Env, TDZ } from './environment.js';
 import { format, formatTable, inspect } from './inspect.js';
 import { JSUnsupportedError, runtimeError, attachLoc, setThrowLoc, useCreatedLoc } from './errors.js';
-import { binaryOp, unaryOp, toNumeric, jsonParse, hostErrorJa, hostApply, hostConstruct, setSource, toPrimitive, noSideEffectsToString } from './host-errors.js';
+import { binaryOp, unaryOp, toNumeric, jsonParse, hostErrorJa, hostApply, hostConstruct, setSource, toPrimitive, noSideEffectsToString, propertyKey } from './host-errors.js';
 import { makeGeneratorPrototype, createGenerator, YieldSignal } from './generators.js';
 import { makePromise, startAsync, AwaitSignal, promiseInfo, makeAsyncFunctionPrototype } from './async.js';
 import { makeTimers } from './timers.js';
@@ -1664,8 +1664,9 @@ function tdzError(id) {
     `「${id.name}」は、宣言の行より前では使えません（let・const は、宣言した後で使います）`, id.loc);
 }
 
+/** 計算したプロパティ名（ToPropertyKey。関数・クラスは表のソース。P5-015） */
 function toPropertyKey(v) {
-  return typeof v === 'symbol' ? v : String(v);
+  return propertyKey(v);
 }
 
 /**
