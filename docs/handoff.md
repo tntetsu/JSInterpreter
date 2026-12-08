@@ -22,7 +22,11 @@
 - **push**：このリポジトリは c2ec10c まで push した（12-08、田中さんの許可）。58857bf から後は push していない。
   台帳は、CppVisualizer のセッションの push で、こちらの 6067685・56015aa・37c160b もまとめて出た（その件が Cpp-HAR-040。手元に push していないコミットはない）
 - ループ：仕様 [loops/README.md](loops/README.md)・[loops/inbox.md](loops/inbox.md)（「まだ」はない）。起動は田中さんの依頼。
-  **まだの項目は P5-014**（P5-013 は済み。12-08。記録 0050・0051・0054 の「気づいた残り」から田中さんが選んだ。[progress.md](progress.md) の最後の節。どれも本物の Node で動きを確かめた）
+  **P5-013・014 も済み。まだの項目はない**（12-08。記録 0050・0051・0054 の「気づいた残り」から田中さんが選んだ。[progress.md](progress.md) の最後の節）
+- **P5-014 は済み**（12-08。ループ）：組み込みの中で関数を文字列にする所も表のソースに（`host-errors.js`）。配列の `toLocaleString`・`Object.prototype.toLocaleString` は自前で動かし、
+  引数・this を文字列にする組み込み（文字列のメソッド・`String.raw`・`Error` の類・`RegExp`・`encodeURI` の類・`Symbol`・`new String`）は表 `STRING_ARGS` で先に `stringOf`。
+  `f.call`・`f.apply`・`Reflect.apply` は中の f を直に呼んだのと同じに通す。new は `hostConstruct`。例は `engine-eval.test.js`。
+  気づいた残り（項目にしていない）：評価器が自分で動かす計算したプロパティ名（`o[f] = 1`・`{ [g]: 1 }`）は、まだ評価器の中のソースが出る
 - **P5-013 は済み**（12-08。ループ）：`console.log('%s', o)` の物を本物（Node の `hasBuiltInToString`）と同じに（`inspect.js` の `format`）。
   Symbol.toPrimitive・自分の toString・利用者のクラスの toString を持つ物は `stringOf`（String(o)）、組み込みは深さ 0 の inspect（`{ a: [Object] }`）。例は `engine-eval.test.js`
 - **P5-012 は済み**（12-08。ループ）：ジェネレーター・async の関数の中のクラスの計算したフィールド名（`[yield 1] = 1`・`[await 1] = 1`）を通す（`parse.js` の `PropertyDeclaration`：
@@ -38,7 +42,7 @@
 ### 次にやること
 
 1. **Phase 6（違いを選ぶ・マージ）は学期後（2027-02〜）**。田中さんが違いの一覧から 1 件ずつ選ぶ（台帳 XR-001）
-2. ループの項目 P5-013・014 を、田中さんの依頼でループで進める（GoVisualizer の loop-guard.py の同じ穴は台帳 XR-041 に載せ、12-08 に田中さんが GoVisualizer のセッションに伝えた。選ばなかった残り（0049 の同期の `forEach`・0053 の `toString` の中の `console.log`）は共通コアに関わるので、項目にしていない）
+2. ループの項目 P5-013・014 は済み（GoVisualizer の loop-guard.py の同じ穴は台帳 XR-041 に載せ、12-08 に田中さんが GoVisualizer のセッションに伝えた。選ばなかった残り（0049 の同期の `forEach`・0053 の `toString` の中の `console.log`）は共通コアに関わるので、項目にしていない）
 
 ### 利用者とのやり取りで決まっていること
 

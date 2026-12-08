@@ -27,7 +27,7 @@ import { drive, ReturnSignal, BreakSignal, ContinueSignal } from '../core/index.
 import { Env, TDZ } from './environment.js';
 import { format, formatTable, inspect } from './inspect.js';
 import { JSUnsupportedError, runtimeError, attachLoc, setThrowLoc, useCreatedLoc } from './errors.js';
-import { binaryOp, unaryOp, toNumeric, jsonParse, hostErrorJa, hostApply, setSource, toPrimitive, noSideEffectsToString } from './host-errors.js';
+import { binaryOp, unaryOp, toNumeric, jsonParse, hostErrorJa, hostApply, hostConstruct, setSource, toPrimitive, noSideEffectsToString } from './host-errors.js';
 import { makeGeneratorPrototype, createGenerator, YieldSignal } from './generators.js';
 import { makePromise, startAsync, AwaitSignal, promiseInfo, makeAsyncFunctionPrototype } from './async.js';
 import { makeTimers } from './timers.js';
@@ -1105,7 +1105,7 @@ export class Interpreter {
     if (!info) {
       let obj;
       try {
-        obj = Reflect.construct(f, args, newTarget);
+        obj = hostConstruct(f, args, newTarget);   // new Error(f)・new String(f) の関数は表のソース（P5-014）
       } catch (e) {
         if (newNode && !isFatal(e)) hostFail(e, newNode.loc);
         if (newNode && e instanceof JSUnsupportedError) e.loc ??= newNode.loc;

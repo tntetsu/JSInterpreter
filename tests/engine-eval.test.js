@@ -928,6 +928,29 @@ compareTest('console.log の %s の物（P5-013）：自分の toString・Symbol
   same("try { console.log('%s', { toString() { throw new Error('in'); } }); } catch (e) { console.log(e.message); }");
 });
 
+compareTest('関数の文字列の残り（P5-014）：toLocaleString・文字列のメソッド・new Error(f) など、組み込みが文字列にする所の関数も関数のソース', (same) => {
+  const defs = 'function f(a) { return a; }\nconst g = () => 1;\nclass C { m() {} }\nconst o = { toString() { console.log(\'ts\'); return \'O\'; } };\n';
+  for (const e of ['[f, g].toLocaleString()', "[1234.5, null, undefined, 'x', [g]].toLocaleString('de')", 'f.toLocaleString()', 'Object.prototype.toLocaleString.call(C)',
+    "'a'.concat(f, g, [C], 1)", "String.prototype.concat.call(f, 1)", 'String.prototype.trim.call(g)', "'abc'.indexOf(f)", "f.toString().lastIndexOf(f)", "'x'.localeCompare(g)",
+    "'x'.padEnd(40, f)", "'x'.padStart(9, g)", "'() => 1'.includes(g)", "'() => 1!'.startsWith(g)", "'!() => 1'.endsWith(g)", "'a() => 1b'.split(g)",
+    "'a() => 1b'.match(g)[0]", "[...'() => 1'.matchAll(g)].length", "'() => 1'.search(g)", "'() => 1'.replace(g, 'R')", "'() => 1 () => 1'.replaceAll(g, 'R')",
+    "'s'.replace('s', f)", "'s'.replace('s', o)", "'sts'.split(/t/)", "'sts'.replace(/t/g, 'x')", "String.raw({ raw: ['a', 'b', 'c'] }, f, o)",
+    'new Error(f).message', 'TypeError(g).message', 'new AggregateError([], g).message', 'RegExp(g).source', 'new RegExp(/a/g, o).flags', 'new RegExp(g, o).source',
+    'encodeURIComponent(g)', 'encodeURI(f)', 'decodeURI(g)', 'decodeURIComponent(o)', 'new String(g).length', 'String(f)', 'String()', 'Symbol(g).toString()', 'Symbol.for(f).description',
+    "f.call.call(''.concat, 'a', f)", "''.concat.apply('a', [f, , g])", "''.concat.apply('a', { length: 1, 0: g })", "''.concat.apply('a')", "Reflect.apply(''.concat, 'a', [f])",
+    'f.toString.apply(f)', 'encodeURI.call(o, "a b")']) {
+    same(`${defs}console.log(${e});`);
+  }
+  // 例外：正規表現を渡す includes、関数でない toLocaleString・toString、配列のようでない apply の引数、関数でない物の call・apply、循環した配列
+  for (const e of ["'a'.includes(/a/)", "[Object.create(null)].toLocaleString()", "[{ toLocaleString: 'x' }].toLocaleString()", "[{ toLocaleString: null }].toLocaleString()",
+    'Object.prototype.toLocaleString.call({ toString: null })', 'Object.prototype.toLocaleString.call(Object.create(null))', 'g.apply(null, 5)', 'Reflect.apply(g, null, 5)',
+    'g.call.call(1)', 'g.apply.call(1)', "'a'.concat({ [Symbol.toPrimitive]() { return Symbol('s'); } })", "new Error({ toString() { throw new RangeError('in'); } })"]) {
+    same(`try { console.log(${e}); } catch (e) { console.log(e.name, e.message); }`);
+  }
+  same('function f() {}\nconst a = [f, 2]; a.push(a); console.log(a.toLocaleString(), Object.prototype.toLocaleString.call(1), (5).toLocaleString());');
+  same("const n = { toLocaleString(l) { return 'L' + l; } };\nconsole.log([n, n].toLocaleString('ja'), [1n].toLocaleString());");
+});
+
 // ─── Phase 3：ジェネレーター（ADR-104） ─────────────────────────────────────
 
 compareTest('ジェネレーターの骨組み（ADR-104 の決定 1〜3）：next・return・throw と、繰り返しの道具から動かす', (same) => {

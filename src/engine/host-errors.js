@@ -12,7 +12,9 @@
  *   関数ごとのソースの文字列を表（SOURCES）に持ち、評価器がホストの関数を呼ぶ所（hostApply）と ToPrimitive で、
  *   Function.prototype.toString・String(f) の代わりに表の文字列を返す。関数に自分の toString は足さない（Object.getOwnPropertyNames に出さない）。
  *   配列の join・toString（[f].join()・String([f])・`${[f]}`。P5-008）は評価器が自前で動かし、要素の関数を表のソースにする。
- *   console.log('%s', f) は stringOf（inspect.js の format）。そのほかのホストの組み込みの中から呼ばれた所は、ホストのソースのまま
+ *   console.log('%s', f) は stringOf（inspect.js の format）。配列の toLocaleString・Object.prototype.toLocaleString も自前で動かし、
+ *   引数や this を文字列にする組み込み（'a'.concat(f)・new Error(f)・encodeURIComponent(f) など。STRING_ARGS）は、先に stringOf で文字列にしてから渡す（P5-014）。
+ *   評価器が自分で動かす所（計算したプロパティ名 o[f] など）は、まだホストのソースのまま
  */
 
 import { runtimeError } from './errors.js';
@@ -28,6 +30,8 @@ const FN_CALL = Function.prototype.call;
 const FN_APPLY = Function.prototype.apply;
 const ARRAY_JOIN = Array.prototype.join;
 const ARRAY_TO_STRING = Array.prototype.toString;
+const ARRAY_TO_LOCALE_STRING = Array.prototype.toLocaleString;
+const OBJECT_TO_LOCALE_STRING = Object.prototype.toLocaleString;
 /** いま join している配列（本物と同じく、循環した配列は空の文字列にする） */
 const JOINING = new Set();
 
@@ -92,22 +96,86 @@ export function setSource(f, text) {
 
 /**
  * ホストの関数を呼ぶ。関数を文字列にする所だけ、ホストの代わりに利用者の関数のソースを返す：
- * f.toString()・Function.prototype.toString.call(f)／.apply(f)・String(f)（関数の自分の toString・Symbol.toPrimitive は ToPrimitive が先に見る）
+ * f.toString()・Function.prototype.toString.call(f)／.apply(f)・String(f)（関数の自分の toString・Symbol.toPrimitive は ToPrimitive が先に見る）。
+ * 組み込みが引数・this を文字列にする所（STRING_ARGS。'a'.concat(f)・new Error(f) など）は、先に stringOf で文字列にしてから渡す。
+ * 配列の join・toString・toLocaleString と Object.prototype.toLocaleString は自前で動かす（P5-008・P5-014）
  */
 export function hostApply(fn, thisArg, args) {
+  // f.call(t, ...)・f.apply(t, 配列のような物)・Reflect.apply(f, t, 配列のような物) は、f を直に呼んだのと同じにする（中の f も上の置き換えを通す）
+  if (fn === FN_CALL && typeof thisArg === 'function') return hostApply(thisArg, args[0], args.slice(1));
+  if (fn === FN_APPLY && typeof thisArg === 'function' && (args[1] == null || isObj(args[1]))) return hostApply(thisArg, args[0], listOf(args[1]));
+  if (fn === Reflect.apply && isObj(args[2])) return hostApply(args[0], args[1], listOf(args[2]));
   if (fn === FN_TO_STRING && SOURCES.has(thisArg)) return SOURCES.get(thisArg);
-  if ((fn === FN_CALL || fn === FN_APPLY) && thisArg === FN_TO_STRING && SOURCES.has(args[0])) return SOURCES.get(args[0]);
   if (fn === ARRAY_TO_STRING && Array.isArray(thisArg)) {
     const join = thisArg.join;   // 本物と同じく、join を読んで呼ぶ（関数でなければ Object.prototype.toString）
     return typeof join === 'function' ? hostApply(join, thisArg, []) : Object.prototype.toString.call(thisArg);
   }
-  if (fn === ARRAY_JOIN && Array.isArray(thisArg)) return arrayJoin(thisArg, args[0]);
-  if (fn === String && args.length > 0 && isObj(args[0])) {
-    const p = toPrimitive(args[0], 'string', null);
-    if (typeof p === 'symbol') fail(TypeError, ...SYMBOL_STRING, null);
-    return String(p);
-  }
+  if (fn === ARRAY_JOIN && Array.isArray(thisArg)) return arrayJoin(thisArg, args[0], stringOf);
+  // 要素ごとに toLocaleString を呼んで、「,」でつなぐ（引数の locales・options は要素に渡す）
+  if (fn === ARRAY_TO_LOCALE_STRING && Array.isArray(thisArg)) return arrayJoin(thisArg, undefined, (v) => stringOf(invoke(v, 'toLocaleString', args)));
+  if (fn === OBJECT_TO_LOCALE_STRING && isObj(thisArg)) return invoke(thisArg, 'toString', []);
+  const rule = STRING_ARGS.get(fn);
+  if (rule) return Reflect.apply(fn, ...stringArgs(rule, thisArg, args));
   return Reflect.apply(fn, thisArg, args);
+}
+
+/** new でホストの関数を呼ぶ（new Error(f)・new String(f) などの引数の関数は、表のソースにしてから渡す。P5-014） */
+export function hostConstruct(fn, args, newTarget) {
+  const rule = STRING_ARGS.get(fn);
+  return Reflect.construct(fn, rule ? stringArgs(rule, undefined, args)[1] : args, newTarget);
+}
+
+/** 配列のような物（穴は undefined）を引数の並びにする */
+function listOf(a) {
+  return a == null ? [] : Array.from({ length: a.length }, (_, i) => a[i]);
+}
+
+/** v[name](...args)（本物の Invoke。関数でなければ V8 と同じ文面の TypeError） */
+function invoke(v, name, args) {
+  const m = v[name];
+  if (typeof m !== 'function') {
+    const text = m === undefined ? 'undefined' : m === null ? 'object null' : calleeText(m);
+    fail(TypeError, `${text} is not a function`, `${name} が関数ではないので、呼び出せません`, null);
+  }
+  return hostApply(m, v, args);
+}
+
+/** STRING_ARGS の決まりで、this と引数のうちオブジェクトのものを文字列にした [this, 引数] */
+function stringArgs(rule, thisArg, args) {
+  const t = rule.self && isObj(thisArg) ? stringOf(thisArg) : thisArg;
+  return [t, args.map((v, i) => (isObj(v) && rule.args(i)?.(v) ? stringOf(v) : v))];
+}
+
+const always = () => true;
+/** 正規表現として扱う物（Symbol.match など）でなければ文字列にする */
+const unless = (key) => (v) => !(key in v);
+/** i 番目の引数の決まり（at(a, b) は 0 番目が a、1 番目が b） */
+const at = (...preds) => (i) => preds[i];
+const from = (n) => (i) => (i >= n ? always : undefined);
+
+/**
+ * 組み込み → 文字列にする所（P5-014）。self は this（String.prototype のメソッド）、args は引数の番号ごとの決まり。
+ * 本物の組み込みは、初めに ToString で文字列にするので、先に文字列にして渡しても結果は同じ（利用者の関数はソースの表になる）
+ */
+const STRING_ARGS = new Map();
+{
+  const S = String.prototype;
+  const regExpLike = unless(Symbol.match);
+  const strArgs = {
+    concat: from(0), indexOf: at(always), lastIndexOf: at(always), localeCompare: at(always), normalize: at(always),
+    includes: at(regExpLike), startsWith: at(regExpLike), endsWith: at(regExpLike), padStart: at(undefined, always), padEnd: at(undefined, always),
+    split: at(unless(Symbol.split)), match: at(regExpLike), matchAll: at(regExpLike), search: at(unless(Symbol.search)),
+    replace: at(unless(Symbol.replace), (v) => typeof v !== 'function'), replaceAll: at(unless(Symbol.replace), (v) => typeof v !== 'function'),
+  };
+  for (const k of Object.getOwnPropertyNames(S)) {
+    if (k !== 'constructor' && k !== 'toString' && k !== 'valueOf' && typeof S[k] === 'function') STRING_ARGS.set(S[k], { self: true, args: strArgs[k] ?? at() });
+  }
+  for (const f of [String, Symbol, Symbol.for, encodeURI, encodeURIComponent, decodeURI, decodeURIComponent, Error, TypeError, RangeError, ReferenceError, SyntaxError, EvalError, URIError]) {
+    STRING_ARGS.set(f, { self: false, args: at(always) });
+  }
+  STRING_ARGS.set(AggregateError, { self: false, args: at(undefined, always) });
+  STRING_ARGS.set(String.raw, { self: false, args: from(1) });
+  STRING_ARGS.set(RegExp, { self: false, args: at(regExpLike, always) });
 }
 
 /** 値を文字列にする（ECMAScript の ToString。関数は表のソース。Symbol は例外） */
@@ -117,8 +185,8 @@ export function stringOf(v) {
   return String(p);
 }
 
-/** Array.prototype.join（配列だけ。要素の関数は表のソース。null・undefined は空。循環した配列は空） */
-function arrayJoin(a, separator) {
+/** Array.prototype.join・toLocaleString（配列だけ。要素を text で文字列にし、区切り（既定は「,」）でつなぐ。null・undefined は空。循環した配列は空） */
+function arrayJoin(a, separator, text) {
   if (JOINING.has(a)) return '';
   const len = a.length;
   const sep = separator === undefined ? ',' : stringOf(separator);
@@ -128,7 +196,7 @@ function arrayJoin(a, separator) {
     for (let i = 0; i < len; i++) {
       if (i > 0) s += sep;
       const v = a[i];
-      if (v !== undefined && v !== null) s += stringOf(v);
+      if (v !== undefined && v !== null) s += text(v);
     }
     return s;
   } finally {
