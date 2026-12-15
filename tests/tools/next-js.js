@@ -28,12 +28,12 @@ function withSyncEnd(trace, syncEnd) {
 
 /**
  * @param {string} src
- * @param {{ maxSteps?: number }} [opts]
+ * @param {{ maxSteps?: number, stdin?: string }} [opts] stdin：標準入力（例と同じ名前の tests/cases/*.stdin）
  * @returns {{ logs: {level: string, text: string}[], error: {name: string|null, message: string, line: number|null}|null, trace: object[] }}
  */
-export function runNext(src, { maxSteps = 100_000 } = {}) {
+export function runNext(src, { maxSteps = 100_000, stdin } = {}) {
   try {
-    const d = new JSDebugger(src, { maxSteps });
+    const d = new JSDebugger(src, { maxSteps, stdin });
     return { logs: d.output, error: null, trace: withSyncEnd(d.trace, d.syncEnd) };
   } catch (e) {
     if (e instanceof ExecutionError) {
@@ -51,13 +51,13 @@ export function runNext(src, { maxSteps = 100_000 } = {}) {
  * 1 例に 1 分かかる。記録しなければ 1 秒足らず。
  * steps は評価の回数。limited は評価の回数の上限（maxSteps）で止まったこと（呼んだ側は、記録して動かし直す）
  * @param {string} src
- * @param {{ maxSteps?: number }} [opts]
+ * @param {{ maxSteps?: number, stdin?: string }} [opts]
  * @returns {{ logs: {level: string, text: string}[], error: object|null, steps: number, limited: boolean }}
  */
-export function runPlain(src, { maxSteps = 10_000_000 } = {}) {
+export function runPlain(src, { maxSteps = 10_000_000, stdin } = {}) {
   let interp;
   try {
-    interp = new Interpreter(parse(src), src, { maxSteps });
+    interp = new Interpreter(parse(src), src, { maxSteps, stdin });
   } catch (e) {
     return { logs: [], error: describeError(e), steps: 0, limited: false };   // 構文エラー（JSSyntaxError）
   }

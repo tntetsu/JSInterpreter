@@ -300,15 +300,16 @@ export class JSDebugger extends TraceDebugger {
 
   /**
    * @param {string} source
-   * @param {{ maxSteps?: number, maxCallDepth?: number }} [options] maxSteps：記録するイベントの数の上限（既定 10 万。今の JS 版と同じ）。
-   *   maxCallDepth：呼び出しの深さの上限（既定 1,000 段。記録しないときの 3,000 段より浅い。D-005）
+   * @param {{ maxSteps?: number, maxCallDepth?: number, stdin?: string }} [options] maxSteps：記録するイベントの数の上限（既定 10 万。今の JS 版と同じ）。
+   *   maxCallDepth：呼び出しの深さの上限（既定 1,000 段。記録しないときの 3,000 段より浅い。D-005）。
+   *   stdin：標準入力の内容（画面の入力欄。require('fs').readFileSync('/dev/stdin', 'utf8') が返す。ADR-107 の B7）
    */
   constructor(source, options = {}) {
     const maxSteps = options.maxSteps ?? 100_000;
     const ast = parse(source);
     // ジェネレーターを実行の流れとして記録する（ADR-104 の決定 4。流れを使わないプログラムのトレースは Recorder と同じ）
     const recorder = new EngineRecorder(maxSteps, { clone: snapshotClone, formatLog: s => s, trackWrites: false });
-    const interp = new Interpreter(ast, source, { recorder, maxCallDepth: options.maxCallDepth ?? MAX_RECORDED_CALL_DEPTH });
+    const interp = new Interpreter(ast, source, { recorder, maxCallDepth: options.maxCallDepth ?? MAX_RECORDED_CALL_DEPTH, stdin: options.stdin });
     try {
       interp.run();
     } catch (err) {

@@ -13,13 +13,18 @@ import { join, resolve } from 'node:path';
 const ROOT = resolve(new URL('../..', import.meta.url).pathname);
 const PROJECTS = resolve(ROOT, '..');
 
-/** @typedef {{ name: string, code: string, options: { maxSteps?: number, dom?: boolean, events?: object[] } }} Program */
+/** @typedef {{ name: string, code: string, stdin?: string, options: { maxSteps?: number, dom?: boolean, events?: object[] } }} Program */
 
-/** tests/cases/*.js */
+/** tests/cases/*.js（例と同じ名前の .stdin があれば、標準入力として本物にもエンジンにも渡す。P7-010） */
 export function ownCases() {
   const dir = join(ROOT, 'tests/cases');
   return readdirSync(dir).filter(f => f.endsWith('.js')).sort()
-    .map(f => ({ name: `case ${f}`, code: readFileSync(join(dir, f), 'utf8'), options: {} }));
+    .map(f => {
+      const input = join(dir, f.replace(/\.js$/, '.stdin'));
+      const program = { name: `case ${f}`, code: readFileSync(join(dir, f), 'utf8'), options: {} };
+      if (existsSync(input)) program.stdin = readFileSync(input, 'utf8');
+      return program;
+    });
 }
 
 /** 兄弟の作業ツリーの 194 本（手元にあれば） */

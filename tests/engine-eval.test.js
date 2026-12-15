@@ -521,7 +521,7 @@ test('まだ用意していない名前（ADR-107 の A2。P7-002）：Reference
   // 背景の表の名前（本物の Node にはある）。typeof・globalThis.X・分割代入・try … catch の中も
   for (const name of ['Proxy', 'WeakRef', 'FinalizationRegistry',
     'Buffer',
-    'SharedArrayBuffer', 'Atomics', 'eval', 'require']) {
+    'SharedArrayBuffer', 'Atomics', 'eval', 'module']) {
     unsupported(`let a = 1;\n${name};`, name, 2);
     unsupported(`typeof ${name};`, name);
     unsupported(`try { globalThis.${name}; } catch (e) { console.log('caught'); }`, name);
@@ -548,6 +548,57 @@ compareTest('まだ用意していない名前（P7-002）：読まなければ�
   same('URL = 1;\nconsole.log(URL);');
   same('var Buffer = 2;\nlet performance = 3;\nconsole.log(Buffer, performance);');
   same("console.log(typeof window, typeof document);");
+});
+
+test('標準入力（ADR-107 の B7 (a)・P7-010）：require(\'fs\').readFileSync で、入力の全部を 1 回目に、2 回目からは空を返す', () => {
+  const out = (src, stdin) => runNext(src, { stdin }).logs.map(l => l.text);
+  const stdin = '2\n5 7\n';
+  assert.deepEqual(out("const s = require('fs').readFileSync('/dev/stdin', 'utf8');\nconsole.log(JSON.stringify(s), JSON.stringify(require('fs').readFileSync('/dev/stdin', 'utf8')));", stdin),
+    ['"2\\n5 7\\n" ""']);
+  for (const form of ["require('fs').readFileSync(0, 'utf8')", "require('node:fs').readFileSync(0, 'utf-8')", "require('fs').readFileSync('/dev/stdin', { encoding: 'UTF8' })",
+    "(() => { const { readFileSync } = require('fs'); return readFileSync(0, 'utf8'); })()"]) {
+    assert.deepEqual(out(`console.log(JSON.stringify(${form}));`, stdin), ['"2\\n5 7\\n"'], form);
+    assert.deepEqual(runPlain(`console.log(JSON.stringify(${form}));`, { stdin }).logs.map(l => l.text), ['"2\\n5 7\\n"'], form);
+  }
+  // 渡さなければ空。実行ごとに初めから（前の実行で読んだ分は残らない）
+  assert.deepEqual(out("console.log(JSON.stringify(require('fs').readFileSync(0, 'utf8')));"), ['""']);
+  const d = new JSDebugger("const s = require('fs').readFileSync(0, 'utf8');\nconsole.log(s.length);", { stdin: 'abc' });
+  assert.deepEqual(d.output.map(l => l.text), ['3']);
+  assert.deepEqual(new JSDebugger("console.log(require('fs').readFileSync(0, 'utf8'));", { stdin: 'xyz' }).output.map(l => l.text), ['xyz']);
+});
+
+test('標準入力（P7-010）：fs.readFileSync のほかの形・fs のほかの関数・fs のほかのモジュールは UnsupportedError（日本語・英語の文面と行）', () => {
+  const unsupported = (src, what, line = 1) => {
+    const r = runNext(src, { stdin: 'a' });
+    assert.deepEqual(r.error, { name: 'UnsupportedError', message: `${what} is not supported yet`, line }, src);
+  };
+  const other = "fs.readFileSync (other than readFileSync('/dev/stdin', 'utf8') and readFileSync(0, 'utf8'))";
+  unsupported("const fs = require('fs');\nfs.readFileSync('/dev/stdin');", other, 2);   // 文字コードがない（本物は Buffer）
+  unsupported("require('fs').readFileSync(0, 'latin1');", other);
+  unsupported("require('fs').readFileSync(0, null);", other);
+  unsupported("require('fs').readFileSync(0, {});", other);
+  unsupported("require('fs').readFileSync('input.txt', 'utf8');", other);
+  unsupported("try { require('fs').readFileSync(1, 'utf8'); } catch (e) { console.log('caught'); }", other);   // 利用者の try … catch では捕まえない
+  for (const k of ['writeFileSync', 'readFile', 'existsSync', 'promises', 'createReadStream']) unsupported(`\nrequire('fs').${k};`, `fs.${k}`, 2);
+  unsupported("const { writeFileSync } = require('node:fs');", 'fs.writeFileSync');
+  for (const m of ['http', 'node:path', 'fs/promises', 'readline']) unsupported(`require('${m}');`, `require('${m}')`);
+  // 日本語の説明
+  const ja = (src) => { try { new JSDebugger(src); } catch (e) { return (e.cause ?? e).message; } return null; };
+  assert.equal(ja("require('path');"), "require('path') はまだ対応していません");
+  assert.equal(ja("require('fs').readFileSync('a.txt', 'utf8');"),
+    "fs.readFileSync（標準入力を読む readFileSync('/dev/stdin', 'utf8')・readFileSync(0, 'utf8') のほかの形） はまだ対応していません");
+  assert.equal(ja("require('fs').unlinkSync;"), 'fs.unlinkSync はまだ対応していません');
+  // 名前でないものを渡すと、本物と同じ TypeError（日本語の説明つき）
+  const e = (() => { try { new JSDebugger('require(1);'); } catch (err) { return err; } return null; })();
+  assert.equal(e.messageJa, "require にはモジュールの名前を文字列で渡します（例：require('fs')）");
+});
+
+compareTest('標準入力（P7-010）：require と fs の形は本物と同じ（同じ物・名前・引数の数・名前でない引数の TypeError）', (same) => {
+  same("console.log(typeof require, require.name, require.length, require('fs') === require('node:fs'));");
+  same("const { readFileSync } = require('fs');\nconsole.log(typeof readFileSync, readFileSync.name, readFileSync.length, 'readFileSync' in require('fs'));");
+  same('try { require(1); } catch (e) { console.log(e.name, e.code, e.message); }');
+  same('try { require({}); } catch (e) { console.log(e.message); }\nrequire();');
+  same('let require = 1;\nconsole.log(require);');
 });
 
 compareTest('残りの構文（P2-107）：タグ付きテンプレート・String.raw・new.target・ラベルの付いた関数・カンマとかっこの中の名前・debugger', (same) => {

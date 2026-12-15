@@ -36,6 +36,7 @@
 | D-015 | ジェネレーター（`function*`・`yield`・`yield*`）と利用者の反復子（`[Symbol.iterator]`）を扱わない | 今の JS 版の不具合 | 1 | 本物と同じ（Phase 3。ADR-104） | |
 | D-016 | 読めない構文（`switch`・ラベル・正規表現のリテラル・タグ付きテンプレート・BigInt のリテラル・`new.target`・オブジェクトの `get`／`set`） | 今の JS 版の不具合 | 2 | 本物と同じ（Phase 2） | |
 | D-017 | 関数の仕組みと組み込みの足りない所（`arguments`・`call`／`apply`／`bind`・関数の `prototype`・`globalThis`・`BigInt`・`?.()` の短絡） | 今の JS 版の不具合 | 4 | 本物と同じ（Phase 2） | |
+| D-023 | 標準入力（`require('fs').readFileSync('/dev/stdin', 'utf8')`）がない | 今の JS 版の不具合 | 1 | 本物と同じ（P7-010。ADR-107 の B7） | |
 
 ## 3. 1 件ずつ
 
@@ -208,6 +209,14 @@
   - `o?.f()` で `o` が null・undefined のとき、短絡せずに `呼び出し不能な値: undefined`（`o?.a`・`o?.[0]` は動く）
 - 新しい JS 版：本物と同じ（Phase 2）
 - 分け方：今の JS 版の不具合（本物に合わせる）（番号と分け方は 2026-12-06 に田中さんが了承）
+
+### D-023 標準入力がない
+
+- 例：`tests/cases/29_stdin.js`（同じ名前の `29_stdin.stdin` を標準入力として渡す）。`const input = require('fs').readFileSync('/dev/stdin', 'utf8');`
+  - 本物（Node。入力をパイプで渡す）：入力の全部を文字列で返す。2 回目からは空文字列
+  - 今の JS 版：`RuntimeError`、`未定義の変数: 'require'`
+- 新しい JS 版：本物と同じ（P7-010。`new JSDebugger(src, { stdin })`。`require` は `fs`・`node:fs` だけを返し、`readFileSync` は `'/dev/stdin'`・`0` を `'utf8'` で読む形だけ。ほかの形・関数・モジュールは「まだ対応していません」）
+- 分け方：今の JS 版の不具合（本物に合わせる）（標準入力を扱うことは ADR-107 で田中さんが決めた。台帳 XR-050）
 
 ## 3. 画面で見える違い（Phase 5 の 5-4 で、画面を今の JS 版と比べて見つけた分）
 

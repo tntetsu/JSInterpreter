@@ -13,7 +13,7 @@
  */
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { repr } from './repr.js';
 import { parse } from '../../src/engine/parse.js';
@@ -21,14 +21,19 @@ import { parse } from '../../src/engine/parse.js';
 const ROOT = resolve(new URL('../..', import.meta.url).pathname);
 const CACHE = join(ROOT, 'tests/.cache');
 /** 道具の版。結果の形を変えたら上げる（動かし方（下の RUNNER の文字列）を変えたときは、キャッシュの鍵が自然に変わる） */
-const VERSION = 'node-oracle-10';   // 10：カバレッジを測る設定を子に渡さない（HAR-004）
+const VERSION = 'node-oracle-11';   // 10：カバレッジを測る設定を子に渡さない（HAR-004）。11：標準入力（P7-010）
 /** 状態を読むとき、止まる回数の上限（超えたら、そこまでの列を truncated として返す） */
 export const MAX_PAUSES = 20000;
 
 const PRELUDE = `
 const vm = require('node:vm');
 const { writeSync } = require('node:fs');
-const input = JSON.parse(require('node:fs').readFileSync(0, 'utf8'));
+// 標準入力の頭に、道具への入力（JSON。前に 12 けたでバイトの長さ）を載せてある。その後ろは利用者の標準入力として残す（child の feed）
+const input = (() => {
+  const { readSync } = require('node:fs');
+  const take = (n) => { const b = Buffer.alloc(n); for (let at = 0; at < n;) { const k = readSync(0, b, at, n - at, null); if (k === 0) throw new Error('input ended'); at += k; } return b; };
+  return JSON.parse(take(Number(take(12).toString())).toString('utf8'));
+})();
 const logs = [];
 // 出力を受け取る関数は node: の名前のスクリプトに置く（状態を読むとき、1 歩ずつの流れが入らない。setBlackboxPatterns）
 new vm.Script(${JSON.stringify(`(${captureConsole.toString()})`)}, { filename: 'node:jsl-capture' }).runInThisContext()(logs);
@@ -252,30 +257,54 @@ export function childEnv(env = process.env) {
   return { ...env, NODE_V8_COVERAGE: '' };
 }
 
-function child(runner, input, timeout) {
+/**
+ * 子の標準入力に流すもの：12 けたのバイトの長さ・道具への入力（JSON）・利用者の標準入力（P7-010）
+ */
+export function feed(input, stdin = '') {
+  const json = Buffer.from(JSON.stringify(input), 'utf8');
+  return Buffer.concat([Buffer.from(String(json.length).padStart(12)), json, Buffer.from(stdin, 'utf8')]);
+}
+
+/**
+ * 子を動かす。標準入力（stdin）があるときは、本物のパイプで渡す（spawnSync の標準入力はソケットで、'/dev/stdin' を開けない（ENXIO）。
+ * 授業・paiza のようにパイプで渡したときと同じく、1 回目の readFileSync で全部、2 回目からは空になる）。
+ * bash が exec で Node に入れ替わるので、時間切れで止めるのは Node のプロセス
+ */
+function child(runner, input, timeout, stdin) {
+  const options = { encoding: 'utf8', timeout, maxBuffer: 256 * 1024 * 1024, env: childEnv() };
+  let fed = null;
   try {
-    const out = execFileSync(process.execPath, ['-e', runner], { input: JSON.stringify(input), encoding: 'utf8', timeout, maxBuffer: 256 * 1024 * 1024, env: childEnv() });
-    return JSON.parse(out);
+    if (stdin == null) return JSON.parse(execFileSync(process.execPath, ['-e', runner], { ...options, input: feed(input) }));
+    mkdirSync(CACHE, { recursive: true });
+    fed = join(CACHE, `feed-${process.pid}-${Date.now()}.bin`);
+    writeFileSync(fed, feed(input, stdin));
+    return JSON.parse(execFileSync('/bin/bash', ['-c', 'exec "$1" -e "$2" < <(cat "$3")', 'bash', process.execPath, runner, fed], options));
   } catch (e) {
     if (e.code === 'ETIMEDOUT' || e.signal) return { logs: [], error: { name: 'Timeout', message: `本物が ${timeout} ms で終わらない`, line: null }, timeout: true };
     throw e;
+  } finally {
+    if (fed) rmSync(fed, { force: true });
   }
 }
 
 /**
  * 本物の Node で動かした出力と、捕まえなかった例外
+ * @param {string} src
+ * @param {{ stdin?: string }} [opts] stdin：標準入力（例と同じ名前の tests/cases/*.stdin。P7-010）
  * @returns {{ logs: {level: string, text: string}[], error: {name: string|null, message: string, line: number|null}|null, timeout?: boolean }}
  */
-export function runNodeReal(src) {
-  return cached('out', OUTPUT_RUNNER, src, null, () => child(OUTPUT_RUNNER, { src }, 10_000));
+export function runNodeReal(src, { stdin } = {}) {
+  return cached('out', OUTPUT_RUNNER, src, stdin ?? null, () => child(OUTPUT_RUNNER, { src }, 10_000, stdin));
 }
 
 /**
  * 本物の Node で 1 歩ずつ止めて読んだ、変数の状態の変化の列（「深さ:変数名=値」。深さは main.js のフレームの数 - 1）
  * @param {string} src
  * @param {string[]} globals いちばん外の var・function の名前（グローバルのオブジェクトから読む名前）
+ * @param {{ stdin?: string }} [opts] stdin：標準入力
  * @returns {{ changes: string[], truncated: boolean, error: object|null, timeout?: boolean }}
  */
-export function nodeStates(src, globals) {
-  return cached('states', STATES_RUNNER, src, globals, () => child(STATES_RUNNER, { src, globals, generators: generatorLocations(src), classNames: classExpressionNames(src) }, 60_000));
+export function nodeStates(src, globals, { stdin } = {}) {
+  return cached('states', STATES_RUNNER, src, stdin == null ? globals : { globals, stdin },
+    () => child(STATES_RUNNER, { src, globals, generators: generatorLocations(src), classNames: classExpressionNames(src) }, 60_000, stdin));
 }

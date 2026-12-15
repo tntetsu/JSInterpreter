@@ -62,6 +62,8 @@ export const KNOWN = [
   // 関数の仕組みと組み込みの足りない所：arguments・call／apply／bind・関数の prototype・globalThis・BigInt・?. の呼び出しの短絡
   { id: 'D-017', engine: 'current', aspects: ['out', 'error', 'states'],
     match: ({ program }) => uses(codeOnly(program.code), /\barguments\b|\.(call|apply|bind)\(|\.prototype\.[\w$]+\s*=|\bglobalThis\b|\bBigInt\b|\?\.\s*[\w$]*\s*\(/) },
+  // 標準入力（require('fs')。今の JS 版には require がない。P7-010）
+  { id: 'D-023', engine: 'current', aspects: ['out', 'error', 'states'], match: ({ program }) => uses(codeOnly(program.code), /\brequire\s*\(\s*['"](node:)?fs['"]/) },
   // 新しい JS 版（Phase 2〜）
   { id: 'D-006', engine: 'next', aspects: ['out', 'error'], match: ({ real }) => Boolean(real.timeout) },
   { id: 'D-013', engine: 'next', aspects: ['out', 'error', 'states'], match: ({ mine }) => mine.error?.name === 'UnsupportedError' },

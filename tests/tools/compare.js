@@ -31,14 +31,15 @@ export function firstDiff(a, b) {
 const logLine = (l) => (l.level === 'log' ? l.text : `[${l.level}] ${l.text}`);
 
 /**
- * @param {{ name: string, code: string }} program
- * @param {(src: string) => { logs: object[], error: object|null, trace: object[] }} run エンジン（current-js.js の runCurrent など）
+ * @param {{ name: string, code: string, stdin?: string }} program stdin：標準入力（本物にもエンジンにも渡す。P7-010）
+ * @param {(src: string, opts: { stdin?: string }) => { logs: object[], error: object|null, trace: object[] }} run エンジン（current-js.js の runCurrent など）
  * @returns {{ out: object|null, error: object|null, states: object|null, real: object, mine: object }}
  *   それぞれ違いがなければ null。違えば { mine, real }（states は firstDiff の形）
  */
 export function compareProgram(program, run) {
-  const real = runNodeReal(program.code);
-  const mine = run(program.code);
+  const { stdin } = program;
+  const real = runNodeReal(program.code, { stdin });
+  const mine = run(program.code, { stdin });
   const outMine = mine.logs.map(logLine), outReal = real.logs.map(logLine);
   const out = firstDiff(outMine, outReal);
   const errKey = (e) => (e ? `${e.name ?? ''}: ${e.message} (${e.line ?? '?'} 行)` : 'なし');
@@ -46,7 +47,7 @@ export function compareProgram(program, run) {
   let states = null;
   const names = topLevelNames(program.code);
   if (names && !real.timeout) {
-    const ns = nodeStates(program.code, names.globals);
+    const ns = nodeStates(program.code, names.globals, { stdin });
     if (ns.timeout) return { out, error, states: null, statesSkipped: '本物の 1 歩ずつの実行が時間内に終わらない', real, mine };
     const es = stateChanges(mine.trace, names, stopPoints(parse(program.code)));
     const n = ns.truncated ? Math.min(ns.changes.length, es.length) : Infinity;

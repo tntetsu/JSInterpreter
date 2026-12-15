@@ -109,7 +109,7 @@ const SHORT = Symbol('short-circuit');
  * 'X' in globalThis は本物と同じ true。代入すると、ふつうのプロパティに置き換わる）
  */
 const UNSUPPORTED_GLOBALS = [
-  'eval', 'Function', 'fetch', 'require', 'module', 'exports',
+  'eval', 'Function', 'fetch', 'module', 'exports',
   'Proxy', 'WeakRef', 'FinalizationRegistry',
   'SharedArrayBuffer', 'Atomics', 'Buffer'];
 
@@ -151,6 +151,18 @@ function makeCrypto() {
   defineUnsupported(Crypto.prototype, ['subtle'], 'crypto.');
   return crypto;
 }
+
+/**
+ * fs の、まだ用意していない関数（読むと JSUnsupportedError）。用意するのは readFileSync で標準入力を読む形だけ（ADR-107 の B7 (a)・P7-010）。
+ * ここにない名前は、本物の fs になければ undefined（本物と同じ）
+ */
+const UNSUPPORTED_FS = ['readFile', 'writeFile', 'writeFileSync', 'appendFile', 'appendFileSync', 'exists', 'existsSync', 'readdir', 'readdirSync',
+  'mkdir', 'mkdirSync', 'stat', 'statSync', 'lstat', 'lstatSync', 'unlink', 'unlinkSync', 'rm', 'rmSync', 'rename', 'renameSync', 'copyFile', 'copyFileSync',
+  'access', 'accessSync', 'open', 'openSync', 'read', 'readSync', 'write', 'writeSync', 'close', 'closeSync', 'createReadStream', 'createWriteStream',
+  'watch', 'watchFile', 'promises', 'constants'];
+
+/** require で返すモジュール（`node:` つきも同じ物）。ほかは JSUnsupportedError（ADR-107 の「標準入力」） */
+const REQUIRE_MODULES = ['fs'];
 
 /** console の、まだ用意していないメソッド（呼ぶと JSUnsupportedError） */
 const UNSUPPORTED_CONSOLE = ['trace'];
@@ -437,8 +449,9 @@ export class Interpreter {
   /**
    * @param {object} ast parse.js の ESTree
    * @param {string} source
-   * @param {{ recorder?: import('../core/index.js').Recorder|null, maxSteps?: number, maxCallDepth?: number }} [opts]
-   *   recorder がなければ記録しない。maxSteps は記録しないときの評価の回数の上限（記録するときは Recorder の上限）
+   * @param {{ recorder?: import('../core/index.js').Recorder|null, maxSteps?: number, maxCallDepth?: number, stdin?: string }} [opts]
+   *   recorder がなければ記録しない。maxSteps は記録しないときの評価の回数の上限（記録するときは Recorder の上限）。
+   *   stdin は標準入力の内容（require('fs').readFileSync('/dev/stdin', 'utf8') が返す。ADR-107 の B7）
    */
   constructor(ast, source, opts = {}) {
     this.ast = ast;
@@ -462,6 +475,8 @@ export class Interpreter {
     this.microtasks = [];
     /** Node の process.nextTick の列（利用者は積めない。console.time の類の警告だけ。P7-008） */
     this.ticks = [];
+    /** 標準入力のまだ読んでいない残り（new JSDebugger(src, { stdin })。本物にパイプで渡したときと同じく、1 回目の readFileSync で全部、2 回目からは空。P7-010） */
+    this.stdin = String(opts.stdin ?? '');
     /** 拒否されて反応のない Promise（マイクロタスクが空になった所で残っていれば、プログラムを止める。ADR-105 の決定 7） */
     this.pendingRejections = new Set();
     /** 自前の Promise（ADR-105 の決定 1） */
@@ -583,8 +598,41 @@ export class Interpreter {
     const process = { stdout: { write } };
     defineUnsupported(process, UNSUPPORTED_PROCESS, 'process.');
     def('process', process);
+    def('require', this.makeRequire());
     defineUnsupported(g, UNSUPPORTED_GLOBALS, '', (name, v) => def(name, v));
     return g;
+  }
+
+  /**
+   * require（ADR-107 の「標準入力」・P7-010）：fs（node:fs も同じ物）だけを返す。ほかのモジュールは JSUnsupportedError。
+   * fs は readFileSync で標準入力を読む形（'/dev/stdin' か 0 を 'utf8' で）だけ。実行ごとに作る
+   */
+  makeRequire() {
+    const readFileSync = (path, options) => {
+      const encoding = typeof options === 'string' ? options : options?.encoding;
+      if ((path === 0 || path === '/dev/stdin') && typeof encoding === 'string' && /^utf-?8$/i.test(encoding)) {
+        const text = this.stdin;
+        this.stdin = '';
+        return text;
+      }
+      throw new JSUnsupportedError("fs.readFileSync（標準入力を読む readFileSync('/dev/stdin', 'utf8')・readFileSync(0, 'utf8') のほかの形）", null,
+        "fs.readFileSync (other than readFileSync('/dev/stdin', 'utf8') and readFileSync(0, 'utf8'))");
+    };
+    setSource(readFileSync, 'function readFileSync(path, options) { [native code] }');
+    const fs = { readFileSync };
+    defineUnsupported(fs, UNSUPPORTED_FS, 'fs.');
+    const modules = new Map(REQUIRE_MODULES.map(name => [name, fs]));
+    const require = (id) => {
+      if (typeof id !== 'string') {
+        throw withCode(runtimeError(TypeError, `The "id" argument must be of type string. Received ${nodeReceived(id)}`,
+          "require にはモジュールの名前を文字列で渡します（例：require('fs')）", null), 'ERR_INVALID_ARG_TYPE');
+      }
+      const mod = modules.get(id.replace(/^node:/, ''));
+      if (!mod) throw new JSUnsupportedError(`require('${id}')`, null);
+      return mod;
+    };
+    setSource(require, 'function require(id) { [native code] }');
+    return require;
   }
 
   /**
