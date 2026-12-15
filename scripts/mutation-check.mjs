@@ -126,6 +126,10 @@ const MUTATIONS = [
     from: "  return { both: now.filter(s => had.has(s)), added: now.filter(s => !had.has(s)) };", to: "  return { both: now.filter(s => had.has(s)), added: now };", test: 'tests/siblings.test.js' },
   { name: 'HAR-005：新しいサンプルのページのエラーを見ない', file: 'scripts/lib/siblings.mjs',
     from: 'export const addedOk = (record) => !record.pageerrors;', to: 'export const addedOk = (record) => true;', test: 'tests/siblings.test.js' },
+  { name: 'Cpp-HAR-042：前の回の残りの作業ツリーを、作ったプロセスが生きていても片付ける（ほかのセッションが流している最中の作業ツリーを消す）', file: 'scripts/lib/siblings.mjs',
+    from: '    return m[1] ? !alive(Number(m[1])) : ageMs(dir) > 3 * 60 * 60 * 1000;', to: '    return true;', test: 'tests/siblings.test.js' },
+  { name: 'Cpp-HAR-042：起動のときに前の回の残りを片付けない', file: 'scripts/check-siblings.mjs',
+    from: '  const stale = staleSiblingDirs([...listed.keys(), ...inTmp], isAlive, ageMs);', to: '  const stale = [];', test: 'tests/siblings.test.js' },
   // 5-4（画面を比べて見つけた違い。ADR-106 の決定 13・14）
   { name: 'ADR-106：文のイベントに終わりの位置を残す（画面が文の全体を強調する）', file: 'src/engine/debugger.js',
     from: '    if (NO_END.has(node.type)) ev.end = null;\n', to: '', test: 'tests/engine-values.test.js' },

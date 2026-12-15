@@ -9,6 +9,25 @@
  * 一覧は比べる相手（base）ごと。相手が違う一覧は使わない（新しいタグを付けたら、次は空から始まる）
  */
 import { createHash } from 'node:crypto';
+import { basename } from 'node:path';
+
+/**
+ * 前の回が残した一時的な作業ツリー・ディレクトリ（Cpp-HAR-042 を写した。mutation-check の片付けと同じ形）。
+ * 名前に作ったプロセスの番号を入れ（jsl-siblings-<pid>-…）、その番号のプロセスがもういないものを返す。SIGKILL で止められると
+ * exit の片付けが動かず、兄弟のリポジトリに作業ツリーが登録されたまま残る。
+ * 番号のない古い名前（この直しの前の版が作ったもの）は、ほかのセッションの前の版が流している最中かもしれないので、
+ * 3 時間より古いものだけを返す
+ * @param {string[]} dirs 候補（/tmp の jsl-siblings-* と、各リポジトリの git worktree list の作業ツリー）
+ * @param {(pid: number) => boolean} alive
+ * @param {(dir: string) => number} ageMs 作ってからの時間（ミリ秒。分からなければ Infinity）
+ */
+export function staleSiblingDirs(dirs, alive, ageMs) {
+  return [...new Set(dirs)].filter(dir => {
+    const m = basename(dir).match(/^jsl-siblings-(?:(\d+)-)?/);
+    if (!m) return false;
+    return m[1] ? !alive(Number(m[1])) : ageMs(dir) > 3 * 60 * 60 * 1000;
+  });
+}
 
 export const sha = (s) => createHash('sha256').update(s ?? '').digest('hex');
 

@@ -17,11 +17,11 @@
  * 画面の作業ブランチでの git tag の前に、hook（.claude/hooks/commit-gate.py）が印を照らし合わせる。全部で 1 時間ほど
  */
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative, resolve } from 'node:path';
 import { hashOf, writeStamp } from './harness-stamp.mjs';
-import { acceptAll, addedOk, diffScenes, judge, parseArgs, splitSamples } from './lib/siblings.mjs';
+import { acceptAll, addedOk, diffScenes, judge, parseArgs, splitSamples, staleSiblingDirs } from './lib/siblings.mjs';
 
 const ROOT = resolve(new URL('..', import.meta.url).pathname);
 const PROJECTS = resolve(ROOT, '..');
@@ -54,9 +54,24 @@ console.log(`比べる相手：${BASE}（${git(JSV, 'rev-parse', '--short', BASE
 // 片付け（作業ツリー・配信のサーバー）は、抜けるときに必ず行う（Cpp-HAR-017・037）
 const cleanups = [];
 process.on('exit', () => { for (const f of cleanups.reverse()) try { f(); } catch { /* 消えていてもよい */ } });
-for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => process.exit(130));
+for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => process.exit(130));
+// 前の回が SIGKILL で止められて残した作業ツリー・ディレクトリを片付ける（Cpp-HAR-042。作業ツリーは兄弟のリポジトリにも作るので、それぞれを見る）
+{
+  const repos = [JSV, ...new Set(Object.values(SITES).map(s => s.repo))].filter(existsSync);
+  const listed = new Map();   // 作業ツリーの場所 → 登録しているリポジトリ
+  for (const repo of repos) for (const m of git(repo, 'worktree', 'list', '--porcelain').matchAll(/^worktree (.+)$/gm)) listed.set(m[1], repo);
+  const inTmp = readdirSync(tmpdir()).filter(n => n.startsWith('jsl-siblings-')).map(n => join(tmpdir(), n));
+  const isAlive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
+  const ageMs = (dir) => { try { return Date.now() - statSync(dir).mtimeMs; } catch { return Infinity; } };
+  const stale = staleSiblingDirs([...listed.keys(), ...inTmp], isAlive, ageMs);
+  for (const dir of stale) {
+    try { git(listed.get(dir) ?? JSV, 'worktree', 'remove', '--force', dir); } catch { rmSync(dir, { recursive: true, force: true }); }
+  }
+  for (const repo of repos) git(repo, 'worktree', 'prune');
+  if (stale.length) console.log(`前の回が残した作業ツリーを ${stale.length} 個片付けた（${stale.join('・')}）`);
+}
 const worktree = (repo, ref) => {
-  const dir = mkdtempSync(join(tmpdir(), 'jsl-siblings-'));
+  const dir = mkdtempSync(join(tmpdir(), `jsl-siblings-${process.pid}-`));
   git(repo, 'worktree', 'add', '--detach', dir, ref);
   cleanups.push(() => git(repo, 'worktree', 'remove', '--force', dir));
   return dir;
