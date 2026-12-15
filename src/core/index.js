@@ -16,5 +16,6 @@ export { Recorder, joinConsoleLines } from './recorder.js';
 export { SnapshotSharer, shareCallStack } from './snapshot-sharing.js';
 export { TrackingRecorder, TrackedMap, noteHeapWrite } from './write-tracking.js';
 export { FlowRecorder } from './flows.js';
+export { markOpaque, isOpaque } from './opaque.js';
 export { drive, Trampoline, isGenerator, CONTINUE, PAUSE } from './trampoline.js';
 export { TraceDebugger, ExecutionError, finalizePartialTrace, EMPTY_CATEGORIES } from './trace-debugger.js';

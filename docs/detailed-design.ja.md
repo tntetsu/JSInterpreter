@@ -53,6 +53,7 @@ src/
 │   ├── clone.js          deepClone, createCloner（言語ごとのクローン方法を hook で足せる）
 │   ├── scope.js          Scope（bindings・parent・kind・スナップショット）
 │   ├── recorder.js       Recorder, joinConsoleLines
+│   ├── opaque.js         markOpaque, isOpaque（中を調べてはいけない値の印：JS の Proxy）
 │   ├── trace-debugger.js TraceDebugger, ExecutionError, finalizePartialTrace
 │   └── core.test.js
 ├── lexer/
@@ -1261,9 +1262,9 @@ const e = event.end.column;        // 0-based 終端位置（exclusive）
 | `src/interpreter/interpreter.test.js` | Interpreter・Recorder | 55 |
 | `src/interpreter/debugger.test.js` | JSDebugger | 69 |
 | `src/interpreter/virtual-dom.test.js` | VirtualDOM | 58 |
-| `src/core/core.test.js` | 共通コア（別の言語の評価器から使う場合） | 50 |
+| `src/core/core.test.js` | 共通コア（別の言語の評価器から使う場合） | 54 |
 
-**合計: 324テスト**
+**合計: 328テスト**
 
 ### 9.2 デバッガーテストの方針
 

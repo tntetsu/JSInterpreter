@@ -54,3 +54,12 @@ Rust 版（RsVisualizer）を始める前に、写しを 5 つ目に増やさな
 - 駆動役の `isGenerator` は、`next` と `throw` を持つかでなく、**本物のジェネレーター（%GeneratorPrototype% を継ぐ物）か**で見分ける。
   値をホストの値そのもので持つ JS のエンジン（ADR-102 は JSInterpreter の `feature/js-lezer` のもの）で、利用者の `{ next() {}, throw() {} }` や自前のジェネレーターの物（同じブランチの ADR-104）を値として返すと、子の処理と取り違えて止まったため。
   評価器の処理はどの言語もジェネレーター関数で作るので、ほかの言語の振る舞いは変わらない。タグ `multilang-core-2026.12.06`
+
+## 追記（2026-12-15、JSInterpreter の feature/js-lezer。台帳 XR-060）
+
+- **中を調べてはいけない値の印**（`src/core/opaque.js` の `markOpaque`・`isOpaque`）を足した。JS のエンジンが `Proxy` を扱うため（ADR-107 は JSInterpreter の `feature/js-lezer` のもの）。
+  駆動役の `isGenerator` は値ごとにプロトタイプを見るので、値が Proxy だと利用者の罠 `getPrototypeOf` が本物より多く動き、取り消した Proxy では TypeError が評価器の中から出た。
+  素の JS には、罠を呼ばずに Proxy を見分ける方法がないので、Proxy を作る評価器が登録し、共通コアは WeakSet の `has` だけで先に除く（田中さんの決定。駆動役に言語ごとの判定を渡す案は、渡す所が多いので採らない）
+- 元の値のプロトタイプを見る所は 3 つで、どれも登録した値には触らない：`isGenerator`、`Recorder.exit` の `instanceof ReturnSignal`／`ThrowSignal`、`ExecutionError` の文面（登録した値は固定の文字列。ADR-015 の追記の「Proxy の罠だけは避けられない」は、登録した Proxy では避けられるようになった）
+- 変数の写し（`options.clone`）は、登録した値の代わりになる写しを言語の側で作る。`deepClone`・写しの共有は、登録した値を特別に扱わない
+- 登録しない言語（Python・Java・C/C++・Go）の振る舞いは変わらない

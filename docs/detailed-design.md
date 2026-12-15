@@ -53,6 +53,7 @@ src/
 │   ├── clone.js          deepClone, createCloner (per-language clone rules via a hook)
 │   ├── scope.js          Scope (bindings, parent, kind, snapshots)
 │   ├── recorder.js       Recorder, joinConsoleLines
+│   ├── opaque.js         markOpaque, isOpaque (values that must not be probed: JS Proxy)
 │   ├── trace-debugger.js TraceDebugger, ExecutionError, finalizePartialTrace
 │   └── core.test.js
 ├── lexer/
@@ -1261,9 +1262,9 @@ Variable snapshots are obtained via `getMergedVars(event)` (same logic as `rende
 | `src/interpreter/interpreter.test.js` | Interpreter / Recorder | 55 |
 | `src/interpreter/debugger.test.js` | JSDebugger | 69 |
 | `src/interpreter/virtual-dom.test.js` | VirtualDOM | 58 |
-| `src/core/core.test.js` | Shared core (used from another language's evaluator) | 50 |
+| `src/core/core.test.js` | Shared core (used from another language's evaluator) | 54 |
 
-**Total: 324 tests**
+**Total: 328 tests**
 
 ### 9.2 Debugger Test Policy
 

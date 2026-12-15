@@ -20,6 +20,7 @@
  *   value?:    any               — phase==='exit' のときの評価結果
  *   matchIdx:  number            — 対応する exit/enter のインデックス
  */
+import { isOpaque } from './opaque.js';
 
 /**
  * @typedef {Object} NodeCategories  humanStep の停止点の計算に使う、役割ごとの nodeType の一覧
@@ -43,7 +44,8 @@ const EMPTY_CATEGORIES = Object.freeze({
  * 評価器によっては利用者が投げた値そのもの（getter・toString を持つかもしれない）が来るので、
  * getter・toString・Symbol.toPrimitive は呼ばない：プロトタイプをたどって見つけた message が
  * 文字列のデータのプロパティならそれ、プリミティブは String、ほかのオブジェクトは固定の文字列（'[object Object]'・'[object Function]'）。
- * Proxy の罠（getPrototypeOf・getOwnPropertyDescriptor）だけは避けられない（素の JS では Proxy を見分けられない）。
+ * Proxy の罠（getPrototypeOf・getOwnPropertyDescriptor）は、評価器が中を調べてはいけない値として登録した Proxy（opaque.js）なら呼ばず、
+ * 固定の文字列にする。登録していない Proxy では避けられない（素の JS では Proxy を見分けられない）。
  * 本物と同じ文面（toString を呼ぶなど）が要る評価器は、部分トレースを整える前に、自分の中で作って message を上書きする。
  * @param {*} cause
  * @returns {string}
@@ -53,7 +55,7 @@ function causeMessage(cause) {
     return typeof cause === 'symbol' ? cause.toString() : String(cause);
   }
   try {
-    for (let p = cause; p !== null; p = Object.getPrototypeOf(p)) {
+    for (let p = isOpaque(cause) ? null : cause; p !== null; p = Object.getPrototypeOf(p)) {
       const d = Object.getOwnPropertyDescriptor(p, 'message');
       if (d) {
         if ('value' in d && typeof d.value === 'string') return d.value;
@@ -74,7 +76,8 @@ function causeMessage(cause) {
 class ExecutionError extends Error {
   constructor(cause, source, trace, ast, consoleLogs) {
     const rawMsg = causeMessage(cause);
-    super(cause instanceof RangeError && /call stack|too much recursion/i.test(rawMsg)
+    // instanceof は文面が合ったときだけ（登録した Proxy の罠を呼ばない。文面は固定の文字列なので合わない）
+    super(/call stack|too much recursion/i.test(rawMsg) && cause instanceof RangeError
       ? '関数の呼び出しが深くなりすぎたため停止しました（再帰が止まっていない可能性があります）'
       : rawMsg.replace(/^\[MaxSteps\]\s*/, ''));
     this.name             = 'ExecutionError';
