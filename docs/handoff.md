@@ -2,7 +2,7 @@
 
 この文書は、今の作業の状態だけを書く（過去の分は `docs/handoff-history.md` に移す。80 行まで）。
 
-## 0. 最新（2026-12-15。段階 7（機能の水準をそろえる。XR-060）をループで進めている。P7-001・002 は済み。Phase 6 は学期後）
+## 0. 最新（2026-12-15。段階 7（機能の水準をそろえる。XR-060）をループで進めている。P7-001〜003 は済み。Phase 6 は学期後）
 
 ### 今の状態
 
@@ -48,6 +48,9 @@
   途中で CppVisualizer に HAR-041（タグの一覧の形を、タグを作る形と取り違えない。台帳 XR-042）が増え、こちらにも写した（`commit-gate.py` の `tag_creates`。印は Cpp-HAR-041）
 - **P5-015 は済み**（12-08。ループ）：計算したプロパティ名（ToPropertyKey）を `host-errors.js` の `propertyKey`（toPrimitive の string。関数・クラスは表のソース）に。
   `o[f]`・`{ [g]: 1 }`・クラスの `[f]() {}`・分割代入・`delete o[f]`・`f in o`（`binaryOp` の `in`）も。例は `engine-eval.test.js`
+- **P7-003 は済み**（12-15。ループ）：README（英・日）の「扱えない構文」（`with`・`import`・`export`）・「扱えるようになったもの」（新しい節。例と出力）・「実行時の制限」（名前の表・仮の時計・ステップ・深さ）を新しいエンジンに合わせた。
+  `tests/docs.test.js` が、例をエンジンと本物で動かし、名前の表を `interpreter.js` の `UNSUPPORTED_*`・`BROWSER_GLOBALS` と照らす（B を足して表から名前を消したら README も直す）。
+  人のセッションで：台帳 XR-057 を済みに（ループは台帳を変えない）。README のほかの所（テスト数 324・Features・Architecture など）は master の写しのまま（マージのときに書き換える）
 - **P7-002 は済み**（12-15。ループ）：まだ用意していない名前を `UnsupportedError` に（`interpreter.js` の `UNSUPPORTED_GLOBALS`・`UNSUPPORTED_PROCESS`・`UNSUPPORTED_CONSOLE`）。
   本物にある名前はグローバルの物の「読むと投げる」getter（`typeof Proxy` も投げる。`in`・代入・同じ名前の宣言は本物どおり）、`document`・`window` の `typeof` は `'undefined'` のまま。決めたことは ADR-107 の A2。例は `engine-eval.test.js`。
   気づいた残り：`global`（Node の別名）・`navigator`・`WebAssembly`・`Blob`・`EventTarget` などは、まだ ReferenceError（表になかったので足していない）

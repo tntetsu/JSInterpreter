@@ -169,3 +169,79 @@ test('ハーネスの写しは、CppVisualizer の最新の HAR まで読んだ�
     const latest = Math.max(...readdirSync(CPP_HARNESS).map(f => Number(f.match(/^HAR-(\d+)/)?.[1] ?? 0)));
     assert.equal(Number(m[1]), latest, `CppVisualizer の HAR-${String(latest).padStart(3, '0')} まで読み、こちらに要るものを写してから印を上げる`);
   });
+
+// ── README の「扱えない構文」「実行時の制限」（P7-003。台帳 XR-057・ADR-107 の A3） ──
+// README の表の例を新しいエンジン（と本物の Node）で動かし、「まだ対応していません」の名前の一覧をエンジンの表（src/engine/interpreter.js）と照らす
+
+const READMES = [
+  { file: 'README.md', unsupported: '### Unsupported syntax', supported: '### Supported now', runtime: '### Runtime limitations' },
+  { file: 'README.ja.md', unsupported: '### 未対応の構文', supported: '### 扱えるようになったもの', runtime: '### ランタイムの制限' },
+];
+/** 見出し（の始まり）から次の見出しまでの、表の行（見出しの行と区切りの行を除く）をセルに分ける */
+const tableRows = (text, heading) => {
+  const start = text.indexOf(`\n${heading}`);
+  assert.ok(start >= 0, `見出し「${heading}」がない`);
+  const rest = text.slice(start + 1);
+  const end = rest.slice(1).search(/\n##/);
+  const lines = rest.slice(0, end < 0 ? undefined : end + 1).split('\n').filter(l => l.startsWith('|'));
+  return lines.slice(2).map(l => l.replace(/^\| | \|$/g, '').split(' | '));
+};
+/** コードのセル（`…` か `` … ``）の中身 */
+const codeOf = (cell) => {
+  const m = cell.match(/^`` (.*) ``$/) ?? cell.match(/^`([^`]*)`$/);
+  assert.ok(m, `コードのセルでない：${cell}`);
+  return m[1];
+};
+const namesOf = (cell) => [...cell.matchAll(/`([^`]+)`/g)].map(m => m[1]);
+/** エンジンの表（interpreter.js の配列・集合）の名前 */
+const engineNames = (name) => {
+  const m = read('src/engine/interpreter.js').match(new RegExp(`const ${name} = (?:new Set\\()?\\[([^\\]]*)\\]`));
+  assert.ok(m, `src/engine/interpreter.js に ${name} がない`);
+  return [...m[1].matchAll(/'([^']+)'/g)].map(x => x[1]);
+};
+
+test('README の「扱えない構文」の例は、本当に UnsupportedError（表の英語の文面・1 行目）で止まる。英語版と日本語版で例と文面が同じ', async () => {
+  const { runNext } = await import('./tools/next-js.js');
+  const [en, ja] = READMES.map(r => tableRows(read(r.file), r.unsupported).map(c => [codeOf(c[1]), codeOf(c[2])]));
+  assert.ok(en.length >= 3);
+  assert.deepEqual(ja, en);
+  for (const [src, message] of en) {
+    assert.deepEqual(runNext(src).error, { name: 'UnsupportedError', message, line: 1 }, src);
+  }
+});
+
+test('README の「扱えるようになったもの」の例は、新しいエンジンと本物の Node で、表の出力のとおりに動く', async () => {
+  const { runNext } = await import('./tools/next-js.js');
+  const { runNodeReal } = await import('./tools/node-oracle.js');
+  const [en, ja] = READMES.map(r => tableRows(read(r.file), r.supported).map(c => [codeOf(c[1]), c[2].split('<br>').map(codeOf)]));
+  assert.ok(en.length >= 10);
+  assert.deepEqual(ja, en);
+  for (const [src, expected] of en) {
+    const next = runNext(src);
+    assert.equal(next.error, null, src);
+    assert.deepEqual(next.logs.map(l => l.text), expected, src);
+    const real = runNodeReal(src);
+    assert.equal(real.error, null, src);
+    assert.deepEqual(real.logs.map(l => l.text), expected, `本物：${src}`);
+  }
+});
+
+test('README の「実行時の制限」の名前は、エンジンの「まだ対応していません」の表と同じで、本当に UnsupportedError で止まる', async () => {
+  const { runNext } = await import('./tools/next-js.js');
+  const { MAX_CALL_DEPTH, MAX_RECORDED_CALL_DEPTH } = await import('../src/engine/interpreter.js');
+  const [en, ja] = READMES.map(r => tableRows(read(r.file), r.runtime).map(c => namesOf(c[1])));
+  assert.deepEqual(ja, en);
+  const strip = (prefix, names) => names.map(n => { assert.ok(n.startsWith(prefix), n); return n.slice(prefix.length); });
+  assert.deepEqual(en[0], engineNames('UNSUPPORTED_GLOBALS'));
+  assert.deepEqual(strip('process.', en[1]), engineNames('UNSUPPORTED_PROCESS'));
+  assert.deepEqual(strip('console.', en[2]), engineNames('UNSUPPORTED_CONSOLE'));
+  assert.deepEqual(en[3], engineNames('BROWSER_GLOBALS'));
+  const stops = (src, what) => assert.deepEqual(runNext(src).error, { name: 'UnsupportedError', message: `${what} is not supported yet`, line: 1 }, src);
+  for (const n of [...en[0], ...en[1], ...en[3]]) stops(`${n};`, n);
+  for (const n of en[2]) stops(`${n}('t');`, n);
+  // 数（呼び出しの深さの上限）も、エンジンの値と同じ
+  for (const r of READMES) {
+    const text = read(r.file);
+    for (const n of [MAX_CALL_DEPTH, MAX_RECORDED_CALL_DEPTH]) assert.ok(text.includes(n.toLocaleString('en')), `${r.file} に ${n.toLocaleString('en')} がない`);
+  }
+});

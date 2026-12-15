@@ -311,28 +311,45 @@ npm run test:watch
 
 ### Unsupported syntax
 
-| Syntax | Status | Workaround |
-|--------|--------|------------|
-| Regex literals | `/pattern/` causes a lex error | `new RegExp('pattern')` works |
-| `switch` statement | Not implemented | Use `if/else if` |
-| Labeled statements | Not implemented | — |
-| `with` statement | Not implemented (deprecated) | — |
-| `function*` / `yield` | Parseable but not executable | — |
-| Tagged template literals | Not implemented | Plain template literals work |
-| `for await...of` | Not implemented | — |
+These are the limits of the new engine (`src/engine/`, branch `feature/js-lezer`). When it reaches syntax or a built-in it does not handle yet, it stops with `UnsupportedError` (`… is not supported yet`; the Japanese message is `… はまだ対応していません`). The program's own `try … catch` does not catch it. Everything below is checked against the engine by `tests/docs.test.js`.
+
+| Syntax | Example | Message |
+|--------|---------|---------|
+| `with` statement | `with ({ a: 1 }) { a; }` | `with statement is not supported yet` |
+| `import` declarations, `import()`, `import.meta` | `import x from './x.js';` | `import is not supported yet` |
+| `export` declarations | `export const a = 1;` | `export is not supported yet` |
+
+### Supported now (listed as unsupported in the master README)
+
+Each example runs on the new engine and on real Node with the same output (`tests/docs.test.js`).
+
+| Feature | Example | Output |
+|---------|---------|--------|
+| Regex literals | `console.log('a12b'.match(/\d+/)[0]);` | `12` |
+| `switch` statement | `switch (2) { case 1: console.log('one'); break; case 2: console.log('two'); break; }` | `two` |
+| Labeled statements | `let n = 0; outer: for (const i of [1, 2, 3]) { for (const j of [1, 2]) { if (j === 2) continue outer; n += i; } } console.log(n);` | `6` |
+| `function*` / `yield` | `function* g() { yield 1; yield 2; } console.log([...g()]);` | `[ 1, 2 ]` |
+| Tagged template literals | `` console.log(String.raw`a\n${1}`); `` | `a\n1` |
+| `for await...of` | `(async () => { for await (const x of [Promise.resolve(1)]) console.log(x); })();` | `1` |
+| `.then` / `.catch` / `.finally` | `Promise.reject(new Error('e')).catch(e => e.message).then(console.log).finally(() => console.log('end'));` | `e`<br>`end` |
+| Timers | `setTimeout(() => console.log('later'), 100); console.log('now');` | `now`<br>`later` |
+| Callbacks to built-in methods | `console.log([1, 2, 3].map(x => x * 2));` | `[ 2, 4, 6 ]` |
+| `arguments` | `function f() { return arguments.length; } console.log(f(1, 2));` | `2` |
+| `Reflect` | `console.log(Reflect.has({ a: 1 }, 'a'));` | `true` |
+| Strict and sloppy mode | `function f() { 'use strict'; return this; } function g() { return typeof this; } console.log(f(), g());` | `undefined object` |
 
 ### Runtime limitations
 
-| Limitation | Detail |
-|-----------|--------|
-| Native async I/O | `async/await` is simulated synchronously; `fetch`, `setTimeout`, etc. do not work |
-| Promise methods | `.then`, `.catch`, and `.finally` are not implemented; use `await` to get the value. Because `await` does not return control to the caller, output can appear in a different order from real JavaScript |
-| JSFunction as native callback | `[1,2,3].map(x => x*2)` does not work — native methods receive a JSFunction object, not a callable |
-| `arguments` object | Not supported inside functions; use rest parameters (`...args`) instead |
-| Recursion depth | Limited by the host JS engine's stack. Beyond about 150–210 nested guest calls (measured on Node.js 22), execution stops with a stack overflow (ADR-014) |
-| `WeakRef` / `Proxy` / `Reflect` | Not registered as globals (can be added if needed) |
-| Module system | `import/export` is parse-only; no file loading or module resolution |
-| Strict mode | Not supported. `"use strict";` is ignored and there is no strict/sloppy distinction. However, numeric literals with a leading zero (`010`, `08`) and octal escape sequences (`"\01"`) are syntax errors as in strict mode, for educational reasons ([ADR-012](docs/adr/ADR-012-strict-mode-numeric-literals.md)) |
+| Limitation | Names | Detail |
+|-----------|-------|--------|
+| Built-ins not provided yet | `eval`, `Function`, `fetch`, `require`, `module`, `exports`, `Intl`, `structuredClone`, `Proxy`, `WeakRef`, `FinalizationRegistry`, `Int8Array`, `Uint8Array`, `Uint8ClampedArray`, `Int16Array`, `Uint16Array`, `Int32Array`, `Uint32Array`, `Float32Array`, `Float64Array`, `BigInt64Array`, `BigUint64Array`, `ArrayBuffer`, `SharedArrayBuffer`, `Atomics`, `DataView`, `TextEncoder`, `TextDecoder`, `URL`, `URLSearchParams`, `atob`, `btoa`, `crypto`, `performance`, `AbortController`, `AbortSignal`, `Iterator`, `setImmediate`, `clearImmediate`, `Buffer` | Reading one (also `typeof` and `globalThis.X`) stops with `UnsupportedError` instead of `ReferenceError` ([ADR-107](docs/adr/ADR-107-feature-parity.md) A2). Declaring your own variable with the same name works as in Node |
+| `process` | `process.exit`, `process.exitCode`, `process.argv`, `process.argv0`, `process.execArgv`, `process.execPath`, `process.env`, `process.nextTick`, `process.platform`, `process.arch`, `process.version`, `process.versions`, `process.release`, `process.pid`, `process.ppid`, `process.title`, `process.cwd`, `process.chdir`, `process.hrtime`, `process.uptime`, `process.memoryUsage`, `process.cpuUsage`, `process.resourceUsage`, `process.kill`, `process.abort`, `process.umask`, `process.on`, `process.once`, `process.off`, `process.emit`, `process.emitWarning`, `process.stdin`, `process.stderr`, `process.config`, `process.features` | Only `process.stdout.write` is provided. The others stop with `UnsupportedError` |
+| `console` | `console.time`, `console.timeEnd`, `console.timeLog`, `console.trace` | `log`, `info`, `warn`, `error`, `debug`, `table`, `group`, `count`, `assert`, `dir` work as in Node |
+| Browser DOM | `document`, `window` | Node does not have them either. Reading one stops with `UnsupportedError`; `typeof document` is `'undefined'` as in Node |
+| Asynchronous I/O | — | Timers and promises run in the same order as Node on a virtual clock: `setTimeout` does not really wait ([ADR-105](docs/adr/ADR-105-async-await-and-jobs.md)). There is no real I/O (network, files, standard input) |
+| Infinite loops | — | Execution stops after 100,000 steps with `RangeError` ([differences.md](docs/differences.md) D-006) |
+| Recursion depth | — | 3,000 nested calls (1,000 when recording with `JSDebugger` or in the UI), then `RangeError: Maximum call stack size exceeded` (D-005) |
+| Printing an error | — | `console.log(error)` prints `[TypeError: …]` without the stack trace (D-014) |
 
 ## Documentation
 

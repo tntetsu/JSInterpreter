@@ -311,28 +311,45 @@ npm run test:watch
 
 ### 未対応の構文
 
-| 構文 | 状況 | 回避策 |
-|------|------|--------|
-| 正規表現リテラル | `/pattern/` 構文は字句解析エラー | `new RegExp('pattern')` は使用可 |
-| `switch` 文 | 未実装 | `if/else if` で代替 |
-| ラベル付き文 | `label:` 構文は未実装 | — |
-| `with` 文 | 未実装（非推奨構文） | — |
-| `function*` / `yield` | ジェネレーター構文は解析できるが実行不可 | — |
-| タグ付きテンプレートリテラル | `` tag`...` `` は未実装 | 通常のテンプレートリテラルは使用可 |
-| `for await...of` | 未実装 | — |
+新しいエンジン（`src/engine/`。ブランチ `feature/js-lezer`）の範囲です。まだ扱わない構文・組み込みに来ると、`UnsupportedError`（日本語は「… はまだ対応していません」、英語は `… is not supported yet`）で止まります。プログラムの `try … catch` では捕まえません。ここの表は、`tests/docs.test.js` がエンジンで動かして確かめています。
+
+| 構文 | 例 | 英語の文面 |
+|------|----|------------|
+| `with` 文 | `with ({ a: 1 }) { a; }` | `with statement is not supported yet` |
+| `import` の宣言・`import()`・`import.meta` | `import x from './x.js';` | `import is not supported yet` |
+| `export` の宣言 | `export const a = 1;` | `export is not supported yet` |
+
+### 扱えるようになったもの（master の README では未対応）
+
+どの例も、新しいエンジンと本物の Node で同じ出力になります（`tests/docs.test.js`）。
+
+| 機能 | 例 | 出力 |
+|------|----|------|
+| 正規表現リテラル | `console.log('a12b'.match(/\d+/)[0]);` | `12` |
+| `switch` 文 | `switch (2) { case 1: console.log('one'); break; case 2: console.log('two'); break; }` | `two` |
+| ラベル付き文 | `let n = 0; outer: for (const i of [1, 2, 3]) { for (const j of [1, 2]) { if (j === 2) continue outer; n += i; } } console.log(n);` | `6` |
+| `function*` / `yield` | `function* g() { yield 1; yield 2; } console.log([...g()]);` | `[ 1, 2 ]` |
+| タグ付きテンプレートリテラル | `` console.log(String.raw`a\n${1}`); `` | `a\n1` |
+| `for await...of` | `(async () => { for await (const x of [Promise.resolve(1)]) console.log(x); })();` | `1` |
+| `.then`・`.catch`・`.finally` | `Promise.reject(new Error('e')).catch(e => e.message).then(console.log).finally(() => console.log('end'));` | `e`<br>`end` |
+| タイマー | `setTimeout(() => console.log('later'), 100); console.log('now');` | `now`<br>`later` |
+| 組み込みのメソッドに渡すコールバック | `console.log([1, 2, 3].map(x => x * 2));` | `[ 2, 4, 6 ]` |
+| `arguments` | `function f() { return arguments.length; } console.log(f(1, 2));` | `2` |
+| `Reflect` | `console.log(Reflect.has({ a: 1 }, 'a'));` | `true` |
+| strict モードと strict でないモード | `function f() { 'use strict'; return this; } function g() { return typeof this; } console.log(f(), g());` | `undefined object` |
 
 ### ランタイムの制限
 
-| 制限 | 内容 |
-|------|------|
-| ネイティブ async I/O | `async/await` は同期的にシミュレーションするため、`fetch`・`setTimeout` など本物の非同期 I/O は動作しない |
-| Promise のメソッド | `.then`・`.catch`・`.finally` は未実装。値は `await` で取り出す。また `await` で呼び出し元に戻らないため、本物の JavaScript と出力の順番が変わることがある |
-| ネイティブメソッドへの JSFunction 渡し | `[1,2,3].map(x => x*2)` のような、ネイティブ配列/オブジェクトメソッドにインタープリター内関数を渡す呼び出しは動作しない（コールバックが JSFunction オブジェクトになるため） |
-| `arguments` オブジェクト | 関数内の `arguments` は未定義。レスト引数（`...args`）で代替 |
-| 再帰の深さ | ホストの JS エンジンのスタックの大きさで決まる。ゲストの呼び出しで約 150〜210 段（Node.js 22 で計測）を超えるとスタックオーバーフローで止まる（ADR-014） |
-| `WeakRef` / `Proxy` / `Reflect` | グローバルに未登録（必要に応じて追加可能） |
-| モジュール | `import/export` は構文解析のみ（ファイル読み込み・モジュール解決は行わない） |
-| strict モード | 非対応。`"use strict";` は無視され、strict モードと非 strict モードの区別をしない。ただし 0 で始まる数値リテラル（`010`・`08`）と 8 進数エスケープ（`"\01"`）は、非 strict モードでも strict モードと同じく構文エラーにする（教育目的。[ADR-012](docs/adr/ADR-012-strict-mode-numeric-literals.md)） |
+| 制限 | 名前 | 内容 |
+|------|------|------|
+| まだ用意していない組み込み | `eval`, `Function`, `fetch`, `require`, `module`, `exports`, `Intl`, `structuredClone`, `Proxy`, `WeakRef`, `FinalizationRegistry`, `Int8Array`, `Uint8Array`, `Uint8ClampedArray`, `Int16Array`, `Uint16Array`, `Int32Array`, `Uint32Array`, `Float32Array`, `Float64Array`, `BigInt64Array`, `BigUint64Array`, `ArrayBuffer`, `SharedArrayBuffer`, `Atomics`, `DataView`, `TextEncoder`, `TextDecoder`, `URL`, `URLSearchParams`, `atob`, `btoa`, `crypto`, `performance`, `AbortController`, `AbortSignal`, `Iterator`, `setImmediate`, `clearImmediate`, `Buffer` | 読むと（`typeof`・`globalThis.X` も）`ReferenceError` ではなく `UnsupportedError` で止まる（[ADR-107](docs/adr/ADR-107-feature-parity.md) の A2）。同じ名前の変数を自分で宣言するのは本物と同じく使える |
+| `process` | `process.exit`, `process.exitCode`, `process.argv`, `process.argv0`, `process.execArgv`, `process.execPath`, `process.env`, `process.nextTick`, `process.platform`, `process.arch`, `process.version`, `process.versions`, `process.release`, `process.pid`, `process.ppid`, `process.title`, `process.cwd`, `process.chdir`, `process.hrtime`, `process.uptime`, `process.memoryUsage`, `process.cpuUsage`, `process.resourceUsage`, `process.kill`, `process.abort`, `process.umask`, `process.on`, `process.once`, `process.off`, `process.emit`, `process.emitWarning`, `process.stdin`, `process.stderr`, `process.config`, `process.features` | 用意しているのは `process.stdout.write` だけ。ほかは `UnsupportedError` で止まる |
+| `console` | `console.time`, `console.timeEnd`, `console.timeLog`, `console.trace` | `log`・`info`・`warn`・`error`・`debug`・`table`・`group`・`count`・`assert`・`dir` は本物と同じに動く |
+| ブラウザの DOM | `document`, `window` | 本物の Node にもない。読むと `UnsupportedError` で止まる。`typeof document` は本物と同じく `'undefined'` |
+| 非同期の入出力 | — | タイマーと Promise は、仮の時計で本物と同じ順に動く（`setTimeout` は本当には待たない。[ADR-105](docs/adr/ADR-105-async-await-and-jobs.md)）。本物の入出力（ネットワーク・ファイル・標準入力）はない |
+| 終わらないプログラム | — | 10 万ステップで `RangeError` で止める（[differences.md](docs/differences.md) の D-006） |
+| 再帰の深さ | — | 呼び出しが 3,000 段（`JSDebugger`・画面で記録するときは 1,000 段）を超えると `RangeError: Maximum call stack size exceeded`（D-005） |
+| 例外の表示 | — | `console.log(error)` は `[TypeError: …]` と書き、呼び出しの場所（stack）は書かない（D-014） |
 
 ## ドキュメント
 
