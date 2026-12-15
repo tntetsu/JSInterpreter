@@ -104,6 +104,7 @@ HAR と分けて `docs/loops/LOOP-NNN-*.md` に記録する（GoVisualizer と�
 
 - [LOOP-001](LOOP-001-stale-stamp-after-fix.md)：落ちた確認だけを流し直し、通っていた確認の印が古いまま、済みの回が人に返った
 - [LOOP-002](LOOP-002-outside-script-wrote-ledger.md)：外のスクリプトを `node` で動かし、台帳の一覧を書き換えた
+- [LOOP-003](LOOP-003-heredoc-data-read-as-command.md)：heredoc でテストに書き足したコメント（`// ──`）を、外のスクリプトを動かすコマンドと読んで止めた
 
 ## 9. 比べるために残すもの
 

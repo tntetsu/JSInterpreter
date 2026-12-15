@@ -70,8 +70,22 @@ def guarded_of_path(path, cwd):
     return f"このリポジトリの外（{p}）"
 
 
+# heredoc の中身をコマンドとして動かすもの（bash <<EOF … EOF）。これに渡す heredoc の中身は除かない
+SHELLS = ("bash", "sh", "zsh")
+
+
+def without_data_heredocs(command):
+    """heredoc の中身（cat >> x <<'EOF' … EOF の、ファイルに書くデータ）を除く（LOOP-003。0064 の回が、テストの中のコメント「// ──」を
+    「外のスクリプト // を動かす」と読んで 2 回止めた）。シェルに渡す heredoc があれば、中身はコマンドなので、何も除かない"""
+    for line in command.split("\n"):
+        if re.search(r"<<-?\s*['\"]?[A-Za-z_]", line) and any(
+                os.path.basename(w) in SHELLS for w in re.split(r"[\s;&|()]+", line.split("<<")[0]) if w):
+            return command
+    return load_protect().strip_heredocs(command)
+
+
 def command_words(command):
-    for seg in load_protect().split_segments(command):   # 引用符の中では区切らない（HAR-010）
+    for seg in load_protect().split_segments(without_data_heredocs(command)):   # 引用符の中では区切らない（HAR-010）
         try:
             words = shlex.split(seg)
         except ValueError:

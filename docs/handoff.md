@@ -62,7 +62,7 @@
 
 0. **台帳 XR-060（機能の水準をそろえる）は、ループで回す所**（12-15）。開発でよく使う書き方 約 90 本を本物の Node と比べ、田中さんが範囲を決めた（[ADR-107](adr/ADR-107-feature-parity.md)：A 直す → B 足す、C は「まだ対応していません」のまま、標準入力は `fs.readFileSync` と `readline` の両方）。
    項目は [progress.md](progress.md) の P7-001〜013（段階 7。[development-plan.md](development-plan.md) の 4 節）。**ループの起動は田中さん**（`node scripts/loop.mjs`）。
-   ループの後に人のセッションですること：画面の入力欄（`../JSVisualizer-multilang` の JS のプロファイルに `supportsInput`）、インタープリター単体の Release・公開、台帳 XR-050・057・060 と比較表を直す
+   **1 回目の起動（12-15）**：P7-001〜003 は済み（記録 0062〜0064）。0064 で hook が heredoc の中のコメントを外のスクリプトと読み違えて人に返した。hook を直した（[LOOP-003](loops/LOOP-003-heredoc-data-read-as-command.md)）。次は P7-004 から。ループの後に人のセッションですること：画面の入力欄（`../JSVisualizer-multilang` の JS のプロファイルに `supportsInput`）、インタープリター単体の Release・公開、台帳 XR-050・057・060 と比較表を直す
 1. **Phase 6（違いを選ぶ・マージ）は学期後（2027-02〜）**。田中さんが違いの一覧から 1 件ずつ選ぶ（台帳 XR-001）
 2. ループの項目はすべて済み（P5-001〜016）。**残りは問題が出たときに対応する**（12-08、田中さんがクローズ）：message が getter の Error を投げたときの画面の文面（`[object Object]`）、
    ネイティブが同じコールバックを何度も呼ぶとき本体の最初の文に止まるのは 1 回目だけ（共通コアの humanStep の制限）、本物の側（V8）の await の後の止まり方の癖（記録 0056）

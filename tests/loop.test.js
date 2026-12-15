@@ -341,6 +341,20 @@ test('ループの hook：リポジトリの外のスクリプトを動かすの
   }
 });
 
+test('ループの hook：heredoc でファイルに書くデータの中の行を、コマンドと読まない。シェルに渡す heredoc の中身は読む（LOOP-003）', () => {
+  // 0064 の回が実際に流した形（テストのコメント「// ──」を、外のスクリプト // を動かすと読んで止めた）
+  const real = "cat >> tests/docs.test.js <<'EOF'\n\n// ── README の「扱えない構文」\n/** 見出し */\nconst a = 1;\nEOF\nnode --test --test-name-pattern=\"README\" tests/docs.test.js";
+  for (const c of [real, "cat > /tmp/claude-1/x.mjs <<EOF\n/home/x/CppVisualizer/scripts/a.sh\nnode /home/x/agentic-coding-notes/cross-repo/index.mjs\nEOF",
+    "python3 - <<'PY'\nprint(1)\nPY"]) {
+    assert.equal(sh(c), null, c);
+  }
+  // シェルに渡す heredoc の中身はコマンド。heredoc の後のコマンド・書く先は今までどおり読む
+  for (const c of ["bash <<'EOF'\nnode /home/x/agentic-coding-notes/cross-repo/index.mjs\nEOF", "cd /tmp && sh <<EOF\n/home/x/CppVisualizer/scripts/a.sh\nEOF",
+    "cat > /tmp/claude-1/x <<'EOF'\nx\nEOF\nnode /home/x/agentic-coding-notes/cross-repo/index.mjs", "cat > ../agentic-coding-notes/cross-repo/XR-099.md <<'EOF'\nx\nEOF"]) {
+    assert.equal(sh(c), 'deny', c);
+  }
+});
+
 test('ループの hook：確認を run_in_background で流すのを止め、前景なら通す。人とのセッションでは止めない（GoVisualizer の LOOP-001）', () => {
   const bg = (command, env) => guard('Bash', { command, run_in_background: true }, env);
   // 0078 の回が実際に流した形
