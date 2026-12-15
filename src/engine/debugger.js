@@ -86,6 +86,24 @@ const { apply } = Reflect;
 const mapForEach = Map.prototype.forEach, mapSet = Map.prototype.set, mapHas = Map.prototype.has, mapClear = Map.prototype.clear;
 const setForEach = Set.prototype.forEach, setAdd = Set.prototype.add, setHas = Set.prototype.has, setClear = Set.prototype.clear;
 const dateGetTime = Date.prototype.getTime;
+/** 型付き配列・ArrayBuffer・DataView を読む組み込みのゲッター（利用者の差し替え・ゲッターを動かさない。P7-006） */
+const TYPED_PROTO = Object.getPrototypeOf(Uint8Array.prototype);
+const typedArrayTag = getOwnGetter(TYPED_PROTO, Symbol.toStringTag);
+const typedBuffer = getOwnGetter(TYPED_PROTO, 'buffer');
+const typedByteOffset = getOwnGetter(TYPED_PROTO, 'byteOffset');
+const typedLength = getOwnGetter(TYPED_PROTO, 'length');
+const bufferByteLength = getOwnGetter(ArrayBuffer.prototype, 'byteLength');
+const bufferSlice = ArrayBuffer.prototype.slice;
+const viewBuffer = getOwnGetter(DataView.prototype, 'buffer');
+const viewByteOffset = getOwnGetter(DataView.prototype, 'byteOffset');
+const viewByteLength = getOwnGetter(DataView.prototype, 'byteLength');
+const TYPED_ARRAYS = Object.fromEntries([Int8Array, Uint8Array, Uint8ClampedArray, Int16Array, Uint16Array, Int32Array, Uint32Array,
+  Float32Array, Float64Array, BigInt64Array, BigUint64Array].map(C => [C.name, C]));
+/** 型付き配列の要素の名前（'0'・'12'。要素は写すときに作り直すので、自分の欄としては写さない） */
+const CANONICAL_INDEX = /^(0|[1-9]\d*)$/;
+function getOwnGetter(obj, key) {
+  return Object.getOwnPropertyDescriptor(obj, key).get;
+}
 
 /** 中身を本当に持っているか（プロトタイプだけを借りた偽物・Symbol.toStringTag の書き換えに惑わされない） */
 function hasSlot(method, val, ...args) {
@@ -145,11 +163,24 @@ function cloneHostCollection(val, clone, seen) {
   } else if (hasSlot(dateGetTime, val)) {
     c = new Date(apply(dateGetTime, val, []));
     seen.set(val, c);
+  } else if (apply(typedArrayTag, val, []) !== undefined) {
+    // 型付き配列：元の ArrayBuffer の写しの上に、同じ種類・同じ位置で作る（同じ ArrayBuffer を見る型付き配列・DataView は、写しでも同じ写しを見る。P7-006）
+    const Ctor = TYPED_ARRAYS[apply(typedArrayTag, val, [])];
+    c = new Ctor(clone(apply(typedBuffer, val, [])), apply(typedByteOffset, val, []), apply(typedLength, val, []));
+    seen.set(val, c);
+  } else if (hasSlot(bufferByteLength, val)) {
+    // ArrayBuffer：中身のバイトを写す（切り離した物は空の写し）
+    try { c = apply(bufferSlice, val, [0]); } catch { c = new ArrayBuffer(0); }
+    seen.set(val, c);
+  } else if (hasSlot(viewByteLength, val)) {
+    c = new DataView(clone(apply(viewBuffer, val, [])), apply(viewByteOffset, val, []), apply(viewByteLength, val, []));
+    seen.set(val, c);
   } else {
     return undefined;
   }
   Object.setPrototypeOf(c, Object.getPrototypeOf(val));
-  for (const k of Object.keys(val)) c[k] = copyProperty(val, k, clone);
+  const indexed = ArrayBuffer.isView(c) && !(c instanceof DataView);
+  for (const k of Object.keys(val)) if (!indexed || !CANONICAL_INDEX.test(k)) c[k] = copyProperty(val, k, clone);
   seen.delete(val);   // 写している間だけ seen に置く（中から自分を指す循環のため）
   if (!copies) hostCopies.set(seen, copies = new Map());
   copies.set(val, c);

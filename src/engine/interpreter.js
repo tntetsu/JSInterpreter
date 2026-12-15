@@ -111,9 +111,7 @@ const SHORT = Symbol('short-circuit');
 const UNSUPPORTED_GLOBALS = [
   'eval', 'Function', 'fetch', 'require', 'module', 'exports',
   'Proxy', 'WeakRef', 'FinalizationRegistry',
-  'Int8Array', 'Uint8Array', 'Uint8ClampedArray', 'Int16Array', 'Uint16Array', 'Int32Array', 'Uint32Array',
-  'Float32Array', 'Float64Array', 'BigInt64Array', 'BigUint64Array', 'ArrayBuffer', 'SharedArrayBuffer', 'Atomics', 'DataView',
-  'TextEncoder', 'TextDecoder', 'URL', 'URLSearchParams', 'atob', 'btoa', 'crypto', 'performance',
+  'SharedArrayBuffer', 'Atomics', 'URL', 'URLSearchParams', 'atob', 'btoa', 'crypto', 'performance',
   'AbortController', 'AbortSignal', 'Iterator', 'setImmediate', 'clearImmediate', 'Buffer'];
 
 /** 本物の Node にもない、ブラウザの名前（読むと JSUnsupportedError。typeof は本物と同じ 'undefined'） */
@@ -141,7 +139,11 @@ function defineUnsupported(obj, names, prefix, onSet) {
 /** ホストからそのまま渡す組み込み */
 const HOST_GLOBALS = ['Object', 'Array', 'String', 'Number', 'Boolean', 'Symbol', 'BigInt', 'Math', 'JSON', 'Date', 'RegExp',
   'Map', 'Set', 'WeakMap', 'WeakSet', 'Error', 'TypeError', 'RangeError', 'ReferenceError', 'SyntaxError', 'EvalError', 'URIError', 'AggregateError',
-  'DOMException', 'parseInt', 'parseFloat', 'isNaN', 'isFinite', 'encodeURIComponent', 'decodeURIComponent', 'encodeURI', 'decodeURI', 'Reflect',
+  'DOMException',
+  // 型付き配列・ArrayBuffer・DataView・TextEncoder・TextDecoder（ADR-107 の B3・P7-006。コールバックは配列と同じく入れ子の drive で動かす）
+  'Int8Array', 'Uint8Array', 'Uint8ClampedArray', 'Int16Array', 'Uint16Array', 'Int32Array', 'Uint32Array',
+  'Float32Array', 'Float64Array', 'BigInt64Array', 'BigUint64Array', 'ArrayBuffer', 'DataView', 'TextEncoder', 'TextDecoder',
+  'parseInt', 'parseFloat', 'isNaN', 'isFinite', 'encodeURIComponent', 'decodeURIComponent', 'encodeURI', 'decodeURI', 'Reflect',
   'NaN', 'Infinity', 'undefined'];
 
 const ERROR_CTORS = new Set([Error, TypeError, RangeError, ReferenceError, SyntaxError, EvalError, URIError, AggregateError]);

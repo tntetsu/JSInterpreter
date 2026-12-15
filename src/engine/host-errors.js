@@ -501,6 +501,8 @@ export function hostErrorJa(e) {
     [/^Cannot convert a Symbol value to a (number|string)/, 'Symbol の値は、数や文字列にできません'],
     [/^Cannot convert undefined or null to object/, 'undefined・null は、オブジェクトとして使えません'],
     [/digits argument must be between/, '桁の数が、使える範囲の外です'],
+    [/^Invalid typed array length/, '型付き配列の長さは 0 以上の整数にします（ArrayBuffer に収まる長さ）'],
+    [/^Offset is outside the bounds of the DataView/, 'DataView の範囲の外を読み書きしようとしました'],
     [/is not a function/, '関数ではない値を、関数として呼び出しました'],
   ];
   for (const [re, ja] of table) if (re.test(m)) return ja;

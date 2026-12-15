@@ -395,3 +395,41 @@ new B();
   assert.deepEqual(Object.keys(afterSuper.frameEnvs.at(-1)), ['this', 'k']);
   assert.equal(afterSuper.frameEnvs.at(-1).this.x, 1);
 });
+
+test('型付き配列・ArrayBuffer・DataView の写しは、そのときの中身の写し（同じ ArrayBuffer を見る物は写しでも同じ物を見る）。describeValue は object（P7-006）', () => {
+  const src = [
+    'const b = new ArrayBuffer(4); const u = new Uint8Array(b, 1, 2); const dv = new DataView(b, 2); const big = new BigInt64Array([5n]);',
+    'u.tag = [1];',
+    'u[0] = 7;',
+    'dv.setUint8(1, 9);',
+    'class Bytes extends Uint16Array {} const own = new Bytes(2); const enc = new TextEncoder();',
+    'let end = 0;',
+  ].join('\n');
+  const before = (line) => globalsBefore(JSDebugger, src, line).vars;
+  const at3 = before(3);
+  assert.deepEqual([...new Uint8Array(at3.b)], [0, 0, 0, 0]);
+  assert.deepEqual(at3.u.tag, [1], '自分の欄も写す');
+  const g = before(6);
+  assert.deepEqual([...new Uint8Array(g.b)], [0, 7, 0, 9]);
+  assert.ok(g.u instanceof Uint8Array && g.u.buffer === g.b && g.dv.buffer === g.b, '同じ ArrayBuffer を見る');
+  assert.deepEqual([g.u.byteOffset, g.u.length, g.dv.byteOffset, g.dv.byteLength], [1, 2, 2, 2]);
+  assert.deepEqual([...g.u], [7, 0]);
+  assert.deepEqual(Object.keys(g.u), ['0', '1', 'tag'], '要素は自分の欄として写し直さない');
+  assert.deepEqual([...g.big], [5n]);
+  assert.equal(at3.u === g.u, false, '前の写しは変わらない');
+  assert.deepEqual([...at3.u], [0, 0]);
+  assert.deepEqual(describeValue(g.u), { type: 'object', className: 'Uint8Array' });
+  assert.deepEqual(describeValue(g.b), { type: 'object', className: 'ArrayBuffer' });
+  assert.deepEqual(describeValue(g.dv), { type: 'object', className: 'DataView' });
+  const g3 = globalsBefore(JSDebugger, src + '\nlet z = 1;', 7).vars;
+  assert.ok(Object.getPrototypeOf(g3.own).constructor.name === 'Bytes', '継いだクラスのプロトタイプも写す');
+  assert.deepEqual(describeValue(g3.own), { type: 'object', className: 'Bytes' });
+  assert.deepEqual(describeValue(g3.enc), { type: 'object', className: 'TextEncoder' });
+});
+
+test('型付き配列・DataView の組み込みの例外は、日本語の説明を持つ（P7-006）', () => {
+  const ja = (src) => { try { new JSDebugger(src); } catch (e) { return e.messageJa; } return null; };
+  assert.equal(ja('new Uint8Array(-1);'), '型付き配列の長さは 0 以上の整数にします（ArrayBuffer に収まる長さ）');
+  assert.equal(ja('new Uint8Array(new ArrayBuffer(2), 0, 4);'), '型付き配列の長さは 0 以上の整数にします（ArrayBuffer に収まる長さ）');
+  assert.equal(ja('new DataView(new ArrayBuffer(1)).getInt16(0);'), 'DataView の範囲の外を読み書きしようとしました');
+});

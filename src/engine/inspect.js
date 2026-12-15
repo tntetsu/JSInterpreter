@@ -213,6 +213,27 @@ function formatRaw(ctx, v, recurseTimes) {
     keys = keys.filter(k => !isIndex(k, v.length));
     if (v.length === 0 && empty()) return `${braces[0]}]`;
     formatter = formatArray;
+  } else if (typedArrayTag(v) !== undefined) {
+    // 型付き配列（Node の formatTypedArray）：Uint8Array(3) [ 1, 2, 44 ]。数でない欄（sub.x など）は後ろに書く
+    const size = TYPED_LENGTH(v);
+    braces = [`${getPrefix(ctor, tag, ctor === null ? typedArrayTag(v) : '', `(${size})`)}[`, ']'];
+    keys = keys.filter(k => !isIndex(k, size));
+    if (size === 0 && empty()) return `${braces[0]}]`;
+    formatter = formatTypedArray;
+  } else if (isArrayBuffer(v)) {
+    // ArrayBuffer（Node の formatArrayBuffer）：ArrayBuffer { [Uint8Contents]: <00 ff>, [byteLength]: 2 }
+    braces = [`${getPrefix(ctor, tag, 'ArrayBuffer')}{`, '}'];
+    formatter = formatArrayBuffer;
+  } else if (isDataView(v)) {
+    braces = [`${getPrefix(ctor, tag, 'DataView')}{`, '}'];
+    formatter = formatDataView;
+  } else if (isInstance(v, TextEncoder)) {
+    // Node の TextEncoder の書き方（[util.inspect.custom]）は、constructor の名前を付けない { encoding: 'utf-8' }
+    return formatValue(ctx, { encoding: v.encoding }, recurseTimes);
+  } else if (isInstance(v, TextDecoder)) {
+    // Node の TextDecoder の書き方：「constructor の名前 { encoding, fatal, ignoreBOM }」（中は既定の深さで書き直す）
+    const name = constructorName(v) ?? 'TextDecoder';
+    return `${name} ${inspect({ encoding: v.encoding, fatal: v.fatal, ignoreBOM: v.ignoreBOM })}`;
   } else if (v instanceof Map || v instanceof Set) {
     const isMap = v instanceof Map;
     braces = [`${getPrefix(ctor, tag, isMap ? 'Map' : 'Set', `(${v.size})`)}{`, '}'];
@@ -257,7 +278,7 @@ function formatRaw(ctx, v, recurseTimes) {
     const name = getPrefix(ctor, tag, fallback).slice(0, -1);
     return ctor !== null ? `[${name}]` : name;
   }
-  const isArrayLike = formatter === formatArray;
+  const isArrayLike = formatter === formatArray || formatter === formatTypedArray;
   recurseTimes += 1;
   ctx.seen.push(v);
   ctx.currentDepth = recurseTimes;
@@ -321,6 +342,44 @@ function formatArray(ctx, v, recurseTimes) {
   const remaining = len - i + holes;
   if (remaining > 0) out.push(remainingText(remaining));
   return out;
+}
+
+/** 型付き配列の種類の名前（Uint8Array など。型付き配列でなければ undefined。ゲッターは組み込みのもの） */
+const TYPED_TAG = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(Uint8Array.prototype), Symbol.toStringTag).get;
+const typedArrayTag = (v) => TYPED_TAG.call(v);
+const TYPED_LENGTH = (v) => Reflect.apply(Object.getOwnPropertyDescriptor(Object.getPrototypeOf(Uint8Array.prototype), 'length').get, v, []);
+const AB_BYTE_LENGTH = Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, 'byteLength').get;
+const DV_BYTE_LENGTH = Object.getOwnPropertyDescriptor(DataView.prototype, 'byteLength').get;
+const hasGetter = (getter, v) => { try { getter.call(v); return true; } catch { return false; } };
+const isArrayBuffer = (v) => hasGetter(AB_BYTE_LENGTH, v);
+const isDataView = (v) => hasGetter(DV_BYTE_LENGTH, v);
+
+/** 型付き配列の要素（maxArrayLength まで。数は formatPrimitive。残りは「... n more items」） */
+function formatTypedArray(ctx, v) {
+  const len = TYPED_LENGTH(v);
+  const max = Math.min(Math.max(0, ctx.maxArrayLength), len);
+  const out = [];
+  for (let i = 0; i < max; i++) out.push(formatPrimitive(v[i]));
+  if (len > max) out.push(remainingText(len - max));
+  return out;
+}
+
+/** ArrayBuffer の中身（16 進の 2 桁ずつ。maxArrayLength バイトまで）と [byteLength] */
+function formatArrayBuffer(ctx, v) {
+  const bytes = new Uint8Array(v);
+  const shown = Math.min(Math.max(0, ctx.maxArrayLength), bytes.length);
+  let str = Array.from(bytes.subarray(0, shown), b => b.toString(16).padStart(2, '0')).join(' ');
+  const remaining = bytes.length - shown;
+  if (remaining > 0) str += ` ... ${remaining} more byte${remaining > 1 ? 's' : ''}`;
+  return [`[Uint8Contents]: <${str}>`, `[byteLength]: ${formatPrimitive(AB_BYTE_LENGTH.call(v))}`];
+}
+
+/** DataView の [byteLength]・[byteOffset]・[buffer] */
+function formatDataView(ctx, v, recurseTimes) {
+  ctx.indentationLvl += 2;
+  const buffer = formatValue(ctx, v.buffer, recurseTimes);
+  ctx.indentationLvl -= 2;
+  return [`[byteLength]: ${formatPrimitive(v.byteLength)}`, `[byteOffset]: ${formatPrimitive(v.byteOffset)}`, `[buffer]: ${buffer}`];
 }
 
 const remainingText = (n) => `... ${n} more item${n > 1 ? 's' : ''}`;

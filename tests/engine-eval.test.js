@@ -519,7 +519,7 @@ test('まだ用意していない名前（ADR-107 の A2。P7-002）：Reference
     assert.deepEqual(r.error, { name: 'UnsupportedError', message: `${what} is not supported yet`, line }, src);
   };
   // 背景の表の名前（本物の Node にはある）。typeof・globalThis.X・分割代入・try … catch の中も
-  for (const name of ['Proxy', 'WeakRef', 'FinalizationRegistry', 'Uint8Array', 'BigInt64Array', 'ArrayBuffer', 'DataView', 'TextEncoder',
+  for (const name of ['Proxy', 'WeakRef', 'FinalizationRegistry',
     'URL', 'URLSearchParams', 'atob', 'btoa', 'crypto', 'performance', 'AbortController', 'Iterator', 'setImmediate', 'Buffer',
     'SharedArrayBuffer', 'Atomics', 'eval', 'require']) {
     unsupported(`let a = 1;\n${name};`, name, 2);
@@ -2167,4 +2167,68 @@ test('P7-005：Intl.DateTimeFormat の format()・formatToParts() に日時を�
   // 実行ごとに別の Intl（利用者が足したプロパティは次の実行に残らない）
   assert.deepEqual(runNext("Intl.mine = 1; Intl.DateTimeFormat.mine = 2; console.log(Intl.mine, Intl.DateTimeFormat.mine);").logs.map((l) => l.text), ['1 2']);
   assert.deepEqual(runNext('console.log(Intl.mine, Intl.DateTimeFormat.mine, globalThis.Intl.mine);').logs.map((l) => l.text), ['undefined undefined undefined']);
+});
+
+compareTest('P7-006：型付き配列・ArrayBuffer・DataView・TextEncoder・TextDecoder（書き方・コールバック・例外）', (same) => {
+  const t = 'const t = (f) => { try { console.log(f()); } catch (e) { console.log(e.constructor.name, e.message); } };\n';
+  // console.log の書き方（長さ・グループ・BigInt・入れ子・自分の欄・空・継いだクラス）
+  same([
+    'const u = new Uint8Array([1, 2, 300]);',
+    'console.log(u, [u], { u });',
+    'console.log(new Float64Array(2), new BigInt64Array([1n, -2n]), new BigUint64Array(1), new Float32Array([1.5, -0]));',
+    'console.log(new Int16Array(30).map((x, i) => i * 3));',
+    'console.log(new Uint8Array(200));',
+    'const sub = u.subarray(1); sub.x = 1; console.log(sub);',
+    'console.log(new Uint8Array(0), new ArrayBuffer(0), new Int8Array([-1]), new Uint8ClampedArray([300, -5]), new Uint16Array(1), new Int32Array(1), new Uint32Array([-1]));',
+    'class B extends Uint8Array {} console.log(new B(2), new B(0));',
+    'console.log(String(u), `${new Float32Array([1.5, 0.1])}`, Object.prototype.toString.call(u), typeof Uint8Array, u.length, u.BYTES_PER_ELEMENT);',
+    'console.log({ a: { b: { c: { d: new Uint8Array(2) } } } });',
+  ].join('\n'));
+  // ArrayBuffer・DataView
+  same([
+    'const buf = new ArrayBuffer(4); console.log(buf);',
+    'const dv = new DataView(buf, 1); dv.setUint8(0, 255); dv.setInt16(1, -2); console.log(dv, dv.getInt16(1), dv.getUint8(0));',
+    'const v = new Uint8Array(buf); console.log(v, buf.byteLength, buf.slice(1, 3));',
+    'console.log(new ArrayBuffer(60));',
+    'const big = new ArrayBuffer(120); console.log(big);',
+    'const ab = new ArrayBuffer(2); ab.tag = 1; console.log(ab);',
+    'console.log(new Float64Array([1, 2]).buffer, new DataView(new ArrayBuffer(8)).getFloat64(0));',
+    'console.log([new ArrayBuffer(1)], { d: new DataView(new ArrayBuffer(1)) });',
+  ].join('\n'));
+  // コールバックを取るメソッド（評価器の関数を呼ぶ）・反復・from・of
+  same([
+    'const a = Int32Array.from([3, 1, 2], (x) => x * 10);',
+    'a.forEach((x, i, arr) => console.log(i, x, arr === a));',
+    'console.log(a.filter(x => x > 10), a.reduce((s, x) => s + x, 0), a.find(x => x > 15), a.some(x => x < 0), a.every(x => x > 0));',
+    'console.log(a.sort(), a.slice().sort((x, y) => y - x), [...a], Array.from(a), Uint8Array.of(1, 2));',
+    'for (const x of new Uint8Array([7, 8])) console.log(x);',
+    'console.log(a.indexOf(20), a.includes(30), a.join("-"), a.at(-1), a.toReversed(), a.with(0, 5), a.toSorted((x, y) => y - x));',
+    'const f = new Float64Array(3); f.set([1, 2], 1); f.fill(9, 0, 1); console.log(f, f.findLast(x => x < 9), f.findIndex(x => x === 2));',
+    'console.log(Object.keys(new Uint8Array(2)), JSON.stringify(new Uint8Array([1, 2])), JSON.stringify({ b: new ArrayBuffer(1) }));',
+  ].join('\n'));
+  // TextEncoder・TextDecoder
+  same([
+    'const enc = new TextEncoder(); const bytes = enc.encode("あa");',
+    'console.log(enc, new TextDecoder(), enc.encoding, bytes);',
+    'console.log(new TextDecoder().decode(bytes), new TextDecoder("utf-8", { fatal: true }).fatal);',
+    'const r = enc.encodeInto("xyz", new Uint8Array(2)); console.log(r);',
+    'console.log(new TextDecoder().decode(new Uint8Array([0xff])), new TextDecoder().decode());',
+  ].join('\n'));
+  // 例外（本物と同じ文面）
+  same([
+    t,
+    'const sb = new ArrayBuffer(3); const sv = new Uint8Array(sb, 1); sv[0] = 5; sv.x = 1; class SubU extends Uint8Array {}',
+    'const sc = structuredClone({ sb, sv, d: new DataView(sb, 2), s: new SubU(1), f: new BigInt64Array([3n]) });',
+    'console.log(sc, sc.sv.buffer === sc.sb, sc.d.buffer === sc.sb, sc.sb !== sb, sc.s instanceof SubU);',
+    'const nu = new Uint8Array([1]); Object.setPrototypeOf(nu, null); console.log(nu);',
+    't(() => new Uint8Array(-1));',
+    't(() => Uint8Array());',
+    't(() => new DataView(new ArrayBuffer(1)).getInt16(0));',
+    't(() => new BigInt64Array([1]));',
+    't(() => new Uint8Array([1]).map(5));',
+    't(() => new TextDecoder("utf-8", { fatal: true }).decode(new Uint8Array([0xff])));',
+    't(() => new TextDecoder("nope"));',
+    't(() => new Uint8Array(new ArrayBuffer(3), 0, 4));',
+    't(() => { new Uint8Array([1, 2]).forEach((x) => { if (x === 2) throw new Error("in " + x); }); });',
+  ].join('\n'));
 });

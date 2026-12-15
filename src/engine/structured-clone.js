@@ -40,7 +40,7 @@ function dataCloneError(en, ja) {
 function cannotClone(v) {
   const what = typeof v === 'function' ? '関数・クラス' : typeof v === 'symbol' ? 'Symbol' : 'この種類の物';
   return dataCloneError(`${noSideEffectsToString(v)} could not be cloned.`,
-    `${what}は structuredClone で写せません（写せるのは、ふつうの物・配列・Map・Set・Date・RegExp・Error と、関数・Symbol でない値です）`);
+    `${what}は structuredClone で写せません（写せるのは、ふつうの物・配列・Map・Set・Date・RegExp・Error・型付き配列・ArrayBuffer と、関数・Symbol でない値です）`);
 }
 
 /**
@@ -88,6 +88,15 @@ function cloneValue(v, memo) {
   for (const W of [Boolean, Number, String, BigInt]) {
     if (brand(W.prototype.valueOf, v)) return keep(memo, v, Object(W.prototype.valueOf.call(v)));
   }
+  // ArrayBuffer はバイトを写す。型付き配列・DataView は写した ArrayBuffer の上に作る（同じ ArrayBuffer を見る物は、写しでも同じ物を見る。P7-006）
+  if (brand(AB_BYTE_LENGTH, v)) return keep(memo, v, ArrayBuffer.prototype.slice.call(v, 0));
+  if (ArrayBuffer.isView(v)) {
+    const tag = TYPED_TAG.call(v);
+    const View = tag === undefined ? DataView : globalThis[tag];
+    const get = (k) => Object.getOwnPropertyDescriptor(tag === undefined ? DataView.prototype : TYPED_PROTO, k).get.call(v);
+    const buffer = cloneValue(get('buffer'), memo);
+    return keep(memo, v, new View(buffer, get('byteOffset'), get(tag === undefined ? 'byteLength' : 'length')));
+  }
   if (brand(Map.prototype.has, v)) {
     const out = new Map();
     memo.set(v, out);
@@ -112,6 +121,10 @@ function cloneValue(v, memo) {
 const keep = (memo, v, out) => { memo.set(v, out); return out; };
 
 /** RegExp.prototype.source の getter（正規表現でない物では投げる。RegExp.prototype 自身は投げないので除く） */
+const AB_BYTE_LENGTH = Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, 'byteLength').get;
+const TYPED_PROTO = Object.getPrototypeOf(Uint8Array.prototype);
+const TYPED_TAG = Object.getOwnPropertyDescriptor(TYPED_PROTO, Symbol.toStringTag).get;
+
 const SOURCE = Object.getOwnPropertyDescriptor(RegExp.prototype, 'source').get;
 
 /** Error の類（名前・自分の message・stack・cause。ほかのプロパティは写さない） */
