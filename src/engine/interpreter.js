@@ -30,6 +30,7 @@ import { JSUnsupportedError, runtimeError, attachLoc, setThrowLoc, useCreatedLoc
 import { binaryOp, unaryOp, toNumeric, jsonParse, hostErrorJa, hostApply, hostConstruct, setSource, toPrimitive, noSideEffectsToString, propertyKey } from './host-errors.js';
 import { makeGeneratorPrototype, createGenerator, YieldSignal } from './generators.js';
 import { structuredClone } from './structured-clone.js';
+import { makeIntl } from './intl.js';
 import { makePromise, startAsync, AwaitSignal, promiseInfo, makeAsyncFunctionPrototype } from './async.js';
 import { makeTimers } from './timers.js';
 import { makeAsyncGeneratorPrototype, createAsyncGenerator, asyncFromSyncIterator, arrayFromAsync } from './async-generators.js';
@@ -108,7 +109,7 @@ const SHORT = Symbol('short-circuit');
  * 'X' in globalThis は本物と同じ true。代入すると、ふつうのプロパティに置き換わる）
  */
 const UNSUPPORTED_GLOBALS = [
-  'eval', 'Function', 'fetch', 'require', 'module', 'exports', 'Intl',
+  'eval', 'Function', 'fetch', 'require', 'module', 'exports',
   'Proxy', 'WeakRef', 'FinalizationRegistry',
   'Int8Array', 'Uint8Array', 'Uint8ClampedArray', 'Int16Array', 'Uint16Array', 'Int32Array', 'Uint32Array',
   'Float32Array', 'Float64Array', 'BigInt64Array', 'BigUint64Array', 'ArrayBuffer', 'SharedArrayBuffer', 'Atomics', 'DataView',
@@ -494,6 +495,8 @@ export class Interpreter {
     Object.defineProperties(clone, { name: { value: 'structuredClone' }, length: { value: 2 } });
     setSource(clone, 'function structuredClone(value, options) { [native code] }');
     def('structuredClone', clone);
+    // Intl はホストのもの。DateTimeFormat の format()・formatToParts() の「今」だけ仮の時計にする（intl.js。ADR-107 の B2・P7-005）
+    def('Intl', makeIntl(this.timers.now));
     def('console', this.makeConsole());
     // process.stdout.write だけを用意する（違いの一覧の D-003。田中さんの選択 (a)）
     const write = (chunk) => {

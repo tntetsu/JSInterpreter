@@ -521,7 +521,7 @@ test('まだ用意していない名前（ADR-107 の A2。P7-002）：Reference
   // 背景の表の名前（本物の Node にはある）。typeof・globalThis.X・分割代入・try … catch の中も
   for (const name of ['Proxy', 'WeakRef', 'FinalizationRegistry', 'Uint8Array', 'BigInt64Array', 'ArrayBuffer', 'DataView', 'TextEncoder',
     'URL', 'URLSearchParams', 'atob', 'btoa', 'crypto', 'performance', 'AbortController', 'Iterator', 'setImmediate', 'Buffer',
-    'SharedArrayBuffer', 'Atomics', 'Intl', 'eval', 'require']) {
+    'SharedArrayBuffer', 'Atomics', 'eval', 'require']) {
     unsupported(`let a = 1;\n${name};`, name, 2);
     unsupported(`typeof ${name};`, name);
     unsupported(`try { globalThis.${name}; } catch (e) { console.log('caught'); }`, name);
@@ -2092,4 +2092,79 @@ compareTest('P7-004：structuredClone（Map・Set・Date・RegExp・循環・Err
   ].join('\n'));
   // 捕まえなかった DataCloneError（行と文面）
   same('const a = 1;\nstructuredClone({ f() {} });');
+});
+compareTest('P7-005：Intl（NumberFormat・DateTimeFormat・Collator・PluralRules・RelativeTimeFormat・ListFormat・Segmenter など。ロケールと時間帯を書いた形）', (same) => {
+  // format の書き方
+  same([
+    "console.log(new Intl.NumberFormat('en-US').format(1234567.891));",
+    "console.log(new Intl.NumberFormat('ja-JP', { style: 'currency', currency: 'JPY' }).format(12345));",
+    "console.log(new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' }).format(1234.5));",
+    "console.log(Intl.NumberFormat('en', { maximumFractionDigits: 1 }).format(3.14159), new Intl.NumberFormat('en').format(12345678901234567890n));",
+    "const nf = new Intl.NumberFormat('en-US'); console.log([1, 2000, 30000].map(nf.format));",
+    "console.log(new Intl.NumberFormat('en-US', { notation: 'compact' }).formatToParts(12345));",
+    "console.log(new Intl.NumberFormat('en', { style: 'unit', unit: 'kilometer-per-hour' }).format(50), new Intl.NumberFormat('en-US').resolvedOptions());",
+    "console.log((1234.5).toLocaleString('en-IN'), (1234.5).toLocaleString('de-DE', { minimumFractionDigits: 2 }));",
+    "console.log(new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', dateStyle: 'full', timeStyle: 'long' }).format(new Date(Date.UTC(2024, 0, 15, 12, 30))));",
+    "console.log(new Intl.DateTimeFormat('ja-JP', { timeZone: 'Asia/Tokyo', year: 'numeric', month: 'long', day: 'numeric', weekday: 'short' }).format(new Date(0)));",
+    "console.log(new Intl.DateTimeFormat('en-US', { timeZone: 'UTC' }).formatToParts(new Date(0)));",
+    "console.log(new Intl.DateTimeFormat('en-US', { timeZone: 'UTC' }).formatRange(new Date(0), new Date(86400000 * 3)));",
+    "console.log(new Intl.DateTimeFormat('en', { timeZone: 'UTC' }).resolvedOptions(), new Date(0).toLocaleString('en-US', { timeZone: 'UTC' }));",
+    "console.log([new Date(0)].map(new Intl.DateTimeFormat('ja', { timeZone: 'UTC' }).format), new Intl.DateTimeFormat('en', { timeZone: 'UTC' }).format('x'));",
+    "const pr = new Intl.PluralRules('en-US'); console.log([0, 1, 2].map(n => pr.select(n)), new Intl.PluralRules('en-US', { type: 'ordinal' }).select(22));",
+    "const rtf = new Intl.RelativeTimeFormat('en', { numeric: 'auto' }); console.log(rtf.format(-1, 'day'), rtf.format(2, 'week'), new Intl.RelativeTimeFormat('ja').format(3, 'hours'));",
+    "console.log(new Intl.ListFormat('en', { style: 'long', type: 'conjunction' }).format(['a', 'b', 'c']), new Intl.ListFormat('ja', { type: 'disjunction' }).format(['りんご', 'みかん']));",
+    "const seg = new Intl.Segmenter('en', { granularity: 'word' }); console.log([...seg.segment('Hello, world!')].filter(s => s.isWordLike).map(s => s.segment));",
+    "console.log([...new Intl.Segmenter('ja', { granularity: 'grapheme' }).segment('👨‍👩‍👧あ')].length);",
+    "for (const s of new Intl.Segmenter('en', { granularity: 'sentence' }).segment('Hi. Bye.')) console.log(s);",
+    "console.log(new Intl.DisplayNames(['en'], { type: 'region' }).of('JP'), Intl.getCanonicalLocales(['EN-us']), Intl.supportedValuesOf('currency').length > 100);",
+    "console.log(new Intl.Locale('ja-Jpan-JP').language, String(new Intl.Locale('en', { region: 'US' })));",
+  ].join('\n'));
+  // Collator#compare を sort に渡す形
+  same([
+    "const c = new Intl.Collator('de'); console.log(['z', 'ä', 'a', 'Z'].sort(c.compare));",
+    "console.log(['b', 'a', 'C'].sort(new Intl.Collator('en', { sensitivity: 'base' }).compare));",
+    "console.log(['item10', 'item2', 'item1'].sort(new Intl.Collator(undefined, { numeric: true }).compare));",
+    "console.log(['b', 'a'].sort((x, y) => x.localeCompare(y, 'en')));",
+  ].join('\n'));
+  // console.log の書き方・名前・継ぐ形
+  same([
+    'console.log(new Intl.NumberFormat(), new Intl.DateTimeFormat(), new Intl.Collator(\'en\'), new Intl.PluralRules(\'en\'));',
+    "console.log(new Intl.RelativeTimeFormat('en'), new Intl.ListFormat('en'), new Intl.Segmenter('en'));",
+    'console.log(Intl, typeof Intl, Object.prototype.toString.call(Intl), Object.getOwnPropertyNames(Intl));',
+    'console.log(Intl.NumberFormat, Intl.DateTimeFormat, Intl.DateTimeFormat.prototype, Intl.Segmenter);',
+    "console.log(Intl.DateTimeFormat.supportedLocalesOf(['en-US', 'xx']), Intl.DateTimeFormat.length, Intl.DateTimeFormat.name, String(Intl.DateTimeFormat));",
+    "console.log(Intl.DateTimeFormat === Intl.DateTimeFormat.prototype.constructor, Object.prototype.toString.call(Intl.DateTimeFormat('en')));",
+    "const d = Intl.DateTimeFormat('en', { timeZone: 'UTC' }); console.log(d instanceof Intl.DateTimeFormat, d.format(0), d.formatToParts(0).length);",
+    "const g = new Intl.DateTimeFormat('en').format; console.log(JSON.stringify(g.name), g.length, typeof g, g === new Intl.DateTimeFormat('en').format);",
+    "const f = new Intl.NumberFormat('en'); console.log(f.format === f.format, typeof f.format, f.format.name);",
+    "class MyFmt extends Intl.NumberFormat { hi() { return this.format(1e6); } } console.log(new MyFmt('en').hi());",
+    "class F extends Intl.DateTimeFormat { constructor() { super('en', { timeZone: 'UTC', year: 'numeric' }); } } const ff = new F(); console.log(ff, ff.format(0), ff instanceof Intl.DateTimeFormat);",
+  ].join('\n'));
+  // 例外（本物と同じ文面）
+  const t = 'const t = (f) => { try { console.log(f()); } catch (e) { console.log(e.name, e.message); } };\n';
+  same(t + [
+    "t(() => new Intl.NumberFormat('en', { style: 'currency' }));",
+    't(() => Intl.Collator.prototype.compare.call({}));',
+    "t(() => new Intl.DateTimeFormat('en', { timeZone: 'Nowhere/City' }));",
+    "t(() => new Intl.RelativeTimeFormat('en').format(1, 'parsec'));",
+    't(() => Intl.DateTimeFormat.prototype.format);',
+    't(() => Intl.DateTimeFormat.prototype.formatToParts.call({}, 0));',
+    "t(() => new Intl.DateTimeFormat('en', { timeZone: 'UTC' }).format(8.64e15 + 1));",
+  ].join('\n'));
+  same("let a = 1;\nnew Intl.NumberFormat('!!bad');");
+});
+
+test('P7-005：Intl.DateTimeFormat の format()・formatToParts() に日時を渡さないと、仮の時計の「今」を書く（引数のない new Date() と同じ。ADR-105 の決定 3）', () => {
+  const r = runNext([
+    "const o = { timeZone: 'UTC', dateStyle: 'medium', timeStyle: 'medium' };",
+    'const dtf = new Intl.DateTimeFormat(\'en\', o);',
+    'const show = () => { const now = new Date(); console.log(dtf.format() === now.toLocaleString(\'en\', o), JSON.stringify(dtf.formatToParts()) === JSON.stringify(dtf.formatToParts(now)),dtf.format(undefined) === dtf.format(Date.now())); };',
+    'show();',
+    'setTimeout(show, 3_600_000);',   // 1 時間後（本当には待たない）。ホストの時計なら違う時刻になる
+  ].join('\n'));
+  assert.equal(r.error, null);
+  assert.deepEqual(r.logs.map((l) => l.text), ['true true true', 'true true true']);
+  // 実行ごとに別の Intl（利用者が足したプロパティは次の実行に残らない）
+  assert.deepEqual(runNext("Intl.mine = 1; Intl.DateTimeFormat.mine = 2; console.log(Intl.mine, Intl.DateTimeFormat.mine);").logs.map((l) => l.text), ['1 2']);
+  assert.deepEqual(runNext('console.log(Intl.mine, Intl.DateTimeFormat.mine, globalThis.Intl.mine);').logs.map((l) => l.text), ['undefined undefined undefined']);
 });

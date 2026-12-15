@@ -138,5 +138,5 @@ export function makeTimers(interp, received) {
   setSource(dateNow, 'function now() { [native code] }');
   setSource(Date, 'function Date() { [native code] }');
 
-  return { setTimeout, setInterval, clearTimeout, clearInterval, Date, runOne };
+  return { setTimeout, setInterval, clearTimeout, clearInterval, Date, runOne, now };
 }
