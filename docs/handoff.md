@@ -55,6 +55,10 @@
 
 ### 次にやること
 
+0. **台帳 XR-060（ほかの言語と機能の水準をそろえる。期限の目安 2027-01-20）を始めた**（12-15、田中さんの依頼）。開発でよく使う書き方 約 90 本を本物の Node と比べた（流しての確かめ。版管理に入れていない）。
+   違ったもの：`structuredClone`・`Intl`（「まだ対応していません」）、`Proxy`・`WeakRef`・`FinalizationRegistry`・型付き配列・`ArrayBuffer`・`DataView`・`TextEncoder`・`URL`・`URLSearchParams`・`atob`・`crypto`・`performance`・`AbortController`・`Iterator`・`setImmediate`・`Buffer`（ReferenceError）、
+   `console.time`・`process.exit`・`process.nextTick`（TypeError）、`process.argv`・`process.env`（undefined）、`Array.fromAsync`（**何も出さずに終わる**）、`require`・`module`・`eval`・`new Function`（「まだ対応していません」）。ほかは本物と同じ。
+   田中さんに候補（A：直す・B：足す・C：まだ対応していませんのまま）を出し、選んでもらう所。選んだら ADR（107〜）に残し、XR-050（標準入力）・XR-057（README）も一緒に片づける
 1. **Phase 6（違いを選ぶ・マージ）は学期後（2027-02〜）**。田中さんが違いの一覧から 1 件ずつ選ぶ（台帳 XR-001）
 2. ループの項目はすべて済み（P5-001〜016）。**残りは問題が出たときに対応する**（12-08、田中さんがクローズ）：message が getter の Error を投げたときの画面の文面（`[object Object]`）、
    ネイティブが同じコールバックを何度も呼ぶとき本体の最初の文に止まるのは 1 回目だけ（共通コアの humanStep の制限）、本物の側（V8）の await の後の止まり方の癖（記録 0056）
