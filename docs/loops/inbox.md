@@ -160,3 +160,20 @@
 - 理由：hook が同じ理由で 2 回止めた：ループの間は、リポジトリの外のスクリプト（//）を動かすことを止めています（docs/loops/README.md の 7 節。.claude/hooks/l
 - 人に決めてほしいこと：ループの指示か仕組みを直す（人とのセッションで）
 - 片付けた（12-15、人とのセッション）：hook の誤り（heredoc の中身のコメント `// ──` を、外のスクリプト `//` を動かすコマンドと読んだ）。hook を直した（[LOOP-003](LOOP-003-heredoc-data-read-as-command.md)）。P7-003 は済んでコミットしてあった（8c99bb3）
+
+## 2026-12-15 項目 P7-009（状態: まだ）
+
+- 理由：**共通コア（`src/core/`）を変える必要がある**。共通コアのトランポリン（`src/core/trampoline.js` の `isGenerator`）が、ジェネレーターが返した・yield した値ごとに
+  `GENERATOR_PROTOTYPE.isPrototypeOf(v)` を呼ぶ。値が Proxy だと、これがハンドラーの `getPrototypeOf` の罠を呼ぶ（利用者の罠が本物より多く呼ばれる。
+  `Object.getPrototypeOf(q)` を 1 回書いた例で、罠が 16 回呼ばれた。エンジンの側の `instanceof`・`isPrototypeOf` の見分けの分も混じっている）。
+  取り消した Proxy（`Proxy.revocable` の `revoke()` の後）は値として流れるだけで `TypeError: Cannot perform 'getPrototypeOf' on a proxy that has been revoked` が評価器の中から出て、実行が止まる。
+  ジェネレーターの物を、罠を呼ばず・副作用なしに見分ける方法はホストにないので、共通コアに手を入れる設計の判断（ADR）が要る
+  （例：共通コアが「Proxy か」の判定を言語から受け取る口を持つ・評価器のジェネレーターを WeakSet に登録して見分ける、など）
+- 作業の途中（**作業ツリーに残した。コミットしていない。`npm test` などの確認は流していない**）：
+  `src/engine/proxy.js`（新しい。ホストの Proxy を包み、作った Proxy を表に覚える。`proxyInfo`）、`interpreter.js`（`UNSUPPORTED_GLOBALS` から外し、グローバルに `Proxy`）、
+  `inspect.js`・`values.js`（`describeValue`）・`debugger.js`（`snapshotClone`）は表でもと（target）を見て罠を呼ばない、
+  例 `tests/cases/29_proxy.js`（本物の出力は確かめた。取り消しの前までは、新しいエンジンの出力が本物と同じ）、`tests/engine-eval.test.js` と README（英・日）の表から Proxy を外した。
+  `tests/compare.test.js` の `EXPECTED` に 29 の行はまだ足していない（今の JS 版は構文エラーで D-017）
+- 人に決めてほしいこと：
+  1. 共通コアの `isGenerator` を、Proxy の罠を呼ばない形にするか（`../JSInterpreter-core` で直してタグ。5 つの言語に関わる）。その形（ADR）
+  2. 共通コアが直るまで、P7-009 を止めておくか（ほかの項目 P7-010〜 を先に回す）
