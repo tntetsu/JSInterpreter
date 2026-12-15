@@ -520,7 +520,7 @@ test('まだ用意していない名前（ADR-107 の A2。P7-002）：Reference
   };
   // 背景の表の名前（本物の Node にはある）。typeof・globalThis.X・分割代入・try … catch の中も
   for (const name of ['Proxy', 'WeakRef', 'FinalizationRegistry',
-    'URL', 'URLSearchParams', 'atob', 'btoa', 'crypto', 'performance', 'AbortController', 'Iterator', 'setImmediate', 'Buffer',
+    'Buffer',
     'SharedArrayBuffer', 'Atomics', 'eval', 'require']) {
     unsupported(`let a = 1;\n${name};`, name, 2);
     unsupported(`typeof ${name};`, name);
@@ -2231,4 +2231,75 @@ compareTest('P7-006：型付き配列・ArrayBuffer・DataView・TextEncoder・T
     't(() => new Uint8Array(new ArrayBuffer(3), 0, 4));',
     't(() => { new Uint8Array([1, 2]).forEach((x) => { if (x === 2) throw new Error("in " + x); }); });',
   ].join('\n'));
+});
+
+compareTest('P7-007：URL・atob/btoa・crypto・AbortController・Iterator・setImmediate（書き方・コールバック・順・例外）', (same) => {
+  const t = 'const t = (f) => { try { console.log(f()); } catch (e) { console.log(e.name, e.code, e.message); } };\n';
+  // URL・URLSearchParams（書き方・コールバック・例外）
+  same([
+    t,
+    'const u = new URL("https://user:pw@example.com/a?x=1#h"); u.searchParams.set("y", "2");',
+    'console.log(u, [u.searchParams], { p: new URLSearchParams() }, JSON.stringify({ u }), URL.canParse("nope"));',
+    'new URLSearchParams("a=1&b=2").forEach(function (v, k, self) { console.log(k, v, self.size, this); }, "ctx");',
+    't(() => new URL("nope"));',
+    't(() => atob("*"));',
+    't(() => btoa("あ"));',
+    'console.log(btoa("hi"), atob("aGk="), typeof crypto.randomUUID(), crypto, Object.keys(crypto));',
+    't(() => crypto.getRandomValues(new Float64Array(1)));',
+    'const g = crypto.getRandomValues; t(() => g(new Uint8Array(1)));',
+  ].join('\n'));
+  // AbortController・AbortSignal（リスナーは abort() の中で呼ぶ。timeout は仮の時計）
+  same([
+    t,
+    'const c = new AbortController(); console.log(c, AbortSignal.abort());',
+    'c.signal.addEventListener("abort", (ev) => console.log("listener", ev.type, c.signal.reason.message));',
+    'c.abort(); console.log(c.signal.aborted, c.signal.reason.name);',
+    't(() => c.signal.throwIfAborted());',
+    't(() => AbortSignal.timeout("x"));',
+    't(() => AbortSignal.timeout(-1));',
+    'const s = AbortSignal.timeout(20); s.onabort = () => console.log("timeout", s.reason.name, s.reason.message);',
+    'setTimeout(() => console.log("later"), 30);',
+    'const once = AbortSignal.timeout(10); once.onabort = () => console.log("never");',   // unref：ほかに待つものがなければ動かない
+  ].join('\n'));
+  // Iterator（ジェネレーター・利用者の反復子・Iterator.from・継いだクラス）
+  same([
+    t,
+    'function* gen() { yield 1; yield 2; yield 3; }',
+    'console.log(gen().map((x) => x * 10).filter((x) => x > 10).toArray(), gen().drop(1).toArray(), gen() instanceof Iterator);',
+    'gen().forEach((x) => console.log("each", x)); console.log(gen().some((x) => x > 2), gen().find((x) => x > 1), gen().flatMap((x) => [x, x]).toArray());',
+    'console.log(Iterator.from({ i: 0, next() { return { done: this.i > 1, value: this.i++ }; } }).toArray(), gen().map((x) => x));',
+    'class C extends Iterator { next() { return { done: true }; } } console.log(new C().toArray(), [...new C()]);',
+    't(() => new Iterator());',
+    't(() => Iterator.from(5));',
+    't(() => gen().map(1));',
+    't(() => gen().take(-1));',
+  ].join('\n'));
+  // setImmediate（タイマー・マイクロタスクとの順。本物で順が決まる所だけ）
+  same([
+    't0 = setTimeout(() => {',
+    '  setTimeout(() => console.log("timeout"), 0);',
+    '  setImmediate(function (a, b) { console.log("immediate", a, b, this.hasRef()); Promise.resolve().then(() => console.log("micro")); }, 1, 2);',
+    '  setImmediate(() => console.log("immediate 2"));',
+    '  clearImmediate(setImmediate(() => console.log("cleared")));',
+    '  clearImmediate();',
+    '}, 5);',
+    'setImmediate(() => { console.log("first"); setImmediate(() => console.log("nested")); });',
+    'setImmediate(() => console.log("unref")).unref();',
+    'console.log(typeof setImmediate(() => {}).ref().hasRef(), Object.prototype.toString.call(setImmediate(() => {})));',
+    'try { setImmediate(1); } catch (e) { console.log(e.code, e.message); }',
+  ].join('\n'));
+});
+
+test('P7-007：performance.now は仮の時計・まだ用意していない名前', () => {
+  const r = runPlain([
+    'const t0 = performance.now(); const d0 = Date.now();',
+    'setTimeout(() => console.log(performance.now() - t0, Date.now() - d0, typeof performance.timeOrigin, performance), 100);',
+    'setImmediate(() => console.log(performance.now() - t0));',
+  ].join('\n'));
+  assert.deepEqual(r.logs.map(l => l.text), ['0', '100 100 number Performance {}']);
+  for (const [src, name] of [['performance.mark("a")', 'performance.mark'], ['crypto.subtle', 'crypto.subtle'], ['Buffer', 'Buffer']]) {
+    const e = runPlain(src).error;
+    assert.equal(e.name, 'UnsupportedError', src);
+    assert.match(e.message, new RegExp(name.replace('.', '\\.')), src);
+  }
 });

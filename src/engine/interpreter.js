@@ -32,7 +32,7 @@ import { makeGeneratorPrototype, createGenerator, YieldSignal } from './generato
 import { structuredClone } from './structured-clone.js';
 import { makeIntl } from './intl.js';
 import { makePromise, startAsync, AwaitSignal, promiseInfo, makeAsyncFunctionPrototype } from './async.js';
-import { makeTimers } from './timers.js';
+import { makeTimers, withCode } from './timers.js';
 import { makeAsyncGeneratorPrototype, createAsyncGenerator, asyncFromSyncIterator, arrayFromAsync } from './async-generators.js';
 
 /** ホストの組み込み・演算が投げた例外に、場所と日本語の説明を付ける（評価器・利用者が作った例外は変えない） */
@@ -111,8 +111,7 @@ const SHORT = Symbol('short-circuit');
 const UNSUPPORTED_GLOBALS = [
   'eval', 'Function', 'fetch', 'require', 'module', 'exports',
   'Proxy', 'WeakRef', 'FinalizationRegistry',
-  'SharedArrayBuffer', 'Atomics', 'URL', 'URLSearchParams', 'atob', 'btoa', 'crypto', 'performance',
-  'AbortController', 'AbortSignal', 'Iterator', 'setImmediate', 'clearImmediate', 'Buffer'];
+  'SharedArrayBuffer', 'Atomics', 'Buffer'];
 
 /** 本物の Node にもない、ブラウザの名前（読むと JSUnsupportedError。typeof は本物と同じ 'undefined'） */
 const BROWSER_GLOBALS = new Set(['document', 'window']);
@@ -122,6 +121,36 @@ const UNSUPPORTED_PROCESS = [
   'exit', 'exitCode', 'argv', 'argv0', 'execArgv', 'execPath', 'env', 'nextTick', 'platform', 'arch', 'version', 'versions', 'release',
   'pid', 'ppid', 'title', 'cwd', 'chdir', 'hrtime', 'uptime', 'memoryUsage', 'cpuUsage', 'resourceUsage', 'kill', 'abort', 'umask',
   'on', 'once', 'off', 'emit', 'emitWarning', 'stdin', 'stderr', 'config', 'features'];
+
+/** performance の、まだ用意していない名前（用意するのは now と timeOrigin だけ。P7-007） */
+const UNSUPPORTED_PERFORMANCE = ['mark', 'measure', 'getEntries', 'getEntriesByName', 'getEntriesByType', 'clearMarks', 'clearMeasures',
+  'clearResourceTimings', 'setResourceTimingBufferSize', 'markResourceTiming', 'toJSON', 'eventLoopUtilization', 'nodeTiming', 'timerify'];
+
+const hostCrypto = globalThis.crypto;
+/**
+ * crypto（P7-007）：randomUUID・getRandomValues はホストのもの（中身は乱数）。subtle（ホストの Promise を返す）はまだ用意していない。
+ * 実行ごとに作る（利用者がプロパティを足しても、次の実行に残らない）。console.log の書き方は本物と同じ Crypto {}
+ */
+function makeCrypto() {
+  function Crypto() {}
+  const crypto = new Crypto();
+  const check = (self) => {
+    if (self !== crypto) {
+      throw withCode(runtimeError(TypeError, 'Value of "this" must be of type Crypto', 'crypto のメソッドは crypto.メソッド(…) の形で呼びます', null),
+        'ERR_INVALID_THIS');
+    }
+  };
+  const methods = {
+    getRandomValues(array) { check(this); return hostCrypto.getRandomValues(array); },
+    randomUUID() { check(this); return hostCrypto.randomUUID(); },
+  };
+  for (const [k, f] of Object.entries(methods)) {
+    setSource(f, `function ${k}() { [native code] }`);
+    Object.defineProperty(Crypto.prototype, k, { value: f, writable: true, enumerable: true, configurable: true });
+  }
+  defineUnsupported(Crypto.prototype, ['subtle'], 'crypto.');
+  return crypto;
+}
 
 /** console の、まだ用意していないメソッド（呼ぶと JSUnsupportedError） */
 const UNSUPPORTED_CONSOLE = ['time', 'timeEnd', 'timeLog', 'trace'];
@@ -143,6 +172,8 @@ const HOST_GLOBALS = ['Object', 'Array', 'String', 'Number', 'Boolean', 'Symbol'
   // 型付き配列・ArrayBuffer・DataView・TextEncoder・TextDecoder（ADR-107 の B3・P7-006。コールバックは配列と同じく入れ子の drive で動かす）
   'Int8Array', 'Uint8Array', 'Uint8ClampedArray', 'Int16Array', 'Uint16Array', 'Int32Array', 'Uint32Array',
   'Float32Array', 'Float64Array', 'BigInt64Array', 'BigUint64Array', 'ArrayBuffer', 'DataView', 'TextEncoder', 'TextDecoder',
+  // URL・atob・btoa・AbortController・Iterator（ADR-107 の B4・P7-007。AbortSignal・crypto・performance は makeGlobalObject で包む）
+  'URL', 'URLSearchParams', 'atob', 'btoa', 'AbortController', 'Iterator',
   'parseInt', 'parseFloat', 'isNaN', 'isFinite', 'encodeURIComponent', 'decodeURIComponent', 'encodeURI', 'decodeURI', 'Reflect',
   'NaN', 'Infinity', 'undefined'];
 
@@ -440,13 +471,13 @@ export class Interpreter {
 
   loopJobs() {
     this.runMicrotasks();
-    while (this.timers.runOne()) {
+    this.timers.runLoop(() => {
       this.runMicrotasks();
       const limit = this.maxSteps || this.rec?.maxSteps || 0;
       if (limit > 0 && ++this.timerRuns >= limit) {
         throw new RangeError(`[MaxSteps] 実行が最大ステップ数 ${limit.toLocaleString()} を超えたため停止しました`);
       }
-    }
+    });
   }
 
   /** マイクロタスクを空になるまで動かし、拒否されて反応のない Promise が残っていれば、プログラムを止める */
@@ -481,7 +512,7 @@ export class Interpreter {
     for (const k of HOST_GLOBALS) def(k, globalThis[k]);
     def('globalThis', g);
     def('Promise', this.promise.Promise);
-    for (const k of ['setTimeout', 'setInterval', 'clearTimeout', 'clearInterval', 'Date']) def(k, this.timers[k]);
+    for (const k of ['setTimeout', 'setInterval', 'clearTimeout', 'clearInterval', 'setImmediate', 'clearImmediate', 'Date']) def(k, this.timers[k]);
     const queueMicrotask = (callback) => {
       if (typeof callback !== 'function') {
         throw new TypeError(`The "callback" argument must be of type function. Received ${nodeReceived(callback)}`);
@@ -499,6 +530,11 @@ export class Interpreter {
     def('structuredClone', clone);
     // Intl はホストのもの。DateTimeFormat の format()・formatToParts() の「今」だけ仮の時計にする（intl.js。ADR-107 の B2・P7-005）
     def('Intl', makeIntl(this.timers.now));
+    // AbortSignal.timeout・performance は仮の時計（timers.js）、crypto は randomUUID・getRandomValues だけ（ADR-107 の B4・P7-007）
+    def('AbortSignal', this.timers.AbortSignal);
+    defineUnsupported(this.timers.Performance.prototype, UNSUPPORTED_PERFORMANCE, 'performance.');
+    def('performance', this.timers.performance);
+    def('crypto', makeCrypto());
     def('console', this.makeConsole());
     // process.stdout.write だけを用意する（違いの一覧の D-003。田中さんの選択 (a)）
     const write = (chunk) => {

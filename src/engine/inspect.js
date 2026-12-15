@@ -234,6 +234,20 @@ function formatRaw(ctx, v, recurseTimes) {
     // Node の TextDecoder の書き方：「constructor の名前 { encoding, fatal, ignoreBOM }」（中は既定の深さで書き直す）
     const name = constructorName(v) ?? 'TextDecoder';
     return `${name} ${inspect({ encoding: v.encoding, fatal: v.fatal, ignoreBOM: v.ignoreBOM })}`;
+  } else if (isInstance(v, URL)) {
+    // Node の URL の書き方（[util.inspect.custom]）：「constructor の名前 { href, origin, …, searchParams, hash }」（P7-007）
+    const o = {};
+    for (const k of URL_KEYS) o[k] = v[k];
+    return `${constructorName(v) ?? 'URL'} ${formatValue(ctx, o, recurseTimes)}`;
+  } else if (isInstance(v, URLSearchParams)) {
+    // URLSearchParams { 'a' => '1' }（Map と同じ「鍵 => 値」。大きさは書かない）
+    braces = [`${getPrefix(ctor, tag, 'URLSearchParams')}{`, '}'];
+    if (v.size === 0 && empty()) return `${braces[0]}}`;
+    formatter = formatMap;
+  } else if (isInstance(v, AbortController)) {
+    return `${constructorName(v) ?? 'AbortController'} ${formatValue(ctx, { signal: v.signal }, recurseTimes)}`;
+  } else if (isInstance(v, AbortSignal)) {
+    return `${constructorName(v) ?? 'AbortSignal'} ${formatValue(ctx, { aborted: v.aborted }, recurseTimes)}`;
   } else if (v instanceof Map || v instanceof Set) {
     const isMap = v instanceof Map;
     braces = [`${getPrefix(ctor, tag, isMap ? 'Map' : 'Set', `(${v.size})`)}{`, '}'];
@@ -385,6 +399,9 @@ function formatDataView(ctx, v, recurseTimes) {
 const remainingText = (n) => `... ${n} more item${n > 1 ? 's' : ''}`;
 
 /** Map・Set の中身（配列と同じく maxArrayLength まで。残りは「... n more items」） */
+/** Node が URL を書くときの欄の順 */
+const URL_KEYS = ['href', 'origin', 'protocol', 'username', 'password', 'host', 'hostname', 'port', 'pathname', 'search', 'searchParams', 'hash'];
+
 function formatMap(ctx, v, recurseTimes) {
   return formatEntries(ctx, v, ([k, val]) => `${formatValue(ctx, k, recurseTimes)} => ${formatValue(ctx, val, recurseTimes)}`);
 }

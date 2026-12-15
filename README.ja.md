@@ -340,12 +340,13 @@ npm run test:watch
 | `structuredClone`（写せない物は `DataCloneError`） | `const a = { m: new Map([[1, 2]]) }; const b = structuredClone(a); console.log(b, b.m !== a.m);` | `{ m: Map(1) { 1 => 2 } } true` |
 | `Intl`（既定のロケールと時間帯はホストのもの） | `console.log(new Intl.NumberFormat('en-US').format(1234.5), ['b', 'a'].sort(new Intl.Collator('en').compare));` | `1,234.5 [ 'a', 'b' ]` |
 | 型付き配列（`Uint8Array` ほか）・`ArrayBuffer`・`DataView`・`TextEncoder`/`TextDecoder` | `const u = new TextEncoder().encode('hi'); console.log(u, new DataView(u.buffer).getUint8(1), new Int16Array(3).map((x, i) => i * 2));` | `Uint8Array(2) [ 104, 105 ] 105 Int16Array(3) [ 0, 2, 4 ]` |
+| `URL`・`URLSearchParams`・`atob`/`btoa`・`crypto`（`randomUUID`・`getRandomValues`）・`performance.now`（仮の時計）・`AbortController`・`Iterator`（ヘルパー・`Iterator.from`）・`setImmediate`（タイマーとの順は本物と同じ） | `const u = new URL('https://a.com/p?x=1'); console.log(u.searchParams.get('x'), btoa('hi'), [1, 2, 3].values().map((n) => n * 2).toArray());` | `1 aGk= [ 2, 4, 6 ]` |
 
 ### ランタイムの制限
 
 | 制限 | 名前 | 内容 |
 |------|------|------|
-| まだ用意していない組み込み | `eval`, `Function`, `fetch`, `require`, `module`, `exports`, `Proxy`, `WeakRef`, `FinalizationRegistry`, `SharedArrayBuffer`, `Atomics`, `URL`, `URLSearchParams`, `atob`, `btoa`, `crypto`, `performance`, `AbortController`, `AbortSignal`, `Iterator`, `setImmediate`, `clearImmediate`, `Buffer` | 読むと（`typeof`・`globalThis.X` も）`ReferenceError` ではなく `UnsupportedError` で止まる（[ADR-107](docs/adr/ADR-107-feature-parity.md) の A2）。同じ名前の変数を自分で宣言するのは本物と同じく使える |
+| まだ用意していない組み込み | `eval`, `Function`, `fetch`, `require`, `module`, `exports`, `Proxy`, `WeakRef`, `FinalizationRegistry`, `SharedArrayBuffer`, `Atomics`, `Buffer` | 読むと（`typeof`・`globalThis.X` も）`ReferenceError` ではなく `UnsupportedError` で止まる（[ADR-107](docs/adr/ADR-107-feature-parity.md) の A2）。同じ名前の変数を自分で宣言するのは本物と同じく使える |
 | `process` | `process.exit`, `process.exitCode`, `process.argv`, `process.argv0`, `process.execArgv`, `process.execPath`, `process.env`, `process.nextTick`, `process.platform`, `process.arch`, `process.version`, `process.versions`, `process.release`, `process.pid`, `process.ppid`, `process.title`, `process.cwd`, `process.chdir`, `process.hrtime`, `process.uptime`, `process.memoryUsage`, `process.cpuUsage`, `process.resourceUsage`, `process.kill`, `process.abort`, `process.umask`, `process.on`, `process.once`, `process.off`, `process.emit`, `process.emitWarning`, `process.stdin`, `process.stderr`, `process.config`, `process.features` | 用意しているのは `process.stdout.write` だけ。ほかは `UnsupportedError` で止まる |
 | `console` | `console.time`, `console.timeEnd`, `console.timeLog`, `console.trace` | `log`・`info`・`warn`・`error`・`debug`・`table`・`group`・`count`・`assert`・`dir` は本物と同じに動く |
 | ブラウザの DOM | `document`, `window` | 本物の Node にもない。読むと `UnsupportedError` で止まる。`typeof document` は本物と同じく `'undefined'` |

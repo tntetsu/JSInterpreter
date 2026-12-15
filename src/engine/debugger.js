@@ -97,6 +97,9 @@ const bufferSlice = ArrayBuffer.prototype.slice;
 const viewBuffer = getOwnGetter(DataView.prototype, 'buffer');
 const viewByteOffset = getOwnGetter(DataView.prototype, 'byteOffset');
 const viewByteLength = getOwnGetter(DataView.prototype, 'byteLength');
+/** URL・URLSearchParams を読む組み込み（P7-007。写しは同じ中身の新しい物） */
+const urlHref = getOwnGetter(URL.prototype, 'href');
+const paramsToString = URLSearchParams.prototype.toString;
 const TYPED_ARRAYS = Object.fromEntries([Int8Array, Uint8Array, Uint8ClampedArray, Int16Array, Uint16Array, Int32Array, Uint32Array,
   Float32Array, Float64Array, BigInt64Array, BigUint64Array].map(C => [C.name, C]));
 /** 型付き配列の要素の名前（'0'・'12'。要素は写すときに作り直すので、自分の欄としては写さない） */
@@ -142,7 +145,7 @@ const hostCopies = new WeakMap();
 /** Map・Set の写し → 写したときの元の中身（[鍵, 値] の列。Set は [要素]）。共有の後に付け替えるため（relinkHostCopies） */
 const liveEntries = new WeakMap();
 
-/** Map・Set・Date の写し（それ以外は undefined） */
+/** Map・Set・Date・型付き配列・ArrayBuffer・DataView・URL・URLSearchParams の写し（それ以外は undefined） */
 function cloneHostCollection(val, clone, seen) {
   let copies = hostCopies.get(seen);
   const done = copies?.get(val);
@@ -174,6 +177,12 @@ function cloneHostCollection(val, clone, seen) {
     seen.set(val, c);
   } else if (hasSlot(viewByteLength, val)) {
     c = new DataView(clone(apply(viewBuffer, val, [])), apply(viewByteOffset, val, []), apply(viewByteLength, val, []));
+    seen.set(val, c);
+  } else if (hasSlot(urlHref, val)) {
+    c = new URL(apply(urlHref, val, []));
+    seen.set(val, c);
+  } else if (hasSlot(paramsToString, val)) {
+    c = new URLSearchParams(apply(paramsToString, val, []));
     seen.set(val, c);
   } else {
     return undefined;

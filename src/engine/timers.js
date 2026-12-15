@@ -8,9 +8,16 @@
  * - 戻り値は Node と同じ Timeout の物（ref・unref・hasRef・refresh・close・Symbol.toPrimitive で番号）。clearTimeout は物でも番号でも止める
  * - 関数の this は Timeout の物（Node と同じ）。unref したタイマーだけが残ると、イベントループを終える（Node と同じ）
  * - Date.now()（と、引数のない new Date()・Date()）は、始めの時刻＋仮の時計
+ * - setImmediate はチェックの段で動かす（タイマーの段の後。順は runLoop。ADR-107 の B4・P7-007）
  */
 import { runtimeError } from './errors.js';
 import { setSource } from './host-errors.js';
+
+/** Node の例外の code（ERR_INVALID_ARG_TYPE など）を付ける */
+export function withCode(e, code) {
+  Object.defineProperty(e, 'code', { value: code, writable: true, enumerable: true, configurable: true });
+  return e;
+}
 
 /** Node の TIMEOUT_MAX（これより大きい待つ時間は 1 にする） */
 const TIMEOUT_MAX = 2 ** 31 - 1;
@@ -97,23 +104,48 @@ export function makeTimers(interp, received) {
     Object.defineProperty(f, 'name', { value: name });
   }
 
-  /** 次に動くタイマー（起きる時刻、同じなら作った順）。ref したタイマーが 1 つもなければ null（イベントループを終える） */
-  const next = () => {
-    let best = null, refed = false;
-    for (const st of queue) {
-      if (st.ref) refed = true;
-      if (!best || st.time < best.time || (st.time === best.time && st.seq < best.seq)) best = st;
+  // setImmediate（ADR-107 の B4・P7-007）：Node の Immediate（コンストラクターは利用者に見せない）。チェックの段で、作った順に動かす
+  const immediates = [];
+  function Immediate() {}
+  const immMethods = {
+    ref() { const st = STATE.get(this); if (st) st.ref = true; return this; },
+    unref() { const st = STATE.get(this); if (st) st.ref = false; return this; },
+    hasRef() { return STATE.get(this)?.ref ?? false; },
+  };
+  for (const k of Object.keys(immMethods)) {
+    Object.defineProperty(Immediate.prototype, k, { value: immMethods[k], writable: true, enumerable: false, configurable: true });
+  }
+  const setImmediate = (callback, ...args) => {
+    if (typeof callback !== 'function') {
+      throw withCode(runtimeError(TypeError, `The "callback" argument must be of type function. Received ${received(callback)}`,
+        'setImmediate の最初の引数には、あとで呼ぶ関数を渡します', null), 'ERR_INVALID_ARG_TYPE');
     }
-    return refed ? best : null;
+    const immediate = new Immediate();
+    const st = { immediate, callback, args, ref: true, cleared: false };
+    STATE.set(immediate, st);
+    immediates.push(st);
+    return immediate;
+  };
+  const clearImmediate = (immediate) => {
+    const st = immediate !== null && typeof immediate === 'object' ? STATE.get(immediate) : undefined;
+    if (st && 'immediate' in st) { st.cleared = true; st.ref = false; }
+  };
+  setSource(setImmediate, 'function setImmediate(callback, arg1, arg2, arg3) { [native code] }');
+  setSource(clearImmediate, 'function clearImmediate(immediate) { [native code] }');
+  Object.defineProperty(setImmediate, 'name', { value: 'setImmediate' });
+  Object.defineProperty(clearImmediate, 'name', { value: 'clearImmediate' });
+
+  /** 起きる時刻が limit までのタイマーのうち、次に動くもの（起きる時刻、同じなら作った順） */
+  const nextDue = (limit) => {
+    let best = null;
+    for (const st of queue) {
+      if (st.time <= limit && (!best || st.time < best.time || (st.time === best.time && st.seq < best.seq))) best = st;
+    }
+    return best;
   };
 
-  /**
-   * タイマーを 1 つ動かす（仮の時計を進め、関数を呼ぶ）。動かすものがなければ false
-   * 関数の中の例外は、そのまま投げる（捕まえなかった例外。その後のタイマーは動かない）
-   */
-  const runOne = () => {
-    const st = next();
-    if (!st) return false;
+  /** タイマーを 1 つ動かす（仮の時計を進め、関数を呼ぶ）。関数の中の例外は、そのまま投げる（捕まえなかった例外。その後は動かない） */
+  const runTimer = (st) => {
     queue.delete(st);
     if (st.time > clock) clock = st.time;
     if (!st.repeat) byId.delete(st.id);
@@ -122,7 +154,38 @@ export function makeTimers(interp, received) {
     } finally {
       if (st.repeat && !st.cleared && !queue.has(st)) schedule(st);
     }
-    return true;
+  };
+
+  /**
+   * イベントループ（Node の段の順）：タイマーの段（起きる時刻が来たタイマーをすべて）→ チェックの段（その段の前に作った setImmediate をすべて）を繰り返す。
+   * 関数を 1 つ動かすたびに after()（マイクロタスクを空にする）。仮の時計は、関数を動かす間は進まない（ADR-105 の決定 3）。
+   * 動かすものがなければ、次のタイマーの時刻へ仮の時計を進める。ref したタイマー・Immediate が 1 つもなくなれば終わる（Node と同じ）。
+   * プログラムの本体で作った setTimeout(f, 0) と setImmediate の順は、本物では決まらない（本体を動かす間に 1 ms たったか次第。Node の文書）。
+   * 仮の時計は進まないので、エンジンでは setImmediate が先（タイマー・setImmediate の関数の中で作ったものの順は、本物と同じ）
+   */
+  const runLoop = (after) => {
+    let limit = clock;
+    for (;;) {
+      let alive = immediates.some((st) => st.ref && !st.cleared);
+      for (const st of queue) if (st.ref) alive = true;
+      if (!alive) return;
+      let ran = false;
+      for (let st; (st = nextDue(limit)); ran = true) { runTimer(st); after(); }
+      const batch = immediates.splice(0);
+      for (const st of batch) {
+        if (st.cleared) continue;
+        st.cleared = true;
+        st.ref = false;   // 動いている間の hasRef() は false（Node と同じ）
+        ran = true;
+        Reflect.apply(st.callback, st.immediate, st.args);
+        after();
+      }
+      if (!ran && immediates.length === 0) {
+        let best = null;
+        for (const st of queue) if (!best || st.time < best.time) best = st;
+        limit = best.time;
+      } else limit = clock;
+    }
   };
 
   // Date：Date.now()・引数のない new Date()・Date() を仮の時計にする（ほかはホストの Date のまま）
@@ -138,5 +201,39 @@ export function makeTimers(interp, received) {
   setSource(dateNow, 'function now() { [native code] }');
   setSource(Date, 'function Date() { [native code] }');
 
-  return { setTimeout, setInterval, clearTimeout, clearInterval, Date, runOne, now };
+    // AbortSignal.timeout(ms)：仮の時計のタイマー（unref）で、時間が来たら TimeoutError で止める（ホストのタイマーは使わない。P7-007）
+  const HostAbortSignal = globalThis.AbortSignal;
+  const abortTimeout = (delay) => {
+    if (typeof delay !== 'number') {
+      throw withCode(runtimeError(TypeError, `The "delay" argument must be of type number. Received ${received(delay)}`,
+        'AbortSignal.timeout には、待つ時間（ミリ秒）を数で渡します', null), 'ERR_INVALID_ARG_TYPE');
+    }
+    if (!Number.isInteger(delay) || delay < 0 || delay > 4294967295) {
+      const shown = Number.isInteger(delay) ? `${delay}` : String(delay);
+      throw withCode(runtimeError(RangeError, `The value of "delay" is out of range. It must be >= 0 && <= 4294967295. Received ${shown}`,
+        'AbortSignal.timeout の待つ時間は、0 から 4294967295 までの整数です', null), 'ERR_OUT_OF_RANGE');
+    }
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(new DOMException('The operation was aborted due to timeout', 'TimeoutError')), delay).unref();
+    return controller.signal;
+  };
+  Object.defineProperty(abortTimeout, 'name', { value: 'timeout' });
+  setSource(abortTimeout, 'function timeout(delay) { [native code] }');
+  const AbortSignal = new Proxy(HostAbortSignal, {
+    get(target, key) { return key === 'timeout' ? abortTimeout : Reflect.get(target, key); },
+  });
+  setSource(AbortSignal, 'function AbortSignal() { [native code] }');
+
+  // performance：now() は仮の時計（始めからの ms。ADR-105 の決定 3）、timeOrigin は始めの時刻。ほかはまだ用意していない
+  function Performance() {}
+  const performanceNow = () => clock;
+  Object.defineProperty(performanceNow, 'name', { value: 'now' });
+  setSource(performanceNow, 'function now() { [native code] }');
+  Object.defineProperty(Performance.prototype, 'now', { value: performanceNow, writable: true, enumerable: true, configurable: true });
+  const timeOrigin = () => start;
+  Object.defineProperty(timeOrigin, 'name', { value: 'get timeOrigin' });
+  Object.defineProperty(Performance.prototype, 'timeOrigin', { get: timeOrigin, enumerable: true, configurable: true });
+  const performance = new Performance();
+
+  return { setTimeout, setInterval, clearTimeout, clearInterval, setImmediate, clearImmediate, Date, runLoop, now, AbortSignal, performance, Performance };
 }

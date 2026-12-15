@@ -2,7 +2,7 @@
 
 この文書は、今の作業の状態だけを書く（過去の分は `docs/handoff-history.md` に移す。80 行まで）。
 
-## 0. 最新（2026-12-15。段階 7（機能の水準をそろえる。XR-060）をループで進めている。P7-001〜006 は済み。Phase 6 は学期後）
+## 0. 最新（2026-12-15。段階 7（機能の水準をそろえる。XR-060）をループで進めている。P7-001〜007 は済み。Phase 6 は学期後）
 
 ### 今の状態
 
@@ -21,7 +21,6 @@
   画面のタグは `.3` のまま（check-siblings は相手にも今のエンジンを入れるので、エンジンの違いは見えない）
   続けて P5-010〜014 も載せた（12-08、田中さんの許可）：エンジンのタグ `multilang-lezer-2026.12.08.2`（838922b）を push、preview の `ENGINE_REF` を上げて push（bb10443）。
   Pages のビルド・公開ページ（エラーなし・新しいエンジン）を確かめた。画面の JS の題材 58 本は前のエンジン（1b38bf2）と出力・変数・humanStep がすべて同じ
-- PyVisualizer の停止点の抜け・`yield from` の行は台帳 XR-040 に立てた（PyVisualizer のセッションが済みにした）
 - **push**：このリポジトリは、この行を書いたコミットまで push した（12-08、田中さんの許可。push していないものは `git log --oneline @{u}..HEAD` で見る。push のたびにこの行を書き換えない）。
   台帳は、CppVisualizer のセッションの push で、こちらの 6067685・56015aa・37c160b もまとめて出た（その件が Cpp-HAR-040。手元に push していないコミットはない）
 - ループ：仕様 [loops/README.md](loops/README.md)・[loops/inbox.md](loops/inbox.md)（「まだ」はない）。起動は田中さんの依頼。
@@ -47,6 +46,7 @@
   台帳 XR-037 の 4 行と XR-042 の 1 行は、このセッションが 2a94b2e を名指しして push した（田中さんの許可）。
   途中で CppVisualizer に HAR-041（タグの一覧の形を、タグを作る形と取り違えない。台帳 XR-042）が増え、こちらにも写した（`commit-gate.py` の `tag_creates`。印は Cpp-HAR-041）
 - **P5-015 は済み**（12-08。ループ）：計算したプロパティ名（ToPropertyKey）を `host-errors.js` の `propertyKey`（toPrimitive の string。関数・クラスは表のソース）に。`o[f]`・`{ [g]: 1 }`・クラスの `[f]() {}`・分割代入・`delete o[f]`・`f in o`（`binaryOp` の `in`）も。例は `engine-eval.test.js`
+- **P7-007 は済み**（12-15。ループ）：`URL`・`URLSearchParams`・`atob`/`btoa`・`AbortController`・`Iterator` はホストのもの（`HOST_GLOBALS`）。`AbortSignal.timeout`・`performance`（`now` は仮の時計、ほかは UnsupportedError）・`setImmediate` は `timers.js`、`crypto` は `randomUUID`・`getRandomValues` だけ（`subtle` は UnsupportedError）。イベントループは Node の段（タイマーの段 → チェックの段。`timers.js` の `runLoop`）。本体で作った `setTimeout(f, 0)` と `setImmediate` の順、`setImmediate` の中で作ったものとタイマーの順は本物でも決まらない（エンジンは仮の時計が進まないので setImmediate が先）。`console.log` の書き方（URL・URLSearchParams・AbortController・AbortSignal）は `inspect.js`、変数の写し（URL・URLSearchParams）は `debugger.js`。例は `tests/cases/28_web_apis.js`・`engine-eval.test.js`。気づいた残り：比べる道具（`state-changes.js`）が、ジェネレーターに使った反復子のヘルパーのコールバック（`gen().map(f)` の f）の変数を落とす（エンジンは記録している）。本物の 1 歩ずつの実行は Node の内部から呼ぶコールバック（`URLSearchParams.forEach`）に止まらない。`console.log(performance)` は `Performance {}`（本物は中身を書く）。Immediate の物の Node の中の欄（`_idleNext` など）はない。`setTimeout` の引数の誤りに `code`（ERR_INVALID_ARG_TYPE）がない
 - **P7-006 は済み**（12-15。ループ）：型付き配列（11 種類）・`ArrayBuffer`・`DataView`・`TextEncoder`/`TextDecoder` をホストのものとして渡す（`interpreter.js` の `HOST_GLOBALS`。コールバックは配列と同じく入れ子の drive）。`console.log` の書き方は `inspect.js`（`Uint8Array(3) [ … ]`・`[Uint8Contents]`・DataView の `[buffer]`・TextEncoder は本物どおり `{ encoding }`）。変数の写し（`debugger.js` の `cloneHostCollection`）は中身を写し、同じ ArrayBuffer を見る物は写しでも同じ写しを見る。describeValue は `object`。`structuredClone` も型付き配列・ArrayBuffer・DataView を写す。よくある 2 つの例外に日本語。README の表を直した。例は `engine-eval.test.js`・`engine-values.test.js`。気づいた残り：`structuredClone` の `transfer`（ArrayBuffer を切り離す）は、まだ DataCloneError のまま。`TextEncoder` を深さの外に書くときの本物の形は確かめていない
 - **P7-005 は済み**（12-15。ループ）：`Intl` を足した（`intl.js`。中身はホストの Intl を実行ごとに写した物。既定のロケール・時間帯はホストのもの）。DateTimeFormat だけ包み、`format()`・`formatToParts()` に日時を渡さないときは仮の時計の「今」を書く（`timers.js` の `now`）。プロトタイプはホストのものの写し（継ぐと `console.log(Intl.DateTimeFormat.prototype)` の書き方が変わる）。README の表から名前を消し、例を足した。例は `engine-eval.test.js`。気づいた残り（項目にしていない）：本物（V8）は `format` と `formatToParts` を結んだ文字列で、AM の前の空白が違う（U+0020 と U+202F。本物どおり）
 - **P7-004 は済み**（12-15。ループ）：`structuredClone` を自前で写す（`structured-clone.js`。ホストのものは使わない：自前の Promise・ジェネレーターを写してしまう）。Map・Set・Date・RegExp・包み・循環・Error の類（名前で決まる・message・stack・cause）・transfer・写せない物の `DOMException`（`DataCloneError`。文面は V8 の書き方）。`DOMException` をグローバルに足した。README の表から名前を消し、例を足した。例は `engine-eval.test.js`。気づいた残り（項目にしていない）：`console.log(Object(2n))` が本物の `[BigInt: 2n]` でなく `BigInt {}`（inspect.js）。`arguments` の物は本物は写せない（`#<Object> could not be cloned.`）が、写す。`console` のような組み込みの関数を中に持つ物の文面は評価器のソースになる
@@ -62,7 +62,7 @@
 
 0. **台帳 XR-060（機能の水準をそろえる）は、ループで回す所**（12-15）。開発でよく使う書き方 約 90 本を本物の Node と比べ、田中さんが範囲を決めた（[ADR-107](adr/ADR-107-feature-parity.md)：A 直す → B 足す、C は「まだ対応していません」のまま、標準入力は `fs.readFileSync` と `readline` の両方）。
    項目は [progress.md](progress.md) の P7-001〜013（段階 7。[development-plan.md](development-plan.md) の 4 節）。**ループの起動は田中さん**（`node scripts/loop.mjs`）。
-   **1 回目の起動（12-15）**：P7-001〜006 は済み（記録 0062〜0065・P7-005・006）。0064 の hook の読み違いは直した（[LOOP-003](loops/LOOP-003-heredoc-data-read-as-command.md)）。次は P7-007 から。ループの後に人のセッションですること：画面の入力欄（`../JSVisualizer-multilang` の JS のプロファイルに `supportsInput`）、インタープリター単体の Release・公開、台帳 XR-050・057・060 と比較表を直す
+   **1 回目の起動（12-15）**：P7-001〜007 は済み（記録 0062〜0067・P7-007）。0064 の hook の読み違いは直した（[LOOP-003](loops/LOOP-003-heredoc-data-read-as-command.md)）。次は P7-008 から。ループの後に人のセッションですること：画面の入力欄（`../JSVisualizer-multilang` の JS のプロファイルに `supportsInput`）、インタープリター単体の Release・公開、台帳 XR-050・057・060 と比較表を直す
 1. **Phase 6（違いを選ぶ・マージ）は学期後（2027-02〜）**。田中さんが違いの一覧から 1 件ずつ選ぶ（台帳 XR-001）
 2. ループの項目はすべて済み（P5-001〜016）。**残りは問題が出たときに対応する**（12-08、田中さんがクローズ）：message が getter の Error を投げたときの画面の文面（`[object Object]`）、
    ネイティブが同じコールバックを何度も呼ぶとき本体の最初の文に止まるのは 1 回目だけ（共通コアの humanStep の制限）、本物の側（V8）の await の後の止まり方の癖（記録 0056）
