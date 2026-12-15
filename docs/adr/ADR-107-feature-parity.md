@@ -27,6 +27,16 @@
 - **A1** `Array.fromAsync` を本物と同じに動かす（ホストの関数のままだと、ホストの Promise を返し、エンジンのジョブの列に乗らない）
 - **A2** 足さない名前（下の C）は、ReferenceError・TypeError でなく「まだ対応していません」（`UnsupportedError`。`interpreter.js` の `UNSUPPORTED_GLOBALS` と同じ形）にする。
   `process` の `exit`・`argv`・`env`・`nextTick` など、足さないプロパティも同じ。**D-003 の決定（`process` は `stdout.write` だけ）は変えない**（下の B7 の `process.stdin` だけを足す）
+  **名前を読むだけの所の扱い（P7-002 で決めた。2026-12-15）**：
+  - 本物の Node にある名前（背景の表・C の名前、`Intl`・`require` など）は、グローバルのオブジェクトに「読むと `UnsupportedError` を投げる」getter として置く。
+    `typeof Proxy`・`globalThis.Proxy`・`const { Buffer } = globalThis` も `UnsupportedError` にする（本物は `'function'` などを返すので、`'undefined'` を返すと、
+    あるかどうかで分かれるプログラムが黙って本物と違う道を通る）。`'Proxy' in globalThis` は本物と同じ `true`、`console.log(globalThis)` には出さない（列挙しない）。
+    代入（`URL = 1`）・同じ名前の宣言（`var Buffer = 2`・`let performance = 3`）は本物と同じに通す
+  - 本物の Node にもないブラウザの名前（`document`・`window`）は、読むと今までどおり `UnsupportedError`、`typeof` は本物と同じ `'undefined'`
+  - `process` の `stdout` 以外（`exit`・`exitCode`・`argv`・`env`・`nextTick`・`platform`・`stdin`・`stderr`・`cwd` など、`interpreter.js` の `UNSUPPORTED_PROCESS`）は、
+    読む・書く・分割代入で `UnsupportedError`。`'exit' in process` は `true`、`console.log(process)` は今までどおり `{ stdout: { write: [Function: write] } }`
+  - `console.time`・`timeEnd`・`timeLog`・`trace` は、呼ぶと `UnsupportedError`（`typeof console.time` は本物と同じ `'function'`。B5 で `time` の類を足す）
+  - 文面は `「名前」はまだ対応していません`／`名前 is not supported yet`（`process.argv`・`console.time` のように、物の名前も付ける）。行は読んだ所・呼んだ所
 - **A3** README（`README.md`・`README.ja.md`）の「Unsupported syntax」「Runtime limitations」を、新しいエンジンの範囲に合わせる（XR-057）。違いの一覧（[differences.md](../differences.md)）と食い違わないこと。B を足すたびに、その項目が README も直す
 
 ### B：足す

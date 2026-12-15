@@ -2,6 +2,13 @@
 
 `docs/handoff.md` の「0. 最新」の古い分を、新しいものから順にここへ移す。
 
+## 2026-12-15（「0. 最新」から移した、12-08 のループの項目）
+
+- **P5-013 は済み**（12-08。ループ）：`console.log('%s', o)` の物を本物（Node の `hasBuiltInToString`）と同じに（`inspect.js` の `format`）。
+  Symbol.toPrimitive・自分の toString・利用者のクラスの toString を持つ物は `stringOf`（String(o)）、組み込みは深さ 0 の inspect（`{ a: [Object] }`）。例は `engine-eval.test.js`
+- **P5-012 は済み**（12-08。ループ）：ジェネレーター・async の関数の中のクラスの計算したフィールド名（`[yield 1] = 1`・`[await 1] = 1`）を通す（`parse.js` の `PropertyDeclaration`：
+  「=」の後の初期値だけを別の関数の ctx にし、名前の所は外の ctx）。評価器は直さずに本物と同じ値・変数の状態の変化（`engine-eval.test.js`）
+
 ## 2026-12-08（Phase 5（画面に載せる）を閉じた。次は Phase 6（学期後）までの間の残り）
 
 ### 今の状態

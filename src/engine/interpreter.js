@@ -101,9 +101,40 @@ export function isFatal(e) {
 /** 省略可能な連鎖（a?.b）が途中で終わった印。ChainExpression が undefined にする */
 const SHORT = Symbol('short-circuit');
 
-/** まだ用意していないグローバルの名前（使うと JSUnsupportedError。ReferenceError にはしない） */
-const UNSUPPORTED_GLOBALS = new Set([
-  'eval', 'Function', 'document', 'window', 'fetch', 'require', 'module', 'exports', 'Intl', 'structuredClone']);
+/**
+ * まだ用意していないグローバルの名前（本物の Node にはある。読むと JSUnsupportedError。ReferenceError にはしない。ADR-107 の A2）。
+ * グローバルのオブジェクトに、読むと投げる getter として置く（typeof X・globalThis.X・const { X } = globalThis も投げる。
+ * 'X' in globalThis は本物と同じ true。代入すると、ふつうのプロパティに置き換わる）
+ */
+const UNSUPPORTED_GLOBALS = [
+  'eval', 'Function', 'fetch', 'require', 'module', 'exports', 'Intl', 'structuredClone',
+  'Proxy', 'WeakRef', 'FinalizationRegistry',
+  'Int8Array', 'Uint8Array', 'Uint8ClampedArray', 'Int16Array', 'Uint16Array', 'Int32Array', 'Uint32Array',
+  'Float32Array', 'Float64Array', 'BigInt64Array', 'BigUint64Array', 'ArrayBuffer', 'SharedArrayBuffer', 'Atomics', 'DataView',
+  'TextEncoder', 'TextDecoder', 'URL', 'URLSearchParams', 'atob', 'btoa', 'crypto', 'performance',
+  'AbortController', 'AbortSignal', 'Iterator', 'setImmediate', 'clearImmediate', 'Buffer'];
+
+/** 本物の Node にもない、ブラウザの名前（読むと JSUnsupportedError。typeof は本物と同じ 'undefined'） */
+const BROWSER_GLOBALS = new Set(['document', 'window']);
+
+/** process の、まだ用意していないプロパティ（読む・書くと JSUnsupportedError。用意するのは stdout.write だけ。違いの一覧の D-003・ADR-107 の A2） */
+const UNSUPPORTED_PROCESS = [
+  'exit', 'exitCode', 'argv', 'argv0', 'execArgv', 'execPath', 'env', 'nextTick', 'platform', 'arch', 'version', 'versions', 'release',
+  'pid', 'ppid', 'title', 'cwd', 'chdir', 'hrtime', 'uptime', 'memoryUsage', 'cpuUsage', 'resourceUsage', 'kill', 'abort', 'umask',
+  'on', 'once', 'off', 'emit', 'emitWarning', 'stdin', 'stderr', 'config', 'features'];
+
+/** console の、まだ用意していないメソッド（呼ぶと JSUnsupportedError） */
+const UNSUPPORTED_CONSOLE = ['time', 'timeEnd', 'timeLog', 'trace'];
+
+/** obj に、読むと JSUnsupportedError を投げる名前を置く（列挙しない。console.log(obj) には出ない） */
+function defineUnsupported(obj, names, prefix, onSet) {
+  for (const name of names) {
+    const fail = () => { throw new JSUnsupportedError(`${prefix}${name}`, null); };
+    Object.defineProperty(obj, name, {
+      get: fail, set: onSet ? (v) => onSet(name, v) : fail, enumerable: false, configurable: true,
+    });
+  }
+}
 
 /** ホストからそのまま渡す組み込み */
 const HOST_GLOBALS = ['Object', 'Array', 'String', 'Number', 'Boolean', 'Symbol', 'BigInt', 'Math', 'JSON', 'Date', 'RegExp',
@@ -466,7 +497,10 @@ export class Interpreter {
       this.emit('write', chunk);
       return true;
     };
-    def('process', { stdout: { write } });
+    const process = { stdout: { write } };
+    defineUnsupported(process, UNSUPPORTED_PROCESS, 'process.');
+    def('process', process);
+    defineUnsupported(g, UNSUPPORTED_GLOBALS, '', (name, v) => def(name, v));
     return g;
   }
 
@@ -511,6 +545,7 @@ export class Interpreter {
       groupCollapsed: group,
       groupEnd: () => { indent = indent.slice(0, -2); },
     };
+    for (const k of UNSUPPORTED_CONSOLE) methods[k] = () => { throw new JSUnsupportedError(`console.${k}`, null); };
     // 本物と同じく、それぞれの名前（console.log.name は 'log'。log・group は 2 つの名前で使うので、包んで別の関数にする）
     for (const k of Object.keys(methods)) {
       const fn = methods[k];
@@ -1471,6 +1506,7 @@ export class Interpreter {
       return obj[key];
     } catch (e) {
       if (!isFatal(e)) hostFail(e, node.loc);
+      if (e instanceof JSUnsupportedError) e.loc ??= node.loc;   // まだ用意していないプロパティ（process.argv など）
       throw e;
     }
   }
@@ -1487,6 +1523,7 @@ export class Interpreter {
       ok = Reflect.set(Object(obj), key, value, obj);
     } catch (e) {
       if (!isFatal(e)) hostFail(e, node.loc);
+      if (e instanceof JSUnsupportedError) e.loc ??= node.loc;   // まだ用意していないプロパティ（process.exitCode = 1）
       throw e;
     }
     if (ok || !env.strict) return;
@@ -2128,8 +2165,15 @@ const HANDLERS = {
       if (v === TDZ) throw tdzError(n);
       return v;
     }
-    if (n.name in this.globalObject) return this.globalObject[n.name];
-    if (UNSUPPORTED_GLOBALS.has(n.name)) throw new JSUnsupportedError(n.name, n.loc);
+    if (n.name in this.globalObject) {
+      try {
+        return this.globalObject[n.name];
+      } catch (e) {
+        if (e instanceof JSUnsupportedError) e.loc ??= n.loc;   // まだ用意していない名前（UNSUPPORTED_GLOBALS）
+        throw e;
+      }
+    }
+    if (BROWSER_GLOBALS.has(n.name)) throw new JSUnsupportedError(n.name, n.loc);
     throw runtimeError(ReferenceError, `${n.name} is not defined`,
       `「${n.name}」は宣言されていません（名前の書き間違いか、宣言（let・const・function など）を忘れていないか確かめます）`, n.loc);
   },

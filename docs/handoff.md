@@ -2,7 +2,7 @@
 
 この文書は、今の作業の状態だけを書く（過去の分は `docs/handoff-history.md` に移す。80 行まで）。
 
-## 0. 最新（2026-12-15。段階 7（機能の水準をそろえる。XR-060）をループで進めている。P7-001 は済み。Phase 6 は学期後）
+## 0. 最新（2026-12-15。段階 7（機能の水準をそろえる。XR-060）をループで進めている。P7-001・002 は済み。Phase 6 は学期後）
 
 ### 今の状態
 
@@ -30,10 +30,6 @@
   引数・this を文字列にする組み込み（文字列のメソッド・`String.raw`・`Error` の類・`RegExp`・`encodeURI` の類・`Symbol`・`new String`）は表 `STRING_ARGS` で先に `stringOf`。
   `f.call`・`f.apply`・`Reflect.apply` は中の f を直に呼んだのと同じに通す。new は `hostConstruct`。例は `engine-eval.test.js`。
   気づいた残り（項目にしていない）：評価器が自分で動かす計算したプロパティ名（`o[f] = 1`・`{ [g]: 1 }`）は、まだ評価器の中のソースが出る
-- **P5-013 は済み**（12-08。ループ）：`console.log('%s', o)` の物を本物（Node の `hasBuiltInToString`）と同じに（`inspect.js` の `format`）。
-  Symbol.toPrimitive・自分の toString・利用者のクラスの toString を持つ物は `stringOf`（String(o)）、組み込みは深さ 0 の inspect（`{ a: [Object] }`）。例は `engine-eval.test.js`
-- **P5-012 は済み**（12-08。ループ）：ジェネレーター・async の関数の中のクラスの計算したフィールド名（`[yield 1] = 1`・`[await 1] = 1`）を通す（`parse.js` の `PropertyDeclaration`：
-  「=」の後の初期値だけを別の関数の ctx にし、名前の所は外の ctx）。評価器は直さずに本物と同じ値・変数の状態の変化（`engine-eval.test.js`）
 - **P5-011 は済み**（12-08。ループ（記録 0057）が `tests/docs.test.js` の Cpp-HAR-040 の印で落ちて人に返し、人のセッションで片付けた）：ジェネレーターの中のクラスの
   `extends yield` を本物と同じ strict の文面に（`parse.js` の `heritageYield`）。Cpp-HAR-040（共有のリポジトリのブランチの push は、確かめたコミットを名指しした
   `push origin <コミット>:main` だけ）を `command-guard.py` に写し、印を Cpp-HAR-040 に上げた。HAR-040 の追記（名前だけのタグの判定を、テストの中で作ったリポジトリで確かめる）も写した
@@ -52,6 +48,9 @@
   途中で CppVisualizer に HAR-041（タグの一覧の形を、タグを作る形と取り違えない。台帳 XR-042）が増え、こちらにも写した（`commit-gate.py` の `tag_creates`。印は Cpp-HAR-041）
 - **P5-015 は済み**（12-08。ループ）：計算したプロパティ名（ToPropertyKey）を `host-errors.js` の `propertyKey`（toPrimitive の string。関数・クラスは表のソース）に。
   `o[f]`・`{ [g]: 1 }`・クラスの `[f]() {}`・分割代入・`delete o[f]`・`f in o`（`binaryOp` の `in`）も。例は `engine-eval.test.js`
+- **P7-002 は済み**（12-15。ループ）：まだ用意していない名前を `UnsupportedError` に（`interpreter.js` の `UNSUPPORTED_GLOBALS`・`UNSUPPORTED_PROCESS`・`UNSUPPORTED_CONSOLE`）。
+  本物にある名前はグローバルの物の「読むと投げる」getter（`typeof Proxy` も投げる。`in`・代入・同じ名前の宣言は本物どおり）、`document`・`window` の `typeof` は `'undefined'` のまま。決めたことは ADR-107 の A2。例は `engine-eval.test.js`。
+  気づいた残り：`global`（Node の別名）・`navigator`・`WebAssembly`・`Blob`・`EventTarget` などは、まだ ReferenceError（表になかったので足していない）
 - **P7-001 は済み**（12-15。ループ）：`Array.fromAsync` を自前の Promise とジョブの列で動かす（`async-generators.js` の `arrayFromAsync`・`async.js` の `startHostAsync`。`hostApply` の `own` で `.call`・`Reflect.apply` も）。
   本物（V8）は `next()` が投げた・拒否・物でない結果でも取り出し役を閉じてから拒否する（仕様と違う。本物に合わせた）。例は `engine-eval.test.js`。
   気づいた残り：閉じるときの `return()` が投げる・拒否すると、本物（Node 22.23）は返す Promise が決まらない（拒否なら終わらない。V8 の不具合とみられる）。新しいエンジンは仕様どおり元の例外で拒否し、エンジンだけのテストにした（違いの一覧には足していない。田中さんが見る）。ヒアドキュメントの中の `//` をループの hook が外のスクリプトと読んで 2 回止めた（書き込みは Edit で回避）

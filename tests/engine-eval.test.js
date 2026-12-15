@@ -513,6 +513,43 @@ test('まだ扱わない構文・組み込みは JSUnsupportedError（違いの�
   assert.equal(isFatal(new TypeError('x')), false);
 });
 
+test('まだ用意していない名前（ADR-107 の A2。P7-002）：ReferenceError・TypeError・undefined にせず、UnsupportedError（日本語・英語の文面と行）', () => {
+  const unsupported = (src, what, line = 1) => {
+    const r = runNext(src);
+    assert.deepEqual(r.error, { name: 'UnsupportedError', message: `${what} is not supported yet`, line }, src);
+  };
+  // 背景の表の名前（本物の Node にはある）。typeof・globalThis.X・分割代入・try … catch の中も
+  for (const name of ['Proxy', 'WeakRef', 'FinalizationRegistry', 'Uint8Array', 'BigInt64Array', 'ArrayBuffer', 'DataView', 'TextEncoder',
+    'URL', 'URLSearchParams', 'atob', 'btoa', 'crypto', 'performance', 'AbortController', 'Iterator', 'setImmediate', 'Buffer',
+    'SharedArrayBuffer', 'Atomics', 'Intl', 'structuredClone', 'eval', 'require']) {
+    unsupported(`let a = 1;\n${name};`, name, 2);
+    unsupported(`typeof ${name};`, name);
+    unsupported(`try { globalThis.${name}; } catch (e) { console.log('caught'); }`, name);
+  }
+  unsupported('const { Buffer } = globalThis;', 'Buffer');
+  unsupported('new Proxy({}, {});', 'Proxy');
+  // process は stdout.write だけ（D-003）。ほかは読む・書く・呼ぶと UnsupportedError
+  for (const k of ['argv', 'env', 'exit', 'nextTick', 'platform', 'stdin', 'stderr', 'cwd']) unsupported(`\nprocess.${k};`, `process.${k}`, 2);
+  unsupported('process.exit(1);', 'process.exit');
+  unsupported('process.nextTick(() => {});', 'process.nextTick');
+  unsupported('process.exitCode = 1;', 'process.exitCode');
+  unsupported('const { env } = process;', 'process.env');
+  for (const k of ['time', 'timeEnd', 'timeLog', 'trace']) unsupported(`console.log(1);\nconsole.${k}('t');`, `console.${k}`, 2);
+  // 日本語の説明
+  const d = (src) => { try { new JSDebugger(src); } catch (e) { return e.cause ?? e; } return null; };
+  assert.match(d('Proxy;').message, /^Proxy はまだ対応していません$/);
+  assert.match(d('process.argv;').message, /^process\.argv はまだ対応していません$/);
+  assert.match(d('console.time();').message, /^console\.time はまだ対応していません$/);
+  unsupported('document;', 'document');
+});
+
+compareTest('まだ用意していない名前（P7-002）：読まなければ本物と同じ（in・代入・同じ名前の宣言・本物にもないブラウザの名前の typeof）', (same) => {
+  same("console.log('Proxy' in globalThis, 'exit' in process, typeof process.stdout.write);");
+  same('URL = 1;\nconsole.log(URL);');
+  same('var Buffer = 2;\nlet performance = 3;\nconsole.log(Buffer, performance);');
+  same("console.log(typeof window, typeof document);");
+});
+
 compareTest('残りの構文（P2-107）：タグ付きテンプレート・String.raw・new.target・ラベルの付いた関数・カンマとかっこの中の名前・debugger', (same) => {
   const show = 'function show(s, ...v) { console.log(JSON.stringify(s), JSON.stringify(s.raw), v, Object.isFrozen(s), Object.isFrozen(s.raw), Object.keys(s), Array.isArray(s.raw)); return v.length; }\n';
   for (const t of ['show`a${1}b${2}c`', 'show``', 'show`${1}`', 'show`\\n\\t${"x"}\\u0041\\x41`', 'show`\\unicode${1}\\xz`', 'show`\\u{110000}`', 'show`a\r\nb\rc`',
