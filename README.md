@@ -302,7 +302,7 @@ npm run test:watch
 
 ## Standalone interpreter (library and CLI)
 
-The new engine (`src/engine/`) packaged, separately from the UI, as one ES module `js-interpreter.js` (runs in browsers and in Node.js) and a CLI `js-interpreter-cli.mjs` ([ADR-107](docs/adr/ADR-107-feature-parity.md), B8; the same shape as the other five languages). `run(source)` never throws and returns `{ status, source, trace, output, consoleLogs, error }`; the other exports are `createDebugger`, `toJSON`, `repr`, `typeName`, `traceToJSON`, `VERSION` and `BUILD`. It is not the `js-interpreter` npm package of master and has its own versions (starting at 0.1.0; not released yet).
+The new engine (`src/engine/`) packaged, separately from the UI, as one ES module `js-interpreter.js` (runs in browsers and in Node.js) and a CLI `js-interpreter-cli.mjs` ([ADR-107](docs/adr/ADR-107-feature-parity.md), B8; the same shape as the other five languages). `run(source)` never throws and returns `{ status, source, trace, output, consoleLogs, error }`; the other exports are `createDebugger`, `toJSON`, `repr`, `typeName`, `traceToJSON`, `VERSION` and `BUILD`. It is separate from the current JS version on master and has its own versions. Download it from [GitHub Releases](https://github.com/tntetsu/JSInterpreter/releases) (starting at 0.1.0; it is not on npm: the `js-interpreter` package there is by another author).
 
 ```bash
 node scripts/build-lib.mjs                    # builds js-interpreter.js and js-interpreter-cli.mjs in dist/

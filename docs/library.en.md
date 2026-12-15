@@ -6,10 +6,10 @@ The new JS engine (`src/engine/`, branch `feature/js-lezer`) packaged as a stand
 
 - **Promises, async/await, timers and generators run in the same order as Node.js.** Timers use a virtual clock (nothing really waits), so the same program always gives the same trace. Each event tells which async function or generator it belongs to (`flow`), and what each of them is waiting for (`flows`)
 - It is the same engine as the JSVisualizer UI (checked against real Node.js for output and for the sequence of variable changes; the differences are listed in [differences.md](differences.md)). English error messages are the same as Node.js
-- It is not the `js-interpreter` npm package of master (the current JS version), and has its own version numbers
+- It is a different engine from the current JS version on this repository's master, with its own version numbers. **It is not on npm** (the `js-interpreter` package on npm is an unrelated package by another author)
 - **In 0.x versions the trace format may change.** To reproduce research results, use a file of a fixed version
 
-**Not published yet**: the Release (tag `js-interpreter-vX.Y.Z`) and its place on Pages are decided in a human session with the owner's permission (ADR-107, B8). Until then, build it locally with `node scripts/build-lib.mjs` (see "For developers").
+**Getting it**: download the library `js-interpreter-X.Y.Z.js` and the CLI `js-interpreter-cli-X.Y.Z.mjs` from [GitHub Releases](https://github.com/tntetsu/JSInterpreter/releases) (tag `js-interpreter-vX.Y.Z`) and put them next to your page or program. The examples below use the names without a version (`js-interpreter.js`, `js-interpreter-cli.mjs`). Unlike the other languages, there is no URL on a public site (`lib/`) to import from yet; it will be added when the branch is merged.
 
 ## Usage
 
@@ -32,7 +32,7 @@ A minimal example is [lib/example.html](../lib/example.html) (runs a program and
 
 ### Node
 
-Import the bundle `js-interpreter.js` (not on npm yet; Node 22 or later).
+Import the bundle `js-interpreter.js` (Node 22 or later).
 
 ```js
 import { run } from './js-interpreter.js';
@@ -239,7 +239,7 @@ All differences from real Node.js are in [differences.md](differences.md).
 
 ## Versions and changelog
 
-Versions are `0.MINOR.PATCH`, counted separately from the JSVisualizer UI and from the `js-interpreter` npm package of master (`src/lib/version.js`).
+Versions are `0.MINOR.PATCH`, counted separately from the JSVisualizer UI and from the current JS version on master (`src/lib/version.js`).
 
 - **MINOR**: the promised API, trace fields or JSON form of values changed incompatibly
 - **PATCH**: same forms, but the trace of the same program changed (stops, error texts, newly supported syntax or built-ins), including a new shared core
@@ -250,11 +250,11 @@ Old versions are not changed (a bug fix is a new PATCH).
 
 | Version | Date | Changes |
 |---|---|---|
-| 0.1.0 | 2026-12-15 | First version (not released yet). Shared core `multilang-core-2026.12.15` |
+| 0.1.0 | 2026-12-15 | First version. Shared core `multilang-core-2026.12.15` |
 
 ## For developers (inside this repository)
 
 - Build: `node scripts/build-lib.mjs` (`js-interpreter.js` and `js-interpreter-cli.mjs` of the current source in `dist/`, which is not under version control)
 - Release a version: update `src/lib/version.js` and the changelog of both documents, commit, then `node scripts/build-lib.mjs --release` (checks: clean working tree, `src/core/` equal to the shared-core tag, no tag `js-interpreter-vX.Y.Z` yet, the version in the changelog)
-- Creating the Release, publishing on Pages, workflows (`.github/`) and a tool comparing with the previous version do not exist yet. They are made in a human session, each time with the owner's permission (ADR-107, B8)
+- Release: check the built files, then tag `js-interpreter-vX.Y.Z` and attach the two files with `gh release create`, in a human session, each time with the owner's permission (ADR-107, B8). Publishing on Pages (`lib/`) waits for the merge. There is no tool comparing with the previous version yet
 - Tests: `tests/library.test.js` (the public layer, the bundle compared with the source, the CLI, the example, and the Known Limitations of this document)

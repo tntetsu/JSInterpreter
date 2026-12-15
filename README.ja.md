@@ -302,7 +302,7 @@ npm run test:watch
 
 ## インタープリター単体（ライブラリ・CLI）
 
-新しいエンジン（`src/engine/`）を、画面とは別に 1 つの ES モジュール `js-interpreter.js`（ブラウザでも Node でも動く）と CLI `js-interpreter-cli.mjs` にしたもの（[ADR-107](docs/adr/ADR-107-feature-parity.md) の B8。ほかの 5 つの言語と同じ形）。`run(source)` は投げずに `{ status, source, trace, output, consoleLogs, error }` を返し、`createDebugger`・`toJSON`・`repr`・`typeName`・`traceToJSON`・`VERSION`・`BUILD` を export する。master の npm の `js-interpreter` とは別のもので、版も別に数える（0.1.0 から。まだ Release に出していない）。
+新しいエンジン（`src/engine/`）を、画面とは別に 1 つの ES モジュール `js-interpreter.js`（ブラウザでも Node でも動く）と CLI `js-interpreter-cli.mjs` にしたもの（[ADR-107](docs/adr/ADR-107-feature-parity.md) の B8。ほかの 5 つの言語と同じ形）。`run(source)` は投げずに `{ status, source, trace, output, consoleLogs, error }` を返し、`createDebugger`・`toJSON`・`repr`・`typeName`・`traceToJSON`・`VERSION`・`BUILD` を export する。master の今の JS 版とは別のもので、版も別に数える。[GitHub の Release](https://github.com/tntetsu/JSInterpreter/releases) から取ってくる（0.1.0 から。npm には出していない。npm の `js-interpreter` は別の人のパッケージ）。
 
 ```bash
 node scripts/build-lib.mjs                    # dist/ に js-interpreter.js と js-interpreter-cli.mjs を作る

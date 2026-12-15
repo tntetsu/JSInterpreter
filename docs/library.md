@@ -6,10 +6,10 @@
 
 - **Promise・async／await・タイマー・ジェネレーターを、本物の Node と同じ順で受け取れる**：タイマーは仮の時計で動く（本当には待たない）ので、同じプログラムはいつも同じトレースになる。どのイベントがどの async 関数・ジェネレーターのものか（`flow`）、それぞれが何を待っているか（`flows`）が分かる
 - 中身は JSVisualizer の画面と同じエンジン（本物の Node と出力・変数の状態の変化を比べるテストで確かめている。違いは [differences.md](differences.md)）。英語のエラーは本物の Node と同じ文面
-- master の npm の `js-interpreter`（今の JS 版）とは別のもの。版も別に数える
+- このリポジトリの master にある今の JS 版とは別のエンジンで、版も別に数える。**npm には出していない**（npm にある `js-interpreter` は、別の人が作った別のパッケージ）
 - **0.x の版では、トレースの形式は変わりうる**。研究で結果を再現したいときは、版を固定したファイルを使う
 
-**まだ公開していない**：Release（タグ `js-interpreter-vX.Y.Z`）と Pages への置き場所は、人のセッションで田中さんの許可を取って決める（ADR-107 の B8）。それまでは、手元で `node scripts/build-lib.mjs` で作る（下の「作る人へ」）。
+**手に入れる**：[GitHub の Release](https://github.com/tntetsu/JSInterpreter/releases)（タグ `js-interpreter-vX.Y.Z`）から、ライブラリ `js-interpreter-X.Y.Z.js` と CLI `js-interpreter-cli-X.Y.Z.mjs` を取ってきて、自分のページやプログラムの隣に置く。下の例は、版を省いた名前（`js-interpreter.js`・`js-interpreter-cli.mjs`）で書いている。ほかの言語のような、公開サイトの `lib/` から直接読み込む URL は、まだない（マージのときに置く）。
 
 ## 使い方
 
@@ -32,7 +32,7 @@
 
 ### Node
 
-配布物 `js-interpreter.js` を import する（npm にはまだ出していない。Node 22 以上）。
+配布物 `js-interpreter.js` を import する（Node 22 以上）。
 
 ```js
 import { run } from './js-interpreter.js';
@@ -239,7 +239,7 @@ for (dbg.humanStep(); !dbg.isDone(); dbg.humanStep()) {
 
 ## 版と変更の記録
 
-版は `0.MINOR.PATCH`。JSVisualizer の画面の公開・master の npm の `js-interpreter` とは別に数える（`src/lib/version.js`）。
+版は `0.MINOR.PATCH`。JSVisualizer の画面の公開・master の今の JS 版とは別に数える（`src/lib/version.js`）。
 
 - **MINOR**：約束した API・トレースの欄・値の JSON の形を、前と合わない形に変えたとき
 - **PATCH**：形は同じで、同じプログラムのトレースの中身（止まる所・エラーの文面・新しく扱える構文や組み込み）が変わるとき（共通コアを新しくしたときを含む）
@@ -250,11 +250,11 @@ for (dbg.humanStep(); !dbg.isDone(); dbg.humanStep()) {
 
 | 版 | 日付 | 内容 |
 |---|---|---|
-| 0.1.0 | 2026-12-15 | 最初の版（まだ Release に出していない）。共通コア `multilang-core-2026.12.15` |
+| 0.1.0 | 2026-12-15 | 最初の版。共通コア `multilang-core-2026.12.15` |
 
 ## 作る人へ（このリポジトリの中の手順）
 
 - 配布物を作る：`node scripts/build-lib.mjs`（`dist/` に今のソースの `js-interpreter.js` と `js-interpreter-cli.mjs`。`dist/` は版管理の外）
 - 版を出す：`src/lib/version.js` の版と、この文書の変更の記録（英語版も）を書き、コミットしてから `node scripts/build-lib.mjs --release`（作業ツリーがきれい・`src/core/` が共通コアのタグと同じ・タグ `js-interpreter-vX.Y.Z` がまだない・変更の記録にその版がある、を確かめる）
-- Release の作成・Pages への公開・ワークフロー（`.github/`）・前の版と比べる道具は、まだない。人のセッションで、そのたびに田中さんの許可を取って作る（ADR-107 の B8）
+- Release：配布物を確かめてから、タグ `js-interpreter-vX.Y.Z` を付け、`gh release create` で 2 つのファイルを付ける。人のセッションで、そのたびに田中さんの許可を取る（ADR-107 の B8）。Pages の `lib/` に置くのはマージのとき。前の版と比べる道具はまだない
 - テストは `tests/library.test.js`（表の層・配布物をソースと比べる・CLI・利用例・この文書の Known Limitations）

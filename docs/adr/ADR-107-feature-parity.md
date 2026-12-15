@@ -70,7 +70,10 @@
 
 ほかの 5 つの言語と同じ形（PyVisualizer の `docs/multilang-plan.md` の 8 節の決めごと 1〜10）で、新しいエンジンを単体のライブラリと CLI にする：表の層 src/lib/js-interpreter.js（`run`（投げない。`{ status, source, trace, output, consoleLogs, error }`）・`createDebugger`・`toJSON`・`repr`・`typeName`・`traceToJSON`・`VERSION`・`BUILD`）、
 scripts/build-lib.mjs、CLI（js-interpreter-cli.mjs）、tests/library.test.js、docs/library.md・docs/library.en.md（どれもこれから作る）。版は 0.1.0 から。
-**Release・Pages への公開・ワークフロー（`.github/`）は、ループでなく人のセッションで、そのたびに田中さんの許可を取る**（配布物の置き場所はそのときに決める。master の npm の `js-interpreter` とは別にする）。
+**Release・Pages への公開・ワークフロー（`.github/`）は、ループでなく人のセッションで、そのたびに田中さんの許可を取る**（配布物の置き場所はそのときに決める）。
+
+**置き場所と名前（2026-12-15 追記。田中さんの決定）**：0.1.0 は GitHub の Release（タグ `js-interpreter-vX.Y.Z`）だけに置く。Pages の `lib/` はマージのときに置く（このリポジトリの Pages は master から出ていて学期中は変えない。試しの公開は仮のサイトなので URL が切れうる）。
+名前は `js-interpreter` のまま（ほかの言語とそろえる）。npm の `js-interpreter` は別の人のパッケージ（2016 年から）で、こちらは npm に出していない。npm に出すときは別の名前が要る（前に「master の npm の `js-interpreter`」と書いていたのは誤り）。
 
 ### C：「まだ対応していません」のままにする
 
