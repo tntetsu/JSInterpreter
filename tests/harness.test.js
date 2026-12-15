@@ -573,6 +573,8 @@ test('CI は、作業ブランチの push で、カバレッジを測りなが�
   // 手元と同じ名前のディレクトリに取り出す（HAR-001）
   assert.match(ci, /path: JSInterpreter-lezer/);
   assert.match(ci, /working-directory: JSInterpreter-lezer/);
+  // 履歴とタグも取り出す（配布物の BUILD.core は git の履歴から読む。HAR-006）
+  assert.match(ci, /^ +fetch-depth: 0$/m);
   assert.doesNotMatch(ci, /pages: write|deploy-pages/);
 });
 

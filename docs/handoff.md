@@ -61,7 +61,7 @@
 ### 次にやること
 
 0. **台帳 XR-060（機能の水準をそろえる）の項目 P7-001〜013 は済み**（12-15。ループ 4 回の起動。記録 0062〜0075。[ADR-107](adr/ADR-107-feature-parity.md)・[progress.md](progress.md)）。止まった 3 回は片付けた（[loops/inbox.md](loops/inbox.md)：hook の読み違い [LOOP-003](loops/LOOP-003-heredoc-data-read-as-command.md)・共通コア・直下の `lib/`）。
-   **どれも push していない**（このブランチ、共通コア `../JSInterpreter-core` の 81c7ef2 とタグ `multilang-core-2026.12.15`）。残り（人のセッション。順に。push・タグの push・公開はそのたびに田中さんの許可）：(1) 共通コアのブランチとタグ・このブランチの push、(2) エンジンのタグ（`multilang-lezer-2026.12.15`）と試しの公開、4 つの言語へタグ上げの依頼、(3) 画面の入力欄（`../JSVisualizer-multilang` の JS のプロファイルに `supportsInput`。check-siblings と画面のタグ）、(4) インタープリター単体の Release・公開、(5) 台帳 XR-050・057・060 と比較表を直す
+   共通コア（81c7ef2）とタグ `multilang-core-2026.12.15`・このブランチは push した（12-15、田中さんの許可）。CI だけで落ちた 1 件は直した（[HAR-006](harness/HAR-006-ci-shallow-checkout-no-tags.md)）。残り（人のセッション。順に。push・タグの push・公開はそのたびに田中さんの許可）：(1) 済み、(2) エンジンのタグ（`multilang-lezer-2026.12.15`）と試しの公開、4 つの言語へタグ上げの依頼、(3) 画面の入力欄（`../JSVisualizer-multilang` の JS のプロファイルに `supportsInput`。check-siblings と画面のタグ）、(4) インタープリター単体の Release・公開、(5) 台帳 XR-050・057・060 と比較表を直す
 1. **Phase 6（違いを選ぶ・マージ）は学期後（2027-02〜）**。田中さんが違いの一覧から 1 件ずつ選ぶ（台帳 XR-001）
 2. ループの項目はすべて済み（P5-001〜016）。**残りは問題が出たときに対応する**（12-08、田中さんがクローズ）：message が getter の Error を投げたときの画面の文面（`[object Object]`）、
    ネイティブが同じコールバックを何度も呼ぶとき本体の最初の文に止まるのは 1 回目だけ（共通コアの humanStep の制限）、本物の側（V8）の await の後の止まり方の癖（記録 0056）

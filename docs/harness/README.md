@@ -42,6 +42,7 @@ Cpp-HAR-001〜035 のうち、画面の道具に付いたもの（Cpp-HAR-004 �
 | [003](HAR-003-recorded-compare-too-slow-for-mutation.md) | 本物と比べるテスト（`compareTest`）が毎回記録して動かし、深い再帰の例で `engine-eval.test.js` が 8 分。わざと壊す確認（mutation）がループの時間に収まらず、P4-005 が人に返った | `tests/tools/next-js.js` の `runPlain`（記録しないで比べる）・小さな例は記録しても同じことを確かめる | 済み |
 | [004](HAR-004-ci-failed-only-on-ci.md) | 手元では通るのに CI だけで 18 回落ち続けた（`.gitignore` の生成物を指す文書・本物を動かす子がカバレッジの設定を受け継ぎ V8 の文面が変わった。手元はキャッシュが隠した）。わざと壊す確認（mutation）の一時的な作業ツリーが SIGKILL で /tmp に 18 個残った | `tests/docs.test.js`（無視されるパスを除く・`.node-version` の版で流す）・`node-oracle.js` の `childEnv`・`.node-version` と CI の `node-version-file`・`npm run doctor`・`mutation-check.mjs` の `staleMutationDirs` | 済み |
 | [005](HAR-005-siblings-stamp-with-accepted-diffs.md) | 画面のタグの前の印が、意図した違い（Phase 5 の JS・Java・Go）があると書けない。このリポジトリには印を書く道具もなかった | `scripts/check-siblings.mjs`・認めた違いの一覧 `scripts/siblings-accepted.json`（`scripts/lib/siblings.mjs`）・印の対象にエンジンと一覧（`harness-stamp.mjs` の `also`）・`tests/siblings.test.js`・わざと壊す確認（mutation）に 4 通り | 済み |
+| [006](HAR-006-ci-shallow-checkout-no-tags.md) | 配布物のテストが CI だけで落ちた（浅い取り出しには共通コアのタグがなく、`BUILD.core` が `null`）。CI で履歴とタグも取り出す |
 
 ## エージェントが使う道具
 

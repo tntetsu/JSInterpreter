@@ -39,6 +39,8 @@ jobs:
         uses: actions/checkout@v5
         with:
           path: JSInterpreter-lezer
+          # 履歴とタグも取り出す：配布物に埋める共通コアのタグ（BUILD.core。scripts/build-lib.mjs）を、git の履歴から読む（HAR-006）
+          fetch-depth: 0
 
       # 本物（Node）との比較も、このバージョンで流す（docs/start-plan.md）。版は .node-version の 1 か所で決める。
       # '22' と書くと CI だけ新しいパッチ版になり、V8 の例外の文面が手元と変わって比べるテストが落ち続けた（HAR-004）

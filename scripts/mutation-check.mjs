@@ -195,6 +195,8 @@ const MUTATIONS = [
   // このリポジトリの HAR（docs/harness/）
   { name: 'hook：自分のリポジトリも、運用中のリポジトリと同じ場所なら守る（HAR-001）', file: '.claude/hooks/protect-production.py',
     from: ' for name in PROTECTED if os.path.realpath(os.path.join(base, name)) != own}', to: ' for name in PROTECTED}', test: 'tests/harness.test.js' },
+  { name: 'CI：履歴とタグを取り出さない（配布物の共通コアのタグが読めない。HAR-006）', file: '.github/workflows/ci-js-lezer.yml',
+    from: '          fetch-depth: 0\n', to: '', test: 'tests/harness.test.js' },
   { name: 'CI：既定の取り出し先（…/JSInterpreter/JSInterpreter）に戻す（HAR-001）', file: '.github/workflows/ci-js-lezer.yml',
     from: '        with:\n          path: JSInterpreter-lezer\n', to: '', test: 'tests/harness.test.js' },
   { name: 'hook：pkill -f を止めない', file: '.claude/hooks/command-guard.py', from: '           for w in commands_of(command)):', to: '           for w in []):', test: 'tests/harness.test.js' },
