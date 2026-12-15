@@ -14,7 +14,7 @@
 
 <!-- ここから下に、新しいものを足す -->
 
-## 2026-12-15 項目 P7-013（状態: まだ）
+## 2026-12-15 項目 P7-013（状態: 済み）
 
 - 理由：`tests/harness.test.js` の「リポジトリの直下には、決まったものしか置かない（Cpp-HAR-006）」が、項目の指定どおりに作った `lib/`（`lib/example.html`）で落ちる（`npm test` と `coverage:check` がこの 1 件だけで落ちる）。
   直下に置いてよいものの一覧（`allowed`）に `lib` を足す必要があるが、`tests/harness.test.js` はループが変えないファイル。
@@ -27,6 +27,7 @@
   1. `tests/harness.test.js` の `allowed` に `lib`（と `dist`）を足してよいか（ほかの言語は `lib/example.html` を直下の `lib/` に置いている。PyVisualizer の multilang-plan.md 8 節の決めごと 6）。
      足さないなら、利用例の置き場所（`docs/` の下など）を決めてほしい
   2. 足したあと、差分を読んで確かめ、`npm test`・`coverage:check`・`mutation:check` を流してコミットしてよいか（P7-013 を `[x]` に、この項目を「済み」にして一緒に）
+- 片付けた（12-15、人とのセッション）：`allowed` に `lib`・`dist` を足した（Python・Java・C/C++・Go と同じ）。差分を読み、確認を流してコミットした
 
 ## 2026-12-08 項目 P5-001（状態: 済み）
 

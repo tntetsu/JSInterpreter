@@ -4,6 +4,8 @@
 
 ## 2026-12-15（「0. 最新」から移した、段階 7 のループの項目）
 
+- **P7-002 は済み**（12-15。ループ）：まだ用意していない名前を `UnsupportedError` に（`interpreter.js` の `UNSUPPORTED_GLOBALS`・`UNSUPPORTED_PROCESS`・`UNSUPPORTED_CONSOLE`）。
+  本物にある名前はグローバルの物の「読むと投げる」getter（`typeof Proxy` も投げる。`in`・代入・同じ名前の宣言は本物どおり）、`document`・`window` の `typeof` は `'undefined'` のまま。決めたことは ADR-107 の A2。例は `engine-eval.test.js`。気づいた残り：`global`（Node の別名）・`navigator`・`WebAssembly`・`Blob`・`EventTarget` などは、まだ ReferenceError（表になかったので足していない）
 - **P7-001 は済み**（12-15。ループ）：`Array.fromAsync` を自前の Promise とジョブの列で動かす（`async-generators.js` の `arrayFromAsync`・`async.js` の `startHostAsync`。`hostApply` の `own` で `.call`・`Reflect.apply` も）。
   本物（V8）は `next()` が投げた・拒否・物でない結果でも取り出し役を閉じてから拒否する（仕様と違う。本物に合わせた）。例は `engine-eval.test.js`。
   気づいた残り：閉じるときの `return()` が投げる・拒否すると、本物（Node 22.23）は返す Promise が決まらない（拒否なら終わらない。V8 の不具合とみられる）。新しいエンジンは仕様どおり元の例外で拒否し、エンジンだけのテストにした（違いの一覧には足していない。田中さんが見る）。ヒアドキュメントの中の `//` をループの hook が外のスクリプトと読んで 2 回止めた（書き込みは Edit で回避）

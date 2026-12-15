@@ -300,6 +300,17 @@ npm run test:watch
 
 テストは 6 ファイル・324 件です。
 
+## インタープリター単体（ライブラリ・CLI）
+
+新しいエンジン（`src/engine/`）を、画面とは別に 1 つの ES モジュール `js-interpreter.js`（ブラウザでも Node でも動く）と CLI `js-interpreter-cli.mjs` にしたもの（[ADR-107](docs/adr/ADR-107-feature-parity.md) の B8。ほかの 5 つの言語と同じ形）。`run(source)` は投げずに `{ status, source, trace, output, consoleLogs, error }` を返し、`createDebugger`・`toJSON`・`repr`・`typeName`・`traceToJSON`・`VERSION`・`BUILD` を export する。master の npm の `js-interpreter` とは別のもので、版も別に数える（0.1.0 から。まだ Release に出していない）。
+
+```bash
+node scripts/build-lib.mjs                    # dist/ に js-interpreter.js と js-interpreter-cli.mjs を作る
+node dist/js-interpreter-cli.mjs main.js      # 出力を表示する（main.stdin があれば標準入力として読む）
+```
+
+使い方・API・トレースと値の JSON の形・扱えないもの（Known Limitations）は [docs/library.md](docs/library.md)（英語は [docs/library.en.md](docs/library.en.md)）、利用例は [lib/example.html](lib/example.html)。
+
 ## 既知の制限・未実装機能
 
 ### デバッガー固有の制限

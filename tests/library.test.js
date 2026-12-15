@@ -3,7 +3,7 @@
  *
  * PyVisualizer の multilang-plan.md 8 節の決めごと 2〜5・8：export の一覧・結果の形・値の JSON の形・repr（本物の util.inspect と比べる）・
  * 全部の例（tests/cases）のトレースに、決めた形でない値（unknown・エンジンの内部）が出ないこと。
- * 配布物（scripts/build-lib.mjs）を import するテストは P7-013 で足す。
+ * 後半（P7-013）：配布物（scripts/build-lib.mjs）を Node で import してソースと比べる・CLI・利用例・説明の Known Limitations。
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -282,4 +282,258 @@ test('traceToJSON：欄の形と、env・flows を省く', () => {
   const shared = run('const a = [1];\nconst b = a;\n');
   const last = traceToJSON(shared.trace).at(-1).env.at(-1);
   assert.deepEqual([last.a, last.b], [{ type: 'array', id: 1, items: [1] }, { type: 'ref', id: 1 }]);
+});
+
+// ── 配布物と CLI（P7-013。ADR-107 の B8 後半。GoVisualizer の tests/library.test.js の写し） ──
+// scripts/build-lib.mjs で作った配布物（共通コアと @lezer/javascript を中に含めた 1 つの ES モジュール）を Node で import し、ソースと同じに動くことを確かめる
+
+import os from 'node:os';
+import crypto from 'node:crypto';
+import { spawnSync, execFileSync } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
+import { before, after } from 'node:test';
+import { buildLib, changelogHas, coreInfo, libNames, releaseTag } from '../scripts/build-lib.mjs';
+import { errorText, parseArgs } from '../scripts/run.mjs';
+
+const ROOT = path.join(import.meta.dirname, '..');
+const API = ['BUILD', 'VERSION', 'createDebugger', 'repr', 'run', 'toJSON', 'traceToJSON', 'typeName'];
+let outDir;
+let built;
+let dist;
+
+before(async () => {
+  outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'js-interpreter-lib-'));
+  built = await buildLib({ outDir });
+  dist = await import(pathToFileURL(built.lib).href);
+});
+after(() => { if (outDir) fs.rmSync(outDir, { recursive: true, force: true }); });
+
+test('配布物：名前・export の一覧・BUILD（版・共通コアのタグとコミット・このリポジトリのコミット）', () => {
+  assert.deepEqual(libNames(), { lib: 'js-interpreter.js', cli: 'js-interpreter-cli.mjs' });
+  assert.deepEqual(libNames('0.1.0'), { lib: 'js-interpreter-0.1.0.js', cli: 'js-interpreter-cli-0.1.0.mjs' });
+  assert.equal(releaseTag('0.1.0'), 'js-interpreter-v0.1.0');
+  assert.deepEqual(Object.keys(dist).sort(), API);
+  assert.equal(dist.VERSION, VERSION);
+  assert.ok(Object.isFrozen(dist.BUILD));
+  assert.deepEqual(Object.keys(dist.BUILD), ['version', 'core', 'coreCommit', 'commit', 'source']);
+  assert.equal(dist.BUILD.version, VERSION);
+  assert.equal(dist.BUILD.source, false);
+  assert.match(dist.BUILD.core, /^multilang-core-\d{4}\.\d{2}\.\d{2}(\.\d+)?$/);
+  assert.deepEqual({ core: dist.BUILD.core, coreCommit: dist.BUILD.coreCommit }, coreInfo());
+  assert.match(dist.BUILD.coreCommit, /^[0-9a-f]{40}$/);
+  assert.match(dist.BUILD.commit, /^[0-9a-f]{40}(-dirty)?$/);
+});
+
+test('配布物：先頭にライセンスの表示（このリポジトリと、中に含めたパッケージ）。Node の組み込みのモジュールを使わない', () => {
+  const text = fs.readFileSync(built.lib, 'utf8');
+  const head = text.slice(0, text.indexOf('*/') + 2);
+  assert.match(head, new RegExp(`^/\\*!\\n \\* js-interpreter ${VERSION.replace(/\./g, '\\.')} `));
+  assert.match(head, /MIT License\. Copyright \(c\) 2026 tanaka/);
+  for (const p of ['@lezer/common', '@lezer/javascript', '@lezer/lr']) assert.ok(head.includes(` *   ${p} (MIT) `), p);
+  assert.deepEqual(built.packages.map(p => p.name), ['@lezer/common', '@lezer/highlight', '@lezer/javascript', '@lezer/lr']);
+  // ブラウザでも動く：import は 1 つもなく、node: のモジュールを読まない
+  assert.doesNotMatch(text, /^import /m);
+  assert.doesNotMatch(text, /from ["']node:/);
+  assert.ok(fs.readFileSync(built.cli, 'utf8').startsWith('#!/usr/bin/env node\n/*!\n * js-interpreter '));
+});
+
+test('配布物：全部の例（tests/cases）で、ソースと同じ結果・同じトレース（traceToJSON）になる', () => {
+  const hash = (trace, L) => {
+    const h = crypto.createHash('sha256');
+    for (const ev of L.traceToJSON(trace)) h.update(JSON.stringify(ev));
+    return h.digest('hex');
+  };
+  const files = fs.readdirSync(CASES).filter(f => f.endsWith('.js')).sort();
+  assert.ok(files.length >= 30);
+  for (const f of files) {
+    const src = fs.readFileSync(path.join(CASES, f), 'utf8');
+    const stdinPath = path.join(CASES, f.replace(/\.js$/, '.stdin'));
+    const opts = fs.existsSync(stdinPath) ? { stdin: fs.readFileSync(stdinPath, 'utf8') } : {};
+    const sum = (L) => {
+      const r = L.run(src, opts);
+      const dbg = L.createDebugger(r);
+      let stops = 0;
+      for (dbg.humanStep(); !dbg.isDone(); dbg.humanStep()) stops++;
+      // 乱数（crypto.randomUUID など）の値はトレースに入るので、乱数を使う例はトレースの中身を比べない
+      const random = /randomUUID|getRandomValues|Math\.random/.test(src);
+      return { status: r.status, output: r.output, error: r.error, events: r.trace.length, stops, trace: random ? null : hash(r.trace, L) };
+    };
+    assert.deepEqual(sum(dist), sum(lib), f);
+  }
+});
+
+test('配布物：エラーの結果と toJSON・repr・typeName もソースと同じ', () => {
+  for (const src of ['let x = ;', 'with (a) {}', 'null.x;', 'throw { a: 1 };', "require('http');", 'while (true) {}']) {
+    const pick = (r) => ({ status: r.status, error: r.error, events: r.trace.length });
+    assert.deepEqual(pick(dist.run(src, { maxSteps: 1000 })), pick(run(src, { maxSteps: 1000 })), src);
+    assert.deepEqual(dist.run(src, { lang: 'ja', maxSteps: 1000 }).error, run(src, { lang: 'ja', maxSteps: 1000 }).error, src);
+  }
+  const r = dist.run('const m = new Map([[1, [2]]]);\nclass P { constructor() { this.x = 1; } }\nconst p = new P();\n');
+  const env = r.trace.at(-1).env.at(-1);
+  assert.deepEqual(dist.toJSON(env.m), toJSON(env.m));
+  assert.deepEqual([dist.repr(env.m), dist.repr(env.p)], ['Map(1) { 1 => [ 2 ] }', 'P { x: 1 }']);
+  assert.deepEqual([dist.typeName(env.m), dist.typeName(env.p)], [typeName(env.m), typeName(env.p)]);
+
+  // まとめても、利用者に見える組み込みの関数の名前は変わらない（keepNames。無いと require が require2 になる）
+  const names = "console.log(require.name, require('fs').readFileSync.name, require('readline').createInterface.name, setTimeout.name, structuredClone.name);\n";
+  assert.deepEqual(dist.run(names).output, run(names).output);
+  assert.deepEqual(dist.run(names).output, ['require readFileSync createInterface setTimeout structuredClone']);
+});
+
+// ── CLI（js-interpreter-cli.mjs。元は scripts/run.mjs） ──
+
+const runCli = (args, { cwd } = {}) => spawnSync(process.execPath, [built.cli, ...args], { encoding: 'utf8', cwd });
+const tmpFile = (name, text) => {
+  const p = path.join(outDir, name);
+  fs.writeFileSync(p, text);
+  return p;
+};
+
+test('CLI：出力は本物の node と同じく console.log は標準出力、console.error・warn は標準エラー。--version', () => {
+  const v = runCli(['--version']);
+  assert.equal(v.status, 0);
+  assert.equal(v.stdout, `${VERSION}\n`);
+  const file = tmpFile('out.js', 'console.log("a", 1);\nconsole.error("e");\nprocess.stdout.write("x");\nconsole.warn("w");\nconsole.info("i");\n');
+  const r = runCli([file]);
+  assert.equal(r.status, 0);
+  assert.equal(r.stdout, 'a 1\nxi\n');
+  assert.match(r.stderr, /^e\nw\n\[trace \d+\]\n$/);
+  const real = spawnSync(process.execPath, [file], { encoding: 'utf8' });
+  assert.deepEqual([r.stdout, r.stderr.replace(/\[trace \d+\]\n$/, '')], [real.stdout, real.stderr]);
+});
+
+test('CLI：標準入力は 2 つ目の引数・--stdin・同じ名前の .stdin', () => {
+  const file = tmpFile('in.js', "const lines = require('fs').readFileSync('/dev/stdin', 'utf8').trim().split('\\n');\nconsole.log(lines.length, lines[0]);\n");
+  const input = tmpFile('input.txt', 'x y\nz\n');
+  assert.equal(runCli([file, input]).stdout, '2 x y\n');
+  assert.equal(runCli([file, '--stdin', input]).stdout, '2 x y\n');
+  assert.equal(runCli([file]).stdout, '1 \n');
+  tmpFile('in.stdin', 'a\nb\nc\n');
+  assert.equal(runCli([file]).stdout, '3 a\n');
+  const rl = tmpFile('rl.js', "const rl = require('readline').createInterface({ input: process.stdin });\nrl.on('line', (l) => console.log(l.toUpperCase()));\n");
+  assert.equal(runCli([rl, input]).stdout, 'X Y\nZ\n');
+});
+
+test('CLI：エラーは本物の node と同じ頭の形（ファイル:行・その行・^・名前: 文面）。終了コードは 1、--lang ja は日本語', () => {
+  const syntax = tmpFile('syntax.js', 'let x = ;\n');
+  const s = runCli([syntax]);
+  assert.equal(s.status, 1);
+  assert.equal(s.stderr, `${syntax}:1\nlet x = ;\n        ^\n\nSyntaxError: Unexpected token ';'\n[trace 0]\n`);
+  const real = spawnSync(process.execPath, [syntax], { encoding: 'utf8' });
+  assert.ok(real.stderr.startsWith(s.stderr.replace('[trace 0]\n', '')), real.stderr);
+  const thrown = tmpFile('thrown.js', 'console.log(1);\nnull.x;\n');
+  const t = runCli([thrown]);
+  assert.equal(t.status, 1);
+  assert.equal(t.stdout, '1\n');
+  assert.match(t.stderr, /:2\nnull\.x;\n\^\n\nTypeError: Cannot read properties of null \(reading 'x'\)\n\[trace \d+\]\n$/);
+  assert.match(runCli([thrown, '--lang', 'ja']).stderr, /^実行時エラー（2行目）: /);
+  assert.match(runCli([syntax, '--lang', 'ja']).stderr, /^構文エラー（1行目）: /);
+  assert.match(runCli([tmpFile('throw1.js', 'throw 1;\n')]).stderr, /^Uncaught 1\n/);
+  const unsupported = runCli([tmpFile('http.js', "require('http');\n")]);
+  assert.match(unsupported.stderr, /\n\nUnsupportedError: require\('http'\) is not supported yet\n/);
+  const loop = runCli([tmpFile('loop.js', 'while (true) {}\n'), '--max-steps', '500']);
+  assert.equal(loop.status, 1);
+  assert.match(loop.stderr, /^Execution stopped: exceeded the maximum of 500 steps\n/);
+});
+
+test('CLI：--trace はトレースを JSON（traceToJSON の形）で書く。--no-env・--no-flows', () => {
+  const file = tmpFile('tr.js', 'function* g() { yield 1; }\nconst x = [...g()];\nconsole.log(x);\n');
+  const out = path.join(outDir, 'trace.json');
+  assert.equal(runCli([file, '--trace', out]).status, 0);
+  const json = JSON.parse(fs.readFileSync(out, 'utf8'));
+  assert.deepEqual(Object.keys(json), ['version', 'status', 'output', 'error', 'trace']);
+  assert.deepEqual([json.version, json.status, json.output, json.error], [VERSION, 'ok', ['[ 1 ]'], null]);
+  assert.deepEqual(json.trace, JSON.parse(JSON.stringify(traceToJSON(run(fs.readFileSync(file, 'utf8')).trace))));
+  assert.ok(json.trace.some(ev => ev.flows));
+  runCli([file, '--trace', out, '--no-env', '--no-flows']);
+  assert.ok(JSON.parse(fs.readFileSync(out, 'utf8')).trace.every(ev => !('env' in ev) && !('flows' in ev)));
+});
+
+test('CLI：使い方の誤りは終了コード 2', () => {
+  for (const args of [[], ['--lang', 'fr', 'a.js'], ['--max-steps', '0', 'a.js'], ['--bogus', 'a.js'], ['--trace'], ['no-such-file.js'],
+    [tmpFile('ok.js', '1;\n'), 'no-such-input.txt']]) {
+    const r = runCli(args);
+    assert.equal(r.status, 2, args.join(' '));
+    assert.match(r.stderr, /usage: js-interpreter main\.js/, args.join(' '));
+  }
+  assert.deepEqual(parseArgs(['a.js', '--no-env']).env, false);
+  assert.equal(errorText({ status: 'internal-error', error: { message: 'boom' } }, 'a.js', 'en'), 'boom');
+});
+
+// ── 利用例（lib/example.html）と説明（docs/library.md・docs/library.en.md） ──
+
+test('利用例 lib/example.html：配布物を同じディレクトリから import し、例のプログラムが本物の Node と同じ出力になる', async () => {
+  const html = fs.readFileSync(path.join(ROOT, 'lib/example.html'), 'utf8');
+  assert.match(html, /import \{ run, createDebugger, repr, VERSION \} from '\.\/js-interpreter\.js';/);
+  const code = html.match(/<textarea id="code"[^>]*>([\s\S]*?)<\/textarea>/)[1];
+  assert.doesNotMatch(code, /[<&]/);   // HTML の中でそのまま読める
+  const r = dist.run(code);
+  assert.equal(r.status, 'ok');
+  const { runNodeReal } = await import('./tools/node-oracle.js');
+  const real = runNodeReal(code);
+  assert.equal(real.error, null);
+  assert.deepEqual(r.output, real.logs.map(l => l.text));
+  // ページと同じ手順で表を作れる（流れの列が埋まる）
+  const dbg = dist.createDebugger(r);
+  let flows = 0;
+  for (dbg.humanStep(); !dbg.isDone(); dbg.humanStep()) {
+    const ev = dbg.getCurrentEvent();
+    if (ev.flows?.some(f => f.id === ev.flow && f.kind === 'async')) flows++;
+    Object.values(dbg.getVariables('local')).map(dist.repr);
+  }
+  assert.ok(flows > 0);
+});
+
+const DOCS = [
+  { file: 'docs/library.md', limits: '### 構文・組み込み', names: '### まだ用意していない名前', changelog: '### 変更の記録' },
+  { file: 'docs/library.en.md', limits: '### Syntax and built-ins', names: '### Names not provided yet', changelog: '### Changelog' },
+];
+/** 見出しから次の見出しまでの、表の行（見出しの行と区切りの行を除く）をセルに分ける */
+const docRows = (text, heading) => {
+  const start = text.indexOf(`\n${heading}\n`);
+  assert.ok(start >= 0, `見出し「${heading}」がない`);
+  const rest = text.slice(start + heading.length + 2);
+  const end = rest.search(/^#/m);
+  return rest.slice(0, end < 0 ? undefined : end).split('\n').filter(l => l.startsWith('|')).slice(2)
+    .map(l => l.replace(/^\| | \|$/g, '').split(' | '));
+};
+const engineNames = (name) => {
+  const m = fs.readFileSync(path.join(ROOT, 'src/engine/interpreter.js'), 'utf8').match(new RegExp(`const ${name} = (?:new Set\\()?\\[([^\\]]*)\\]`));
+  assert.ok(m, name);
+  return [...m[1].matchAll(/'([^']+)'/g)].map(x => x[1]);
+};
+
+test('説明の Known Limitations の例は、本当に UnsupportedError で止まる（表の status）。日本語と英語で例が同じ', () => {
+  const [ja, en] = DOCS.map(d => docRows(fs.readFileSync(path.join(ROOT, d.file), 'utf8'), d.limits).map(c => [c[0], c[2]]));
+  assert.ok(ja.length >= 15);
+  assert.deepEqual(en, ja);
+  for (const [cell, status] of ja) {
+    const src = cell.match(/^`(.*)`$/)[1];
+    const r = dist.run(src);
+    assert.deepEqual([r.status, r.error?.type], [status.replace(/`/g, ''), 'UnsupportedError'], src);
+  }
+});
+
+test('説明の「まだ用意していない名前」は、エンジンの「まだ対応していません」の表と同じ', () => {
+  for (const d of DOCS) {
+    const rows = docRows(fs.readFileSync(path.join(ROOT, d.file), 'utf8'), d.names).map(c => [...c[1].matchAll(/`([^`]+)`/g)].map(m => m[1]));
+    const strip = (prefix, names) => names.map(n => { assert.ok(n.startsWith(prefix), n); return n.slice(prefix.length); });
+    assert.deepEqual(rows[0], engineNames('UNSUPPORTED_GLOBALS'), d.file);
+    assert.deepEqual(strip('process.', rows[1]), engineNames('UNSUPPORTED_PROCESS'), d.file);
+    assert.deepEqual(strip('fs.', rows[2]), engineNames('UNSUPPORTED_FS'), d.file);
+    assert.deepEqual(strip('console.', rows[3]), engineNames('UNSUPPORTED_CONSOLE'), d.file);
+    assert.deepEqual(strip('performance.', rows[4]), engineNames('UNSUPPORTED_PERFORMANCE'), d.file);
+    assert.deepEqual(rows[5], engineNames('BROWSER_GLOBALS'), d.file);
+  }
+});
+
+test('説明の変更の記録に今の版がある（--release が確かめるもの）。配布物は版管理の外（dist/）', () => {
+  const ja = fs.readFileSync(path.join(ROOT, 'docs/library.md'), 'utf8');
+  assert.ok(changelogHas(ja, VERSION));
+  assert.ok(!changelogHas(ja, '9.9.9'));
+  assert.ok(!changelogHas('# x\n| 0.1.0 | a |\n', '0.1.0'));
+  assert.ok(docRows(fs.readFileSync(path.join(ROOT, 'docs/library.en.md'), 'utf8'), '### Changelog').some(c => c[0] === VERSION));
+  assert.match(fs.readFileSync(path.join(ROOT, '.gitignore'), 'utf8'), /^dist\/$/m);
+  assert.equal(execFileSync('git', ['-C', ROOT, 'check-ignore', 'dist/js-interpreter.js'], { encoding: 'utf8' }).trim(), 'dist/js-interpreter.js');
+  for (const f of ['README.md', 'README.ja.md']) assert.ok(fs.readFileSync(path.join(ROOT, f), 'utf8').includes('docs/library'), f);
 });

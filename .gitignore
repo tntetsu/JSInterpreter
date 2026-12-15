@@ -12,3 +12,6 @@ tests/.cache/
 .claude/settings.local.json
 .loop/
 __pycache__/
+
+# インタープリター単体の配布物（scripts/build-lib.mjs。Release に付ける。ADR-107 の B8）
+dist/

@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>js-interpreter example</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 1.5rem; max-width: 60rem; }
+  textarea { width: 100%; font-family: ui-monospace, monospace; font-size: 0.9rem; tab-size: 2; }
+  table { border-collapse: collapse; margin-top: 1rem; font-size: 0.85rem; }
+  th, td { border: 1px solid #ccc; padding: 0.2rem 0.5rem; text-align: left; vertical-align: top; }
+  td code { white-space: pre-wrap; }
+  #status { font-weight: bold; }
+</style>
+</head>
+<body>
+<h1>js-interpreter example</h1>
+<p>
+  Runs JavaScript in the browser with <a href="https://github.com/tntetsu/JSInterpreter/blob/feature/js-lezer/docs/library.md">js-interpreter</a>
+  and lists the trace at the stops of <code>humanStep()</code> (one row per step a person would take).
+  Promises and timers run in the same order as Node.js, on a virtual clock, so the same program always gives the same trace;
+  the <b>flow</b> column shows which async function or generator is running.
+  This page is a single HTML file: view its source to see how the library is used.
+</p>
+<textarea id="code" rows="20" spellcheck="false">function wait(ms) {
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+async function task(name, ms) {
+  await wait(ms);
+  console.log(`${name} done`);
+  return name.length;
+}
+
+async function main() {
+  const lengths = await Promise.all([task('slow', 20), task('quick', 10)]);
+  const total = lengths.reduce((a, b) => a + b, 0);
+  console.log(total);
+}
+
+main();
+console.log('started');
+</textarea>
+<p>Standard input: <input id="stdin" size="30" placeholder="input text (use \n for a new line)"> <button id="run">Run</button></p>
+<p>Status: <span id="status">-</span> <span id="version"></span></p>
+<pre id="output"></pre>
+<table>
+  <thead><tr><th>#</th><th>event</th><th>line</th><th>flow</th><th>node</th><th>value</th><th>call stack</th><th>local variables</th></tr></thead>
+  <tbody id="rows"></tbody>
+</table>
+
+<script type="module">
+  // The same file is put next to this page. Pin a version for reproducible results: './js-interpreter-0.1.0.js'
+  import { run, createDebugger, repr, VERSION } from './js-interpreter.js';
+
+  const $ = (id) => document.getElementById(id);
+  const cell = (text) => { const td = document.createElement('td'); const c = document.createElement('code'); c.textContent = text; td.append(c); return td; };
+
+  function show() {
+    const result = run($('code').value, { stdin: $('stdin').value.replace(/\\n/g, '\n') });
+    $('status').textContent = result.status;
+    $('version').textContent = `(js-interpreter ${VERSION})`;
+    const e = result.error;
+    const error = e ? `\n${e.type ?? 'Error'}: ${e.message}${e.line ? ` (line ${e.line})` : ''}` : '';
+    $('output').textContent = result.output.join('\n') + error;
+
+    const rows = [];
+    const dbg = createDebugger(result);
+    for (dbg.humanStep(); !dbg.isDone(); dbg.humanStep()) {
+      const ev = dbg.getCurrentEvent();
+      const flow = ev.flows?.find(f => f.id === ev.flow);
+      const vars = Object.entries(dbg.getVariables('local')).map(([k, v]) => `${k} = ${repr(v)}`).join('\n');
+      const tr = document.createElement('tr');
+      tr.append(
+        cell(String(rows.length + 1)),
+        cell(String(dbg.cursor)),
+        cell(String(ev.loc.line)),
+        cell(flow ? `${flow.id} ${flow.name}` : ''),
+        cell(`${ev.phase} ${ev.nodeType}`),
+        cell(ev.phase === 'exit' && ev.value !== undefined ? repr(ev.value) : ''),
+        cell(dbg.getCallStack().map(f => f.name).join(' > ')),
+        cell(vars),
+      );
+      rows.push(tr);
+    }
+    $('rows').replaceChildren(...rows);
+  }
+
+  $('run').addEventListener('click', show);
+  show();
+</script>
+</body>
+</html>

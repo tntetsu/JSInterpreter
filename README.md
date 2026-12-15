@@ -300,6 +300,17 @@ npm run test:watch
 
 324 tests across 6 files.
 
+## Standalone interpreter (library and CLI)
+
+The new engine (`src/engine/`) packaged, separately from the UI, as one ES module `js-interpreter.js` (runs in browsers and in Node.js) and a CLI `js-interpreter-cli.mjs` ([ADR-107](docs/adr/ADR-107-feature-parity.md), B8; the same shape as the other five languages). `run(source)` never throws and returns `{ status, source, trace, output, consoleLogs, error }`; the other exports are `createDebugger`, `toJSON`, `repr`, `typeName`, `traceToJSON`, `VERSION` and `BUILD`. It is not the `js-interpreter` npm package of master and has its own versions (starting at 0.1.0; not released yet).
+
+```bash
+node scripts/build-lib.mjs                    # builds js-interpreter.js and js-interpreter-cli.mjs in dist/
+node dist/js-interpreter-cli.mjs main.js      # prints the output (reads main.stdin as standard input if it exists)
+```
+
+Usage, API, the trace and JSON value formats, and Known Limitations: [docs/library.en.md](docs/library.en.md) (Japanese: [docs/library.md](docs/library.md)). Example: [lib/example.html](lib/example.html).
+
 ## Known Limitations
 
 ### Debugger-specific
