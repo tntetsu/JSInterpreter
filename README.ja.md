@@ -298,7 +298,7 @@ npx jest src/interpreter/debugger.test.js
 npm run test:watch
 ```
 
-テストは 6 ファイル・324 件です。
+テストは 6 ファイル・328 件です。
 
 ## インタープリター単体（ライブラリ・CLI）
 

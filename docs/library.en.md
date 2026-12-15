@@ -251,7 +251,7 @@ Old versions are not changed (a bug fix is a new PATCH).
 
 | Version | Date | Changes |
 |---|---|---|
-| 0.1.0 | 2026-12-15 | First version (not released yet). Shared core `multilang-core-2026.12.08` |
+| 0.1.0 | 2026-12-15 | First version (not released yet). Shared core `multilang-core-2026.12.15` |
 
 ## For developers (inside this repository)
 

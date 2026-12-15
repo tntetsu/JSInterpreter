@@ -8,6 +8,7 @@ import {
   ReturnSignal, Recorder, Scope, TraceDebugger, ExecutionError,
   deepClone, createCloner, joinConsoleLines, finalizePartialTrace, EMPTY_CATEGORIES,
   TrackingRecorder, TrackedMap, noteHeapWrite, drive, Trampoline, isGenerator, CONTINUE, PAUSE, FlowRecorder,
+  markOpaque, isOpaque,
 } from './index.js';
 
 // ── テスト用の小さな言語 ────────────────────────────────────────────────────
@@ -864,5 +865,55 @@ describe('実行の流れ（ADR-020。FlowRecorder）', () => {
     const rec = new R(0);
     expect(rec.hasFlows).toBe(false);
     expect(rec.currentFlow).toBeNull();
+  });
+});
+
+describe('中を調べてはいけない値の印（markOpaque。JS の Proxy。台帳 XR-060）', () => {
+  /** すべての罠の呼び出しを calls に残す Proxy */
+  const spy = (target, calls) => new Proxy(target, new Proxy({}, {
+    get: (_, trap) => (...args) => { calls.push(trap); return Reflect[trap](...args); },
+  }));
+
+  test('登録した値は isOpaque で見分けられ、登録・見分けは罠を呼ばない。登録しない値はそのまま', () => {
+    const calls = [];
+    const p = spy({}, calls), f = spy(() => {}, calls);
+    expect(markOpaque(p) === p).toBe(true);
+    markOpaque(f);
+    expect([isOpaque(p), isOpaque(f), isOpaque({}), isOpaque(null), isOpaque(undefined), isOpaque(1)]).toEqual([true, true, false, false, false, false]);
+    expect(calls).toEqual([]);
+  });
+
+  test('駆動役は、登録した値を返しても合図にしても罠を呼ばない。取り消した Proxy も値として流れる', () => {
+    const calls = [];
+    const p = markOpaque(spy({}, calls));
+    function* value(v) { return v; }
+    function* parent(v) { return yield value(v); }
+    expect(drive(parent(p)) === p).toBe(true);
+    function* signal() { return yield p; }
+    expect(drive(signal(), (s) => (s === p ? CONTINUE : undefined))).toBeUndefined();
+    expect(isGenerator(p)).toBe(false);
+    expect(calls).toEqual([]);
+    const { proxy, revoke } = Proxy.revocable({}, {});
+    markOpaque(proxy);
+    revoke();
+    expect(drive(parent(proxy)) === proxy).toBe(true);
+  });
+
+  test('Recorder の exit は、登録した値の罠を呼ばない（写しは言語の clone が作る）', () => {
+    const calls = [];
+    const p = markOpaque(spy({}, calls));
+    const rec = new Recorder(100, { clone: (v) => (isOpaque(v) ? 'Proxy' : v) });
+    const env = new Scope(null);
+    const tok = rec.enter({ type: 'Lit', loc: { line: 1, column: 0 } }, env, 0, 0);
+    rec.exit(tok, p);
+    expect(rec.trace.at(-1).value).toBe('Proxy');
+    expect(calls).toEqual([]);
+  });
+
+  test('ExecutionError は、登録した値を投げられても罠を呼ばず、固定の文字列にする', () => {
+    const calls = [];
+    expect(new ExecutionError(markOpaque(spy({ message: 'M' }, calls))).message).toBe('[object Object]');
+    expect(new ExecutionError(markOpaque(spy(() => {}, calls))).message).toBe('[object Function]');
+    expect(calls).toEqual([]);
   });
 });

@@ -20,6 +20,7 @@
  */
 import { ReturnSignal, ThrowSignal } from './signals.js';
 import { deepClone } from './clone.js';
+import { isOpaque } from './opaque.js';
 import { SnapshotSharer, shareCallStack } from './snapshot-sharing.js';
 
 const defaultClone = (v, seen) => deepClone(v, seen);
@@ -191,7 +192,8 @@ class Recorder {
   exit(tok, rawValue) {
     const { node, env, depth, callDepth } = tok;
     this.curEnv = tok.prevEnv;
-    const traceValue = rawValue instanceof ReturnSignal || rawValue instanceof ThrowSignal ? rawValue.value : rawValue;
+    // instanceof はプロトタイプを見るので、中を調べてはいけない値（opaque.js。JS の Proxy）には使わない（利用者の罠が動く）
+    const traceValue = !isOpaque(rawValue) && (rawValue instanceof ReturnSignal || rawValue instanceof ThrowSignal) ? rawValue.value : rawValue;
     const exitIdx = this.trace.length;
     // exit 時点で再スナップショットする（ローカル変数が更新されている可能性があるため）
     const { callStack, env: envSnap, frameEnvs, globalBlockVars, value } = this.snapshotEvent(env, true, traceValue);
