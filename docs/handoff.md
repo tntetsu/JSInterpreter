@@ -2,7 +2,7 @@
 
 この文書は、今の作業の状態だけを書く（過去の分は `docs/handoff-history.md` に移す。80 行まで）。
 
-## 0. 最新（2026-12-15。段階 7（XR-060）の項目はループの回で P7-009（Proxy）まで済み。Phase 6 は学期後）
+## 0. 最新（2026-12-15。段階 7（XR-060）の項目 P7-001〜013 はすべて済み。次は push・タグの許可と、人のセッションの残り。Phase 6 は学期後）
 
 ### 今の状態
 
@@ -60,9 +60,8 @@
 
 ### 次にやること
 
-0. **台帳 XR-060（機能の水準をそろえる）は、ループで回す所**（12-15）。開発でよく使う書き方 約 90 本を本物の Node と比べ、田中さんが範囲を決めた（[ADR-107](adr/ADR-107-feature-parity.md)：A 直す → B 足す、C は「まだ対応していません」のまま、標準入力は `fs.readFileSync` と `readline` の両方）。
-   項目は [progress.md](progress.md) の P7-001〜013（段階 7。[development-plan.md](development-plan.md) の 4 節）。**ループの起動は田中さん**（`node scripts/loop.mjs`）。
-   **1 回目の起動（12-15）**：P7-001〜007 は済み（記録 0062〜0067・P7-007）。0064 の hook の読み違いは直した（[LOOP-003](loops/LOOP-003-heredoc-data-read-as-command.md)）。P7-008 も済み（0069）。P7-009（`Proxy`）は共通コアの `isGenerator` が利用者の罠を呼ぶので人に返した（0070）。田中さんの決定（12-15）：共通コアに「中を調べない値」の登録の口を足す。**済み**：`../JSInterpreter-core` の 81c7ef2、タグ `multilang-core-2026.12.15`（**ローカルだけ。push は田中さんの許可を取ってから**。push したら 4 つの言語にタグ上げを依頼）を取り込んだ（67 本のトレースは前と同じ）。P7-010〜013 は済み（0071〜0074）。P7-009 の途中の作業はブランチ `wip/p7-009-proxy-2`（もとの `wip/p7-009-proxy` を載せ直したもの。どちらも確認を流していない。済んだら消す）。ループの後に人のセッションですること：画面の入力欄（`../JSVisualizer-multilang` の JS のプロファイルに `supportsInput`）、インタープリター単体の Release・公開、台帳 XR-050・057・060 と比較表を直す
+0. **台帳 XR-060（機能の水準をそろえる）の項目 P7-001〜013 は済み**（12-15。ループ 4 回の起動。記録 0062〜0075。[ADR-107](adr/ADR-107-feature-parity.md)・[progress.md](progress.md)）。止まった 3 回は片付けた（[loops/inbox.md](loops/inbox.md)：hook の読み違い [LOOP-003](loops/LOOP-003-heredoc-data-read-as-command.md)・共通コア・直下の `lib/`）。
+   **どれも push していない**（このブランチ、共通コア `../JSInterpreter-core` の 81c7ef2 とタグ `multilang-core-2026.12.15`）。残り（人のセッション。順に。push・タグの push・公開はそのたびに田中さんの許可）：(1) 共通コアのブランチとタグ・このブランチの push、(2) エンジンのタグ（`multilang-lezer-2026.12.15`）と試しの公開、4 つの言語へタグ上げの依頼、(3) 画面の入力欄（`../JSVisualizer-multilang` の JS のプロファイルに `supportsInput`。check-siblings と画面のタグ）、(4) インタープリター単体の Release・公開、(5) 台帳 XR-050・057・060 と比較表を直す
 1. **Phase 6（違いを選ぶ・マージ）は学期後（2027-02〜）**。田中さんが違いの一覧から 1 件ずつ選ぶ（台帳 XR-001）
 2. ループの項目はすべて済み（P5-001〜016）。**残りは問題が出たときに対応する**（12-08、田中さんがクローズ）：message が getter の Error を投げたときの画面の文面（`[object Object]`）、
    ネイティブが同じコールバックを何度も呼ぶとき本体の最初の文に止まるのは 1 回目だけ（共通コアの humanStep の制限）、本物の側（V8）の await の後の止まり方の癖（記録 0056）
