@@ -62,7 +62,7 @@
 
 0. **台帳 XR-060（機能の水準をそろえる）の項目 P7-001〜013 は済み**（12-15。ループ 4 回の起動。記録 0062〜0075。[ADR-107](adr/ADR-107-feature-parity.md)・[progress.md](progress.md)）。止まった 3 回は片付けた（[loops/inbox.md](loops/inbox.md)：hook の読み違い [LOOP-003](loops/LOOP-003-heredoc-data-read-as-command.md)・共通コア・直下の `lib/`）。
    共通コア（81c7ef2）とタグ `multilang-core-2026.12.15`・このブランチは push した（12-15、田中さんの許可）。CI だけで落ちた 1 件は直した（[HAR-006](harness/HAR-006-ci-shallow-checkout-no-tags.md)）。残り（人のセッション。順に。push・タグの push・公開はそのたびに田中さんの許可）：(1) 済み、(2) エンジンのタグ `multilang-lezer-2026.12.15`（7621bec）と試しの公開（preview 37819be。公開ページをブラウザで確かめた。画面の JS の題材 58 本は `.12.08.3` と出力・humanStep が同じ、変数は `console` に `time` などが増えただけ）は済み。4 つの言語も共通コア・エンジンを `.12.15` に上げた（古い共通コアとの違いは 4 つとも 0。push 済み：Python b31f67d・Java 63a4795・C++ 8fb72ec・Go 52156d2。CI の結果は各セッションに返す）、(3) 画面の入力欄は済み（JSVisualizer の feature/multilang 285af83・タグ `multilang-2026.12.15`。6 つの言語の check-siblings は違い 0。preview 804e987 で公開し、公開ページで入力欄を確かめた。`require.name` も直した）。欄をいつも出すことは D-024 として田中さんが選ぶ、(4) インタープリター単体 0.1.0 は済み：GitHub の Release <https://github.com/tntetsu/JSInterpreter/releases/tag/js-interpreter-v0.1.0>（7f3622a。取ってきたファイルで動くことも確かめた）。Pages の `lib/` に置くのはマージのとき。npm の `js-interpreter` は別の人のパッケージ（ADR-107 の追記）、(5) 台帳 XR-050・057・060 は済みに、比較表も直した
-1. **Phase 6（違いを選ぶ・マージ）は学期後（2027-02〜）**。田中さんが違いの一覧から 1 件ずつ選ぶ（台帳 XR-001）
+1. **Phase 6（違いを選ぶ・マージ）は学期後（2027-01-20〜）**。田中さんが違いの一覧から 1 件ずつ選ぶ（台帳 XR-001）
 2. ループの項目はすべて済み（P5-001〜016）。**残りは問題が出たときに対応する**（12-08、田中さんがクローズ）：message が getter の Error を投げたときの画面の文面（`[object Object]`）、
    ネイティブが同じコールバックを何度も呼ぶとき本体の最初の文に止まるのは 1 回目だけ（共通コアの humanStep の制限）、本物の側（V8）の await の後の止まり方の癖（記録 0056）
 

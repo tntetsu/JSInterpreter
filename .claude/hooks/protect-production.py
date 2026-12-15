@@ -13,7 +13,7 @@ CLAUDE.md の「JSInterpreter・JSVisualizer・BhvVisualizer の main には触�
     Bash … 守るリポジトリを書き換えるコマンド：その中での git の commit・push・checkout・merge など、
            書き込む先がその中の rm・mv・cp・sed -i・リダイレクト・tee、その中での npm install など
   読むだけのコマンド（cat・grep・git log・git diff・その中のファイルからのコピー）は通す
-- 学期後（2027 年 2 月以降）にマージするときは、利用者が自分で、このフックを外すか、手で操作する
+- 学期後（2027-01-20 以降）にマージするときは、利用者が自分で、このフックを外すか、手で操作する
 
 入力（標準入力の JSON）: { tool_name, tool_input: { command | file_path | notebook_path }, cwd }
 出力: 止めるとき { hookSpecificOutput: { hookEventName, permissionDecision: "deny", permissionDecisionReason } }

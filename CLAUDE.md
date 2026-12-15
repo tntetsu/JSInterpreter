@@ -23,7 +23,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ### ハーネス（[docs/harness/](docs/harness/README.md)。正は CppVisualizer）
 
 - ルールは、できるだけ文章でなく仕組み（hooks・権限・テスト・CI）で強制する。どのルールをどの仕組みが強制しているかは [docs/harness/README.md](docs/harness/README.md) の表。CppVisualizer に HAR が増えたら読み、要るものを写して「反映済み: Cpp-HAR-NNN」の印を上げる（**テストが強制する**）
-- master（`../JSInterpreter`）・JSVisualizer・BhvVisualizer は学期中に書き換えない（**hook が強制する**）。マージは学期後（2027 年 2 月以降。台帳 XR-001）
+- master（`../JSInterpreter`）・JSVisualizer・BhvVisualizer は学期中に書き換えない（**hook が強制する**）。マージは学期後（2027-01-20 以降。台帳 XR-001）
 - push・タグの push・公開は、実行する前に確認を取る（**仕組みが強制する**）
 - **引継ぎは、頼まれなくても応答を終える前に今の状態にする**（**hook が強制する**）
 - **他のリポジトリに回す課題**は、台帳 `../agentic-coding-notes/cross-repo/` に 1 件 1 ファイルで載せ、番号（`XR-NNN`）で指す（**テストが強制する**）
