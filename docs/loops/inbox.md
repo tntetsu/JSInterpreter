@@ -14,6 +14,20 @@
 
 <!-- ここから下に、新しいものを足す -->
 
+## 2026-12-15 項目 P7-013（状態: まだ）
+
+- 理由：`tests/harness.test.js` の「リポジトリの直下には、決まったものしか置かない（Cpp-HAR-006）」が、項目の指定どおりに作った `lib/`（`lib/example.html`）で落ちる（`npm test` と `coverage:check` がこの 1 件だけで落ちる）。
+  直下に置いてよいものの一覧（`allowed`）に `lib` を足す必要があるが、`tests/harness.test.js` はループが変えないファイル。
+  また `node scripts/build-lib.mjs`（既定の出力先 `dist/`。`.gitignore` に足した）を直下で流すと、`dist` でも同じテストが落ちる
+- P7-013 の作業自体はできている（**作業ツリーに残した。コミットしていない**）：`scripts/build-lib.mjs`・`scripts/run.mjs`（CLI の元）・`lib/example.html`・`docs/library.md`・`docs/library.en.md`・
+  `README.md`／`README.ja.md` の 1 節・`tests/library.test.js`（配布物と CLI のテストを足した）・`.gitignore`（`dist/`）・`docs/handoff.md`・`docs/handoff-history.md`・この inbox。
+  `node --test tests/library.test.js tests/docs.test.js`（42 本）は通る。`npm test` は node:test 343 本のうちこの 1 本だけ落ちる。jest 324 本は通る。わざと壊す確認（mutation）は「前に通ってから変わった通りはない」。
+  進捗（`docs/progress.md`）の P7-013 は `[ ]` のまま
+- 人に決めてほしいこと：
+  1. `tests/harness.test.js` の `allowed` に `lib`（と `dist`）を足してよいか（ほかの言語は `lib/example.html` を直下の `lib/` に置いている。PyVisualizer の multilang-plan.md 8 節の決めごと 6）。
+     足さないなら、利用例の置き場所（`docs/` の下など）を決めてほしい
+  2. 足したあと、差分を読んで確かめ、`npm test`・`coverage:check`・`mutation:check` を流してコミットしてよいか（P7-013 を `[x]` に、この項目を「済み」にして一緒に）
+
 ## 2026-12-08 項目 P5-001（状態: 済み）
 
 - 理由：コミットの hook（`commit-gate.py`）が、`tests/docs.test.js` の「台帳の一覧（README.md）が、項目のファイルと合っている」で止めた。
