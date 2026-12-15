@@ -29,6 +29,7 @@ import { format, formatTable, inspect } from './inspect.js';
 import { JSUnsupportedError, runtimeError, attachLoc, setThrowLoc, useCreatedLoc } from './errors.js';
 import { binaryOp, unaryOp, toNumeric, jsonParse, hostErrorJa, hostApply, hostConstruct, setSource, toPrimitive, noSideEffectsToString, propertyKey } from './host-errors.js';
 import { makeGeneratorPrototype, createGenerator, YieldSignal } from './generators.js';
+import { structuredClone } from './structured-clone.js';
 import { makePromise, startAsync, AwaitSignal, promiseInfo, makeAsyncFunctionPrototype } from './async.js';
 import { makeTimers } from './timers.js';
 import { makeAsyncGeneratorPrototype, createAsyncGenerator, asyncFromSyncIterator, arrayFromAsync } from './async-generators.js';
@@ -107,7 +108,7 @@ const SHORT = Symbol('short-circuit');
  * 'X' in globalThis は本物と同じ true。代入すると、ふつうのプロパティに置き換わる）
  */
 const UNSUPPORTED_GLOBALS = [
-  'eval', 'Function', 'fetch', 'require', 'module', 'exports', 'Intl', 'structuredClone',
+  'eval', 'Function', 'fetch', 'require', 'module', 'exports', 'Intl',
   'Proxy', 'WeakRef', 'FinalizationRegistry',
   'Int8Array', 'Uint8Array', 'Uint8ClampedArray', 'Int16Array', 'Uint16Array', 'Int32Array', 'Uint32Array',
   'Float32Array', 'Float64Array', 'BigInt64Array', 'BigUint64Array', 'ArrayBuffer', 'SharedArrayBuffer', 'Atomics', 'DataView',
@@ -139,7 +140,7 @@ function defineUnsupported(obj, names, prefix, onSet) {
 /** ホストからそのまま渡す組み込み */
 const HOST_GLOBALS = ['Object', 'Array', 'String', 'Number', 'Boolean', 'Symbol', 'BigInt', 'Math', 'JSON', 'Date', 'RegExp',
   'Map', 'Set', 'WeakMap', 'WeakSet', 'Error', 'TypeError', 'RangeError', 'ReferenceError', 'SyntaxError', 'EvalError', 'URIError', 'AggregateError',
-  'parseInt', 'parseFloat', 'isNaN', 'isFinite', 'encodeURIComponent', 'decodeURIComponent', 'encodeURI', 'decodeURI', 'Reflect',
+  'DOMException', 'parseInt', 'parseFloat', 'isNaN', 'isFinite', 'encodeURIComponent', 'decodeURIComponent', 'encodeURI', 'decodeURI', 'Reflect',
   'NaN', 'Infinity', 'undefined'];
 
 const ERROR_CTORS = new Set([Error, TypeError, RangeError, ReferenceError, SyntaxError, EvalError, URIError, AggregateError]);
@@ -487,6 +488,12 @@ export class Interpreter {
     setSource(queueMicrotask, 'function queueMicrotask(callback) { [native code] }');
     Object.defineProperty(queueMicrotask, 'name', { value: 'queueMicrotask' });
     def('queueMicrotask', queueMicrotask);
+    // structuredClone は自前で写す（structured-clone.js。ADR-107 の B1・P7-004）
+    // 実行ごとに別の関数（利用者がプロパティを足しても、次の実行に残らない）。length は本物の (value, options) と同じ 2
+    const clone = (...args) => structuredClone(...args);
+    Object.defineProperties(clone, { name: { value: 'structuredClone' }, length: { value: 2 } });
+    setSource(clone, 'function structuredClone(value, options) { [native code] }');
+    def('structuredClone', clone);
     def('console', this.makeConsole());
     // process.stdout.write だけを用意する（違いの一覧の D-003。田中さんの選択 (a)）
     const write = (chunk) => {

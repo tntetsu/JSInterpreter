@@ -46,11 +46,11 @@
   4 つの言語が、共通コア `.12.08` とエンジン `.12.08.3` に上げて push した（12-08。C++ bb9229b・Java d0aec68・Go 9646b74・Python 3c8c40d。Python は式の本体が呼び出しのラムダで止まる所が増えた。題材の画面は 4 つとも変わらない）。
   台帳 XR-037 の 4 行と XR-042 の 1 行は、このセッションが 2a94b2e を名指しして push した（田中さんの許可）。
   途中で CppVisualizer に HAR-041（タグの一覧の形を、タグを作る形と取り違えない。台帳 XR-042）が増え、こちらにも写した（`commit-gate.py` の `tag_creates`。印は Cpp-HAR-041）
-- **P5-015 は済み**（12-08。ループ）：計算したプロパティ名（ToPropertyKey）を `host-errors.js` の `propertyKey`（toPrimitive の string。関数・クラスは表のソース）に。
-  `o[f]`・`{ [g]: 1 }`・クラスの `[f]() {}`・分割代入・`delete o[f]`・`f in o`（`binaryOp` の `in`）も。例は `engine-eval.test.js`
+- **P5-015 は済み**（12-08。ループ）：計算したプロパティ名（ToPropertyKey）を `host-errors.js` の `propertyKey`（toPrimitive の string。関数・クラスは表のソース）に。`o[f]`・`{ [g]: 1 }`・クラスの `[f]() {}`・分割代入・`delete o[f]`・`f in o`（`binaryOp` の `in`）も。例は `engine-eval.test.js`
+- **P7-004 は済み**（12-15。ループ）：`structuredClone` を自前で写す（`structured-clone.js`。ホストのものは使わない：自前の Promise・ジェネレーターを写してしまう）。Map・Set・Date・RegExp・包み・循環・Error の類（名前で決まる・message・stack・cause）・transfer・写せない物の `DOMException`（`DataCloneError`。文面は V8 の書き方）。`DOMException` をグローバルに足した。README の表から名前を消し、例を足した。例は `engine-eval.test.js`。
+  気づいた残り（項目にしていない）：`console.log(Object(2n))` が本物の `[BigInt: 2n]` でなく `BigInt {}`（inspect.js）。`arguments` の物は本物は写せない（`#<Object> could not be cloned.`）が、写す。`console` のような組み込みの関数を中に持つ物の文面は評価器のソースになる
 - **P7-003 は済み**（12-15。ループ）：README（英・日）の「扱えない構文」（`with`・`import`・`export`）・「扱えるようになったもの」（新しい節。例と出力）・「実行時の制限」（名前の表・仮の時計・ステップ・深さ）を新しいエンジンに合わせた。
-  `tests/docs.test.js` が、例をエンジンと本物で動かし、名前の表を `interpreter.js` の `UNSUPPORTED_*`・`BROWSER_GLOBALS` と照らす（B を足して表から名前を消したら README も直す）。
-  人のセッションで：台帳 XR-057 を済みに（ループは台帳を変えない）。README のほかの所（テスト数 324・Features・Architecture など）は master の写しのまま（マージのときに書き換える）
+  `tests/docs.test.js` が、例をエンジンと本物で動かし、名前の表を `interpreter.js` の `UNSUPPORTED_*`・`BROWSER_GLOBALS` と照らす（B を足して表から名前を消したら README も直す）。人のセッションで：台帳 XR-057 を済みに（ループは台帳を変えない）。README のほかの所（テスト数 324・Features・Architecture など）は master の写しのまま（マージのときに書き換える）
 - **P7-002 は済み**（12-15。ループ）：まだ用意していない名前を `UnsupportedError` に（`interpreter.js` の `UNSUPPORTED_GLOBALS`・`UNSUPPORTED_PROCESS`・`UNSUPPORTED_CONSOLE`）。
   本物にある名前はグローバルの物の「読むと投げる」getter（`typeof Proxy` も投げる。`in`・代入・同じ名前の宣言は本物どおり）、`document`・`window` の `typeof` は `'undefined'` のまま。決めたことは ADR-107 の A2。例は `engine-eval.test.js`。
   気づいた残り：`global`（Node の別名）・`navigator`・`WebAssembly`・`Blob`・`EventTarget` などは、まだ ReferenceError（表になかったので足していない）
@@ -62,7 +62,7 @@
 
 0. **台帳 XR-060（機能の水準をそろえる）は、ループで回す所**（12-15）。開発でよく使う書き方 約 90 本を本物の Node と比べ、田中さんが範囲を決めた（[ADR-107](adr/ADR-107-feature-parity.md)：A 直す → B 足す、C は「まだ対応していません」のまま、標準入力は `fs.readFileSync` と `readline` の両方）。
    項目は [progress.md](progress.md) の P7-001〜013（段階 7。[development-plan.md](development-plan.md) の 4 節）。**ループの起動は田中さん**（`node scripts/loop.mjs`）。
-   **1 回目の起動（12-15）**：P7-001〜003 は済み（記録 0062〜0064）。0064 で hook が heredoc の中のコメントを外のスクリプトと読み違えて人に返した。hook を直した（[LOOP-003](loops/LOOP-003-heredoc-data-read-as-command.md)）。次は P7-004 から。ループの後に人のセッションですること：画面の入力欄（`../JSVisualizer-multilang` の JS のプロファイルに `supportsInput`）、インタープリター単体の Release・公開、台帳 XR-050・057・060 と比較表を直す
+   **1 回目の起動（12-15）**：P7-001〜004 は済み（記録 0062〜0064・P7-004）。0064 で hook が heredoc の中のコメントを外のスクリプトと読み違えて人に返した。hook を直した（[LOOP-003](loops/LOOP-003-heredoc-data-read-as-command.md)）。次は P7-005 から。ループの後に人のセッションですること：画面の入力欄（`../JSVisualizer-multilang` の JS のプロファイルに `supportsInput`）、インタープリター単体の Release・公開、台帳 XR-050・057・060 と比較表を直す
 1. **Phase 6（違いを選ぶ・マージ）は学期後（2027-02〜）**。田中さんが違いの一覧から 1 件ずつ選ぶ（台帳 XR-001）
 2. ループの項目はすべて済み（P5-001〜016）。**残りは問題が出たときに対応する**（12-08、田中さんがクローズ）：message が getter の Error を投げたときの画面の文面（`[object Object]`）、
    ネイティブが同じコールバックを何度も呼ぶとき本体の最初の文に止まるのは 1 回目だけ（共通コアの humanStep の制限）、本物の側（V8）の await の後の止まり方の癖（記録 0056）

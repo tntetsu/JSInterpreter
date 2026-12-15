@@ -521,7 +521,7 @@ test('まだ用意していない名前（ADR-107 の A2。P7-002）：Reference
   // 背景の表の名前（本物の Node にはある）。typeof・globalThis.X・分割代入・try … catch の中も
   for (const name of ['Proxy', 'WeakRef', 'FinalizationRegistry', 'Uint8Array', 'BigInt64Array', 'ArrayBuffer', 'DataView', 'TextEncoder',
     'URL', 'URLSearchParams', 'atob', 'btoa', 'crypto', 'performance', 'AbortController', 'Iterator', 'setImmediate', 'Buffer',
-    'SharedArrayBuffer', 'Atomics', 'Intl', 'structuredClone', 'eval', 'require']) {
+    'SharedArrayBuffer', 'Atomics', 'Intl', 'eval', 'require']) {
     unsupported(`let a = 1;\n${name};`, name, 2);
     unsupported(`typeof ${name};`, name);
     unsupported(`try { globalThis.${name}; } catch (e) { console.log('caught'); }`, name);
@@ -2022,4 +2022,74 @@ compareTest('P7-001：Array.fromAsync を自前の Promise とジョブの列で
   same('(async () => {\n  const a = await Array.fromAsync([1, 2]);\n  console.log(a);\n  try { await Array.fromAsync(null); } catch (e) { console.log(e.message); }\n})();');
   // 捕まえない拒否は、捕まえなかった例外としてプログラムを止める
   same("Array.fromAsync([1], 1);\nsetTimeout(() => console.log('not reached'), 0);");
+});
+
+compareTest('P7-004：structuredClone（Map・Set・Date・RegExp・循環・Error・クラスのインスタンス・transfer・写せない物の DataCloneError）', (same) => {
+  const t = 'const t = (f) => { try { console.log(f()); } catch (e) { console.log(e.constructor.name, e.name, e.message, e.code, e instanceof Error); } };\n';
+  same([
+    "const o = { a: 1, m: new Map([[1, { x: 2 }]]), s: new Set([1, 2]), d: new Date(0), r: /ab+c/gi, n: [1, , 3], w: [Object(1), Object('s'), Object(true)] };",
+    'o.self = o;',
+    'const b = structuredClone(Object(2n)); console.log(typeof b, b.valueOf(), b instanceof BigInt);',
+    'const c = structuredClone(o);',
+    'console.log(c, c.self === c, c.m !== o.m, c.d instanceof Date, c.d.getTime(), c.r.flags, c.n.length, 1 in c.n);',
+    'const shared = { k: 1 }; const two = structuredClone([shared, shared]); console.log(two[0] === two[1], two[0] !== shared);',
+    "const arr = [1, 2]; arr.p = 'q'; console.log(structuredClone(arr), structuredClone(new Array(3)));",
+    'const re = /x/g; re.lastIndex = 3; console.log(structuredClone(re).lastIndex);',
+    'console.log(structuredClone(1), structuredClone(undefined), structuredClone(null), structuredClone(10n), structuredClone("s"), structuredClone(NaN));',
+    'console.log(structuredClone(new Date(NaN)), structuredClone(Object.assign(Object.create(null), { z: 1 })));',
+  ].join('\n'));
+  // クラスのインスタンスはプロトタイプを失う（getter・#private は写さない。自分の列挙できるキーだけ）。getter は 1 回呼ぶ
+  same([
+    'class P { #h = 9; constructor() { this.x = 1; } get y() { return 2; } }',
+    'const p = structuredClone(new P());',
+    'console.log(p, p instanceof P, Object.getPrototypeOf(p) === Object.prototype);',
+    "console.log(structuredClone({ get g() { console.log('getter'); return 3; } }));",
+    "const o = { [Symbol('k')]: 1, a: 2 }; Object.defineProperty(o, 'h', { value: 3 }); console.log(structuredClone(o));",
+    'class M extends Map {} const m = structuredClone(new M([[1, 2]])); console.log(m, m instanceof M, m instanceof Map);',
+    'console.log(structuredClone(Math), structuredClone(JSON));',
+  ].join('\n'));
+  // Error の類：名前で決まる（派生クラス・名前を変えた物）。message・cause を写し、ほかのプロパティは写さない
+  same([
+    "const e = structuredClone(new RangeError('bad')); console.log(e instanceof RangeError, e.name, e.message, e === e);",
+    "class E2 extends TypeError {} const e2 = new E2('x'); e2.extra = 1; const c2 = structuredClone(e2); console.log(c2.constructor.name, c2.extra, c2.name, c2 instanceof E2);",
+    "const e3 = new Error('y'); e3.name = 'Custom'; console.log(structuredClone(e3).name);",
+    "const e4 = new Error('y'); e4.name = 'SyntaxError'; console.log(structuredClone(e4).constructor.name);",
+    "const e5 = new Error('q'); e5.message = 5; console.log(structuredClone(e5).message, structuredClone(new Error()).hasOwnProperty('message'));",
+    "const e6 = structuredClone(new Error('z', { cause: { n: 1 } })); console.log(Object.keys(e6), e6.cause, Object.getOwnPropertyDescriptor(e6, 'cause').enumerable);",
+    "const e7 = new Error('s'); console.log(structuredClone(e7).stack === e7.stack);",
+  ].join('\n'));
+  // 写せない物（本物と同じ DataCloneError の文面。関数は表のソース）
+  same([
+    t,
+    't(() => structuredClone(function foo() { return 1; }));',
+    't(() => structuredClone({ a: { b: () => 1 } }));',
+    't(() => structuredClone(class K {}));',
+    "t(() => structuredClone([1, Symbol('q')]));",
+    't(() => structuredClone(new WeakMap()));',
+    't(() => structuredClone(new WeakSet()));',
+    't(() => structuredClone(Promise.resolve(1)));',
+    't(() => structuredClone((function* () {})()));',
+    't(() => structuredClone((async function* () {})()));',
+    't(() => structuredClone(new Map([[() => 1, 1]])));',
+    "const big = { f() { return 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'; } };",
+    't(() => structuredClone(big));',
+    "try { structuredClone(() => 1); } catch (e) { console.log(e instanceof DOMException, String(e), Object.prototype.toString.call(e), Object.keys(e)); }",
+  ].join('\n'));
+  // 引数と transfer
+  same([
+    t,
+    't(() => structuredClone());',
+    't(() => structuredClone(1, 5));',
+    "t(() => structuredClone(1, 'x'));",
+    't(() => structuredClone(1, null));',
+    't(() => structuredClone(1, { transfer: undefined }));',
+    't(() => structuredClone(1, { transfer: [] }));',
+    't(() => structuredClone(1, { transfer: 5 }));',
+    't(() => structuredClone(1, { transfer: null }));',
+    't(() => structuredClone(1, { transfer: [1] }));',
+    't(() => structuredClone(1, { transfer: [{}] }));',
+    'console.log(typeof structuredClone, structuredClone.name, structuredClone.length);',
+  ].join('\n'));
+  // 捕まえなかった DataCloneError（行と文面）
+  same('const a = 1;\nstructuredClone({ f() {} });');
 });
