@@ -56,3 +56,4 @@ ADR・CLAUDE.mdの記述と日付を突き合わせて再構成しました（AD
 | [104](ADR-104-generators-as-flows.md) | ジェネレーター：1 つごとにトランポリンを持たせ、共通コアの `FlowRecorder` で実行の流れとして記録する | 2026-12-06 | 採用 |
 | [105](ADR-105-async-await-and-jobs.md) | async／await と Promise：自前の Promise とジョブの列・仮の時計で本物の Node と同じ順に動かし、async 関数を実行の流れとして記録する | 2026-12-06 | 採用 |
 | [106](ADR-106-exposing-values-to-the-ui.md) | 画面への出し方：値の見分けはエンジンの関数 `describeValue`・`flowOf` だけを通し、画面はエンジンの中に手を入れない | 2026-12-07 | 採用 |
+| [107](ADR-107-feature-parity.md) | ほかの言語と機能の水準をそろえる：何を足し、何を「まだ対応していません」のままにするか | 2026-12-15 | 採用 |

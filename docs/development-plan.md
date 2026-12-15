@@ -1,4 +1,4 @@
-<!-- 反映済み: ADR-106 -->
+<!-- 反映済み: ADR-107 -->
 # JS の Lezer 化と評価器の作り直し：開発計画（feature/js-lezer）
 
 台帳 XR-029。始めた経緯と、段階 S で決めたことは [start-plan.md](start-plan.md)。今の作業の状態は [handoff.md](handoff.md)。
@@ -35,6 +35,7 @@
 | **3. ジェネレーター** | `function*`・`yield`・`yield*`・`for…of`。ADR-008 の流れ（`FlowRecorder` を `trackWrites: false` で） | 設計は人、埋めるのはループ | 本物との比較が通る | **済み**（2026-12-06。[phase3-report.md](phase3-report.md)。`npm run compare`：217 本中 214 本が本物と同じ、残りは D-013 の async 2 本と D-006、まだ一覧にない違い 0）。設計は [ADR-104](adr/ADR-104-generators-as-flows.md)（採用。流れの名前・`yield*`・止まっている時の見せ方は田中さんが決めた）。骨組み（決定 1〜5。`src/engine/generators.js`）は人のセッションで作った：ジェネレーターを使わない 215 本のトレースは変わらない。途中で見つけた共通コアの誤り（`isGenerator`）は共通コアで直した（タグ multilang-core-2026.12.06。台帳 XR-033）。P3-001〜004（`yield*`・約束の残り・表示・本物との比べ方）は済み：新しい JS 版は、ジェネレーターの例（`tests/cases/22_generators.js`）で変数の状態の変化まで本物と同じ。今の JS 版がジェネレーターなどを扱わない違いは D-015〜017。P3-005（「人」の単位の停止点）もループで済んだ |
 | **4. async／await と Promise** | Promise のジョブ（マイクロタスク）と `setTimeout`（マクロタスク）の順。`await` で止まって再開する流れ | 設計は人、埋めるのはループ | 出力の順まで本物と同じ | **済み**（2026-12-07。[phase4-report.md](phase4-report.md)。`npm run compare`：219 本中 218 本が本物と同じ、残りは D-006、まだ一覧にない違い 0。async の例は変数の状態の変化まで本物と同じ）。設計は [ADR-105](adr/ADR-105-async-await-and-jobs.md)（採用。async 関数を流れにする・async ジェネレーターも含める・捕まえなかった拒否で止める・仮の時計は田中さんが決めた）。骨組み（自前の Promise・マイクロタスクの列・async／await・流れ。`src/engine/async.js`）は人のセッション、タイマー・Promise の残り・表示・例外の行・比べ方・停止点・async ジェネレーターは P4-001〜007 でループ。途中で、わざと壊す確認（mutation）を変わった通りだけ流す形にした（HAR-003・台帳 XR-034）。残りは報告書の 4 節 |
 | **5. 画面に載せる** | JSVisualizer の作業ブランチの JS の言語プロファイルを新しいエンジンに替える（`JSDebugger` と同じ API）。段取りは [phase5-plan.md](phase5-plan.md) | 人とのセッション（共有の土台なので） | ほかの言語の画面が変わらない（`check-siblings --all`） | **済み**（2026-12-07。[phase5-report.md](phase5-report.md)。[ADR-106](adr/ADR-106-exposing-values-to-the-ui.md)。JS の画面を新しいエンジンに置き換え、6 つの言語の画面を前のタグと比べて認めていない違いは 0（HAR-005）。タグは画面 `multilang-2026.12.07`・エンジン `multilang-lezer-2026.12.07`） |
+| **7. 機能の水準をそろえる**（台帳 XR-060） | ほかの言語と同じく、開発でよく使う組み込み・標準入力・インタープリター単体を足し、足さないものは「まだ対応していません」にする（[ADR-107](adr/ADR-107-feature-parity.md)） | 設計は人、埋めるのはループ（P7-001〜013） | 項目がすべて済み、台帳 XR-050・057・060 を済みにできる。期限の目安は授業後の公開の前（2027-01-20 ごろ） | 始めた（2026-12-15。範囲は田中さんが決めた） |
 | **6. 違いを選ぶ・マージ** | 田中さんが一覧から 1 件ずつ選ぶ。演習のヒント・マニュアル・連載への影響を確かめる | 田中さん | 学期後（2027-02〜）に master へ | まだ |
 
 ## 5. ハーネス（CppVisualizer から写したもの）

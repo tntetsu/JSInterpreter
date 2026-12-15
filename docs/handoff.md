@@ -2,7 +2,7 @@
 
 この文書は、今の作業の状態だけを書く（過去の分は `docs/handoff-history.md` に移す。80 行まで）。
 
-## 0. 最新（2026-12-08。Phase 5 の後の残り（ループの項目 P5-001〜009）は済み。次は Phase 6（学期後））
+## 0. 最新（2026-12-15。段階 7（機能の水準をそろえる。XR-060）の項目 P7-001〜013 を作った。次はループ。Phase 6 は学期後）
 
 ### 今の状態
 
@@ -55,10 +55,9 @@
 
 ### 次にやること
 
-0. **台帳 XR-060（ほかの言語と機能の水準をそろえる。期限の目安 2027-01-20）を始めた**（12-15、田中さんの依頼）。開発でよく使う書き方 約 90 本を本物の Node と比べた（流しての確かめ。版管理に入れていない）。
-   違ったもの：`structuredClone`・`Intl`（「まだ対応していません」）、`Proxy`・`WeakRef`・`FinalizationRegistry`・型付き配列・`ArrayBuffer`・`DataView`・`TextEncoder`・`URL`・`URLSearchParams`・`atob`・`crypto`・`performance`・`AbortController`・`Iterator`・`setImmediate`・`Buffer`（ReferenceError）、
-   `console.time`・`process.exit`・`process.nextTick`（TypeError）、`process.argv`・`process.env`（undefined）、`Array.fromAsync`（**何も出さずに終わる**）、`require`・`module`・`eval`・`new Function`（「まだ対応していません」）。ほかは本物と同じ。
-   田中さんに候補（A：直す・B：足す・C：まだ対応していませんのまま）を出し、選んでもらう所。選んだら ADR（107〜）に残し、XR-050（標準入力）・XR-057（README）も一緒に片づける
+0. **台帳 XR-060（機能の水準をそろえる）は、ループで回す所**（12-15）。開発でよく使う書き方 約 90 本を本物の Node と比べ、田中さんが範囲を決めた（[ADR-107](adr/ADR-107-feature-parity.md)：A 直す → B 足す、C は「まだ対応していません」のまま、標準入力は `fs.readFileSync` と `readline` の両方）。
+   項目は [progress.md](progress.md) の P7-001〜013（段階 7。[development-plan.md](development-plan.md) の 4 節）。**ループの起動は田中さん**（`node scripts/loop.mjs`）。
+   ループの後に人のセッションですること：画面の入力欄（`../JSVisualizer-multilang` の JS のプロファイルに `supportsInput`）、インタープリター単体の Release・公開、台帳 XR-050・057・060 と比較表を直す
 1. **Phase 6（違いを選ぶ・マージ）は学期後（2027-02〜）**。田中さんが違いの一覧から 1 件ずつ選ぶ（台帳 XR-001）
 2. ループの項目はすべて済み（P5-001〜016）。**残りは問題が出たときに対応する**（12-08、田中さんがクローズ）：message が getter の Error を投げたときの画面の文面（`[object Object]`）、
    ネイティブが同じコールバックを何度も呼ぶとき本体の最初の文に止まるのは 1 回目だけ（共通コアの humanStep の制限）、本物の側（V8）の await の後の止まり方の癖（記録 0056）
