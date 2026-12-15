@@ -29,6 +29,19 @@
  */
 import { describeValue } from '../engine/values.js';
 import { inspect } from '../engine/inspect.js';
+import { touchesProxy, proxyInfo } from '../engine/proxy.js';
+
+/** 値の欄の印か（Proxy は instanceof で罠を呼ばないように先に除く。P7-009） */
+const isAccessor = (v) => !touchesProxy(v) && v instanceof AccessorSlot;
+
+/** 取り消した Proxy の代わり（中身のない物） */
+const REVOKED = Object.freeze(Object.create(null));
+
+/** Proxy は罠を呼ばずに、もと（取り消した Proxy は中身のない物）を書く（投げた Proxy・P7-009） */
+const unproxy = (v) => {
+  const px = proxyInfo(v);
+  return px === null ? v : px.revoked ? REVOKED : px.target;
+};
 
 const getOwn = Object.getOwnPropertyDescriptor;
 const isObject = (v) => v !== null && (typeof v === 'object' || typeof v === 'function');
@@ -78,7 +91,8 @@ export function createEncoder(roots) {
     return infos.get(v);
   };
   const count = (v) => {
-    if (!isObject(v) || v instanceof AccessorSlot || !CONTAINERS.has(info(v).type)) return;
+    v = unproxy(v);
+    if (!isObject(v) || isAccessor(v) || !CONTAINERS.has(info(v).type)) return;
     const n = (seen.get(v) ?? 0) + 1;
     seen.set(v, n);
     if (n === 1) for (const c of children(v, info(v))) count(c);
@@ -87,12 +101,13 @@ export function createEncoder(roots) {
   const ids = new Map();
   const done = new Set();
   const encode = (v) => {
+    v = unproxy(v);
     if (v === null || typeof v === 'boolean' || typeof v === 'string') return v;
     if (v === undefined) return { type: 'undefined' };
     if (typeof v === 'number') return numberJSON(v);
     if (typeof v === 'bigint') return { type: 'bigint', value: String(v) };
     if (typeof v === 'symbol') return describeValue(v).type === 'tdz' ? { type: 'tdz' } : { type: 'symbol', description: v.description ?? null };
-    if (v instanceof AccessorSlot) return { type: 'accessor', get: v.get, set: v.set };
+    if (isAccessor(v)) return { type: 'accessor', get: v.get, set: v.set };
     const d = info(v);
     if (!CONTAINERS.has(d.type)) return leaf(d);
     if (done.has(v)) return { type: 'ref', id: ids.get(v) };

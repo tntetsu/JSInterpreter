@@ -4,6 +4,8 @@
  * 構文エラーは、本物（Node・V8）と同じ英語の文面（messageEn）と、初学者向けの日本語の説明（message）を対にする。
  * loc は 1 始まりの行・桁（今の JS 版と同じ）。
  */
+import { touchesProxy } from './proxy.js';
+
 export class JSSyntaxError extends Error {
   constructor(message, loc, messageEn) {
     super(message);
@@ -52,7 +54,7 @@ export function attachLoc(e, loc, messageJa = null) {
 
 /** 例外を投げた場所を覚える（本物は、捕まえなかった例外の行を、最後に投げた所にする） */
 export function setThrowLoc(e, loc) {
-  if (!(e instanceof Error)) return;
+  if (touchesProxy(e) || !(e instanceof Error)) return;   // 投げた Proxy は罠を呼ばない（P7-009）
   const info = INFO.get(e);
   if (info) info.loc = loc;
   else attachLoc(e, loc);

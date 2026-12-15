@@ -17,6 +17,8 @@ import { isPromise } from './async.js';
 import { isGeneratorObject } from './generators.js';
 import { isAsyncGeneratorObject } from './async-generators.js';
 
+import { proxyInfo } from './proxy.js';
+
 const isObj = (v) => v !== null && (typeof v === 'object' || typeof v === 'function');
 
 /** f.call(v) が投げなければ true（組み込みの内部の欄を持つか。Map・Date などの見分け） */
@@ -73,6 +75,12 @@ export function structuredClone(...args) {
 }
 
 function cloneValue(v, memo) {
+  // Proxy は罠を呼ばずに写せない物とする。文面は、もとを書く（取り消した Proxy は null。本物の V8 と同じ。P7-009）
+  const proxy = proxyInfo(v);
+  if (proxy !== null) {
+    throw dataCloneError(`${proxy.revoked ? 'null' : noSideEffectsToString(proxy.target)} could not be cloned.`,
+      'Proxy は structuredClone で写せません');
+  }
   if (typeof v === 'symbol' || typeof v === 'function') throw cannotClone(v);
   if (!isObj(v)) return v;
   if (memo.has(v)) return memo.get(v);

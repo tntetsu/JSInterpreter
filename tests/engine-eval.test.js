@@ -519,7 +519,7 @@ test('まだ用意していない名前（ADR-107 の A2。P7-002）：Reference
     assert.deepEqual(r.error, { name: 'UnsupportedError', message: `${what} is not supported yet`, line }, src);
   };
   // 背景の表の名前（本物の Node にはある）。typeof・globalThis.X・分割代入・try … catch の中も
-  for (const name of ['Proxy', 'WeakRef', 'FinalizationRegistry',
+  for (const name of ['WeakRef', 'FinalizationRegistry',
     'Buffer',
     'SharedArrayBuffer', 'Atomics', 'eval', 'module']) {
     unsupported(`let a = 1;\n${name};`, name, 2);
@@ -527,7 +527,7 @@ test('まだ用意していない名前（ADR-107 の A2。P7-002）：Reference
     unsupported(`try { globalThis.${name}; } catch (e) { console.log('caught'); }`, name);
   }
   unsupported('const { Buffer } = globalThis;', 'Buffer');
-  unsupported('new Proxy({}, {});', 'Proxy');
+  unsupported('new WeakRef({});', 'WeakRef');
   // process は stdout.write だけ（D-003）。ほかは読む・書く・呼ぶと UnsupportedError
   for (const k of ['argv', 'env', 'exit', 'nextTick', 'platform', 'stderr', 'cwd']) unsupported(`\nprocess.${k};`, `process.${k}`, 2);
   unsupported('process.exit(1);', 'process.exit');
@@ -537,14 +537,14 @@ test('まだ用意していない名前（ADR-107 の A2。P7-002）：Reference
   for (const k of ['trace']) unsupported(`console.log(1);\nconsole.${k}('t');`, `console.${k}`, 2);
   // 日本語の説明
   const d = (src) => { try { new JSDebugger(src); } catch (e) { return e.cause ?? e; } return null; };
-  assert.match(d('Proxy;').message, /^Proxy はまだ対応していません$/);
+  assert.match(d('WeakRef;').message, /^WeakRef はまだ対応していません$/);
   assert.match(d('process.argv;').message, /^process\.argv はまだ対応していません$/);
   assert.match(d('console.trace();').message, /^console\.trace はまだ対応していません$/);
   unsupported('document;', 'document');
 });
 
 compareTest('まだ用意していない名前（P7-002）：読まなければ本物と同じ（in・代入・同じ名前の宣言・本物にもないブラウザの名前の typeof）', (same) => {
-  same("console.log('Proxy' in globalThis, 'exit' in process, typeof process.stdout.write);");
+  same("console.log('WeakRef' in globalThis, 'exit' in process, typeof process.stdout.write);");
   same('URL = 1;\nconsole.log(URL);');
   same('var Buffer = 2;\nlet performance = 3;\nconsole.log(Buffer, performance);');
   same("console.log(typeof window, typeof document);");
@@ -2483,4 +2483,62 @@ test('P7-008：console.time の時間は仮の時計（書き方は Node の for
     [36005000, '10:00:05.000 (h:mm:ss.mmm)']]) {
     assert.equal(formatTime(ms), text, String(ms));
   }
+});
+
+// すべての罠を数える Proxy（罠の名前を log に残す）。記録して動かしても（変数の写し・console.log・例外の見分け）、本物と同じ回数だけ罠を呼ぶ
+const SPY = `const log = [];
+const spy = (t, name) => new Proxy(t, Object.fromEntries(['get', 'set', 'has', 'deleteProperty', 'ownKeys', 'getOwnPropertyDescriptor', 'defineProperty',
+  'getPrototypeOf', 'setPrototypeOf', 'isExtensible', 'preventExtensions', 'apply', 'construct'].map((k) => [k, (...a) => {
+  log.push(name + ':' + k + (typeof a[1] === 'string' ? ' ' + a[1] : '')); return Reflect[k](...a); }])));
+const flush = (label) => { console.log(label, log.join(',')); log.length = 0; };
+`;
+
+compareTest('Proxy の罠を本物と同じ順・回数で呼ぶ。写し・console.log・例外の見分けは罠を呼ばない（ADR-107 の B6。P7-009）', (same) => {
+  same(SPY + "const o = spy({ a: 1 }, 'o');\nfor (const k in o) console.log(k);\nflush('forin');\nconsole.log(o, [o]);\nflush('log');\nconsole.log('%s|%o', o, 1);\nflush('%s');");
+  same(SPY + "const o = spy({ a: 1 }, 'o');\nconsole.log(Object.keys(o), JSON.stringify(o), { ...o }, 'a' in o);\nflush('ops');\ndelete o.a; o.b = 2;\nflush('write');");
+  same(SPY + "const o = spy({ a: 1 }, 'o');\ntry { structuredClone(o); } catch (e) { console.log(e.name, e.message); }\ntry { structuredClone({ x: [o] }); } catch (e) { console.log(e.message); }\nflush('clone');");
+  same(SPY + "const o = spy({ a: 1 }, 'o');\ntry { throw o; } catch (e) { console.log(e === o); }\nconst c = Object.create(o);\ntry { throw c; } catch (e) { console.log(c.a); }\nconst lit = { __proto__: o, z: 1 };\nconsole.log(lit.z);\nflush('throw');");
+  same(SPY + "class A { constructor(v) { this.v = v; } }\nconst PA = spy(A, 'A');\nconst a = new PA(1);\nflush('new');\nclass B extends PA {}\nflush('extends');\nconst b = new B(2);\nflush('newB');\nconsole.log(a.v, b.v, b instanceof A, typeof PA);\nflush('instanceof');");
+  same(SPY + "const f = spy(function g(x) { return x * 2; }, 'f');\nconsole.log(f(5), f.call(null, 1));\nflush('call');\nconst C = spy(class { constructor() { this.k = 1; } }, 'C');\nconsole.log(new C().k, Reflect.construct(C, []).k);\nflush('construct');");
+  // strict で set の罠が false を返した。罠のない Proxy はもとの決まりの文面。鎖の Proxy の罠も同じ文面
+  same("'use strict';\nconst t = (f) => { try { f(); } catch (e) { console.log(e.name + ': ' + e.message); } };\n"
+    + "t(() => { const p = new Proxy({}, { set() { return false; } }); p.x = 1; });\n"
+    + "t(() => { const p = new Proxy({}, { set() { return 0; } }); p[Symbol('s')] = 2; });\n"
+    + "t(() => { const p = new Proxy(Object.freeze({ x: 1 }), {}); p.x = 2; });\n"
+    + "t(() => { const o = Object.create(new Proxy({}, { set() { return false; } })); o.y = 1; });\n"
+    + "const p = new Proxy({}, { set() { return false; } }); (function () { p.q = 1; })(); console.log('ok');");
+  // 伸ばせない物に足す（Proxy は、もとに定義する文面）
+  same("'use strict';\nconst t = (f) => { try { f(); } catch (e) { console.log(e.name + ': ' + e.message); } };\nt(() => { const p = new Proxy(Object.preventExtensions({}), {}); p.n = 1; });\nt(() => { const o = Object.create(Object.preventExtensions({})); Object.preventExtensions(o); o.n = 1; });\nt(() => { const o = Object.freeze({}); o.n = 1; });\nt(() => { const o = Object.seal({ a: 1 }); o.a = 2; o.b = 1; });\nt(() => { const o = Object.preventExtensions(Object.create(Object.freeze({ r: 1 }))); o.r = 2; });\nt(() => { const o = Object.preventExtensions([]); o.push(1); });\nt(() => { const o = Object.preventExtensions([]); o[0] = 1; });\n");
+  // 捕まえなかった Proxy（罠を呼ばない）
+  same("const p = new Proxy({ a: 1 }, {});\nthrow p;");
+  same("const c = Object.create(new Proxy({}, {}));\nthrow c;");
+  same("throw new Proxy(new Proxy([1, 2], {}), {});");
+  // Proxy・Proxy.revocable の形と誤り
+  same("const { proxy, revoke } = Proxy.revocable(function f() {}, {});\nconsole.log(typeof proxy, typeof revoke, revoke.name, revoke.length);\nrevoke(); revoke();\n"
+    + "try { proxy(); } catch (e) { console.log(e.message); }\ntry { new proxy(); } catch (e) { console.log(e.message); }\n"
+    + "try { structuredClone(proxy); } catch (e) { console.log(e.message); }\nconsole.log(proxy);\n"
+    + "try { new revoke(); } catch (e) { console.log(e.message); }\ntry { new Proxy({}, 1); } catch (e) { console.log(e.message); }");
+  // %o は Proxy [ もと, ハンドラー ]（showProxy）。%O・console.log は、もとを書く
+  same("const p = new Proxy({ a: 1 }, {});\nconsole.log('%o', p);\nconsole.log('%O', p, [p]);\nconsole.log('%o', new Proxy(new Proxy([1], {}), { get(t, k, r) { return Reflect.get(t, k, r); } }));\n"
+    + "const r = Proxy.revocable({}, {});\nr.revoke();\nconsole.log('%o', r.proxy, [r.proxy]);\nconsole.log('%o', { d: { e: { f: { g: { p } } } } });");
+  same("class Foo {}\nconst t = (v) => { try { structuredClone(v); } catch (e) { console.log(e.name, e.message); } };\n"
+    + "t(new Proxy(new Foo(), {})); t(new Proxy(new Map(), {})); t(new Proxy(() => 1, {})); t(new Proxy(new Proxy([], {}), {})); t(new Proxy(new Date(0), {}));");
+});
+
+test('Proxy：取り消した Proxy を投げて捕まえなかった（罠を呼ばずに <Revoked Proxy>。toJSON も落ちない）', async () => {
+  const src = 'const r = Proxy.revocable({ a: 1 }, {});\nr.revoke();\nthrow r.proxy;';
+  assert.deepEqual(runNext(src).error, { name: null, message: '<Revoked Proxy>', line: null });
+  const JS = await import('../src/lib/js-interpreter.js');
+  const r = JS.run(src);
+  assert.equal(r.error.message, '<Revoked Proxy>');
+  assert.deepEqual(r.error.value, { type: 'object', class: null, attrs: {} });
+});
+
+test('Proxy：記録して動かしても（変数の写し・値の種類の判定）、罠を本物より多く呼ばない（P7-009）', () => {
+  const src = SPY + "const o = spy({ a: 1, n: [1, 2] }, 'o');\nconst c = Object.create(o);\nclass A {}\nconst PA = spy(A, 'A');\nclass B extends PA {}\n"
+    + "const r = Proxy.revocable({}, {});\nr.revoke();\nlet x = 1;\nx = 2;\nflush('end');";
+  const out = runNext(src);
+  assert.equal(out.error, null);
+  assert.deepEqual(out.logs.map((l) => l.text), runNodeReal(src).logs.map((l) => l.text));
+  assert.deepEqual(out.logs.map((l) => l.text), ['end A:get prototype']);
 });

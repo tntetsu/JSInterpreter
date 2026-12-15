@@ -140,6 +140,7 @@ const EXPECTED = {
   '23_syntax_features.js': ['D-007', 'D-012', 'D-016'], '24_functions_builtins.js': ['D-007', 'D-012', 'D-017'], '25_class_more.js': ['D-009'],
   '26_async.js': ['D-010'], '27_async_generators.js': ['D-010', 'D-015'], '28_web_apis.js': ['D-009', 'D-010'],
   '29_stdin.js': ['D-023'], '30_readline_paiza.js': ['D-010', 'D-023'], '31_readline_for_await.js': ['D-010', 'D-023'], '32_readline_question.js': ['D-023'],
+  '33_proxy.js': ['D-009', 'D-017'],
 };
 
 /** tests/cases の例ごとの、新しい JS 版の違い（違いの一覧の番号）。空 = 本物と同じ（出力・例外・変数の状態の変化） */

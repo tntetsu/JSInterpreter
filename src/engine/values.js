@@ -13,6 +13,7 @@
  *   形ではなく「写しが作った物の一覧」で見分ける（利用者が同じ形のオブジェクトを作っても印と取り違えない）
  */
 import { TDZ } from './environment.js';
+import { proxyInfo, protoNoTrap, inChainNoTrap } from './proxy.js';
 import { functionShape } from './interpreter.js';
 import { promiseInfo, promiseFlowId } from './async.js';
 import { generatorFlowId, isGeneratorObject } from './generators.js';
@@ -77,12 +78,12 @@ function ownName(f) {
  * instanceof は使わない（利用者の static [Symbol.hasInstance] を動かさない）
  */
 function className(obj) {
-  for (let p = obj; p !== null; p = Object.getPrototypeOf(p)) {
+  for (let p = obj; p !== null; p = protoNoTrap(p)) {   // 鎖の Proxy の罠を呼ばない（P7-009）
     const c = getOwn(p, 'constructor')?.value;
     if (typeof c !== 'function') continue;
     const name = ownName(c);
     const proto = getOwn(c, 'prototype')?.value;
-    if (name !== '' && proto != null && apply(isPrototypeOf, proto, [obj])) return name;
+    if (name !== '' && proto != null && inChainNoTrap(proto, obj)) return name;
   }
   return null;
 }
@@ -113,6 +114,9 @@ function className(obj) {
 export function describeValue(v) {
   if (v === TDZ) return { type: 'tdz' };
   if (v === null) return { type: 'null' };
+  // Proxy は罠を呼ばずに、もと（target）の種類。取り消した Proxy は中身のないオブジェクト（P7-009）
+  const proxy = proxyInfo(v);
+  if (proxy !== null) return proxy.revoked ? { type: 'object', className: null } : describeValue(proxy.target);
   if (typeof v !== 'object' && typeof v !== 'function') return { type: typeof v };
   if (typeof v === 'function') {
     const shape = functionShape(v);
@@ -145,7 +149,7 @@ export function describeValue(v) {
   if (hasSlot(regexpSource, v) && v !== RegExp.prototype) {
     return { type: 'regexp', className: className(v), text: `/${apply(regexpSource, v, [])}/${regexpFlags(v)}` };
   }
-  if (apply(isPrototypeOf, Error.prototype, [v])) {
+  if (inChainNoTrap(Error.prototype, v)) {
     const m = getOwn(v, 'message');
     return { type: 'error', className: className(v), message: m !== undefined && typeof m.value === 'string' ? m.value : '' };
   }

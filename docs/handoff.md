@@ -2,10 +2,11 @@
 
 この文書は、今の作業の状態だけを書く（過去の分は `docs/handoff-history.md` に移す。80 行まで）。
 
-## 0. 最新（2026-12-15。段階 7（XR-060）をループで進めている。P7-009 のほかは済み。P7-009（Proxy）は共通コアの直しを取り込んだので、ループで仕上げる。Phase 6 は学期後）
+## 0. 最新（2026-12-15。段階 7（XR-060）の項目はループの回で P7-009（Proxy）まで済み。Phase 6 は学期後）
 
 ### 今の状態
 
+- **12-15 のループの回（P7-009）**：`Proxy`・`Proxy.revocable` を入れた（`src/engine/proxy.js`。wip/p7-009-proxy-2 を取り込み、残りを直した：投げた Proxy・鎖に Proxy がある物の instanceof（`touchesProxy`・コアの `markOpaque`）、new・extends の余計な `get`・`construct`（ホストの関数が作った this を使い回す）、for…in の `has`、`%s`、`structuredClone`、strict の set の罠の文面、`%o` の `Proxy [ もと, ハンドラー ]`、写しと値の種類の判定の鎖のたどり方、投げた Proxy の toJSON）。ついでに strict で伸ばせない物に足す文面（`Cannot add property n, object is not extensible`。Proxy は `define`）も本物に合わせた。捕まえなかった Error でない物の文面が本物（inspect）と違うのは前からのまま。例 `tests/cases/33_proxy.js`・`tests/engine-eval.test.js` の罠を数える比べ。Proxy の Proxy の `console.log` の Node の癖は ADR-107 の B6 に書いた（違いの一覧には足していない。要れば人が選ぶ）。ブランチ `wip/p7-009-proxy-2` は消してよい。push はしていない
 - 台帳 XR-029。段階 S・Phase 0〜5・段階 L は済み（ADR-101〜106。Phase 5 は [phase5-report.md](phase5-report.md)）。違いの一覧は [differences.md](differences.md)（D-001〜022）
 - **タグと公開**（12-07、田中さんの許可。経緯は [handoff-history.md](handoff-history.md)）：画面 `multilang-2026.12.07.3`（48ea7e0）・エンジン `multilang-lezer-2026.12.07.2`（91da654。
   共通コア `multilang-core-2026.12.07` を取り込んだもの）。試しの公開 <https://tntetsu.github.io/JSVisualizer-preview/>（手元 `../JSVisualizer-preview`。`deploy.yml` の `env` のタグで出す版を決める）は、画面 `.3` とエンジン `multilang-lezer-2026.12.08.3`（共通コア `multilang-core-2026.12.08` を含む）。

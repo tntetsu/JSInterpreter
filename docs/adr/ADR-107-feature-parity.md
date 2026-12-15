@@ -48,7 +48,7 @@
 | B3 | 型付き配列（`Uint8Array` など）・`ArrayBuffer`・`DataView`・`TextEncoder`/`TextDecoder` | `console.log` の書き方は本物と同じ（`Uint8Array(3) [ 1, 2, 44 ]`）。コールバックを取るメソッド（`map`・`forEach` など）は配列と同じく評価器の関数を呼ぶ |
 | B4 | `URL`・`URLSearchParams`・`atob`/`btoa`・`crypto.randomUUID`（と `getRandomValues`）・`performance.now`・`AbortController`・`Iterator`（`Iterator.from`）・`setImmediate`/`clearImmediate` | `performance.now` は仮の時計（ADR-105 の決定 3）。`setImmediate` は本物と同じ順（タイマーとの順を含む）。`crypto` の値は乱数なので、比べる例は形（`typeof`・長さ）だけを見る |
 | B5 | `console.time`・`timeEnd`・`timeLog` | 時間は仮の時計で、書き方は本物と同じ（`t: 0ms` の形。本物と比べるときは数の所を除く） |
-| B6 | `Proxy`（と `Reflect` との組み合わせ） | ハンドラーの罠（`get`・`set`・`has`・`deleteProperty`・`ownKeys`・`apply`・`construct` など）は利用者の関数として記録し、本物と同じ順・回数で呼ぶ。罠の約束（invariant）の誤りの文面も本物と同じ。`console.log` の書き方は本物と同じ（中身を見せ、罠を呼ばない） |
+| B6 | `Proxy`（と `Reflect` との組み合わせ） | ハンドラーの罠（`get`・`set`・`has`・`deleteProperty`・`ownKeys`・`apply`・`construct` など）は利用者の関数として記録し、本物と同じ順・回数で呼ぶ。罠の約束（invariant）の誤りの文面も本物と同じ。`console.log` の書き方は本物と同じ（中身を見せ、罠を呼ばない。`%o` は `Proxy [ もと, ハンドラー ]`）。済み（P7-009。`src/engine/proxy.js`）。変数の写し・値の種類の判定・評価器の内側の見分け（合図か・例外か）は罠を呼ばない。**本物と違うまま**：Proxy の Proxy を `console.log` すると、本物（Node の util.inspect）は内側の Proxy の罠（`ownKeys` など）を呼ぶが、新しい JS 版は呼ばずに、いちばん内側のもとを書く（Node の癖。罠が何も書かなければ出力は同じ）。捕まえなかった Proxy の文面は、Error でない値と同じく文字列にする（罠を呼ばずに、もとを文字列にする） |
 | B7 | 標準入力：(a) `fs.readFileSync`、(b) `readline` | 下の「標準入力」 |
 | B8 | インタープリター単体の配布 | 下の「インタープリター単体」 |
 

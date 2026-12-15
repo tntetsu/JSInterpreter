@@ -11,6 +11,7 @@
  */
 
 import { stringOf } from './host-errors.js';
+import { proxyInfo, proxyDetails } from './proxy.js';
 
 const BREAK = 80;
 const DEPTH = 2;
@@ -149,6 +150,7 @@ export function inspect(value, opts = {}) {
     promiseInfo: opts.promiseInfo ?? (() => null),
     depth: opts.depth === undefined ? DEPTH : opts.depth === null ? Infinity : opts.depth,
     showHidden: opts.showHidden === true,
+    showProxy: opts.showProxy === true,
     maxArrayLength: opts.maxArrayLength ?? MAX_ARRAY,
     breakLength: opts.breakLength ?? BREAK,
   };
@@ -165,6 +167,13 @@ function ownKeys(ctx, v) {
 function formatValue(ctx, v, recurseTimes) {
   if (v === null) return 'null';
   if (typeof v !== 'object' && typeof v !== 'function') return formatPrimitive(v);
+  // Proxy は罠を呼ばずに、もと（target）を書く。取り消した Proxy は <Revoked Proxy>（Node の showProxy なしと同じ。P7-009）
+  const proxy = proxyInfo(v);
+  if (proxy !== null) {
+    if (proxy.revoked) return '<Revoked Proxy>';
+    if (ctx.showProxy) return formatProxy(ctx, proxyDetails(v), recurseTimes);
+    v = proxy.target;
+  }
   if (ctx.seen.includes(v)) {
     let index = ctx.circular.get(v);
     if (index === undefined) { index = ctx.circular.size + 1; ctx.circular.set(v, index); }
@@ -504,6 +513,16 @@ function groupArrayElements(ctx, output, value) {
   return output;
 }
 
+/** %o（showProxy）の Proxy：Proxy [ もと, ハンドラー ]（Node の formatProxy と同じ。P7-009） */
+function formatProxy(ctx, details, recurseTimes) {
+  if (recurseTimes > ctx.depth) return 'Proxy [Array]';
+  recurseTimes += 1;
+  ctx.indentationLvl += 2;
+  const res = [formatValue(ctx, details.target, recurseTimes), formatValue(ctx, details.handler, recurseTimes)];
+  ctx.indentationLvl -= 2;
+  return reduceToSingleString(ctx, res, '', ['Proxy [', ']'], true, recurseTimes);
+}
+
 function reduceToSingleString(ctx, output, base, braces, isArrayLike, recurseTimes, value) {
   const entries = output.length;
   if (isArrayLike && entries > 6) output = groupArrayElements(ctx, output, value);
@@ -536,6 +555,12 @@ const BUILT_IN_OBJECTS = new Set(Object.getOwnPropertyNames(globalThis).filter(n
  * toString を持つプロトタイプの constructor が組み込みでない物（利用者のクラスの toString）は false（String(o) で書く）
  */
 function hasBuiltInToString(v) {
+  // Proxy は罠を呼ばずに、もとで決める。取り消した Proxy は inspect で書く（Node と同じ。P7-009）
+  const proxy = proxyInfo(v);
+  if (proxy !== null) {
+    if (proxy.revoked) return true;
+    v = proxy.target;
+  }
   if (typeof v[Symbol.toPrimitive] === 'function') return false;
   if (typeof v.toString !== 'function') return true;
   if (Object.prototype.hasOwnProperty.call(v, 'toString')) return false;
@@ -581,7 +606,7 @@ export function format(args, opts = {}) {
         case 'i': rep = typeof arg === 'bigint' ? `${arg}n` : typeof arg === 'symbol' ? 'NaN' : formatPrimitive(parseInt(arg)); break;
         case 'f': rep = typeof arg === 'symbol' ? 'NaN' : formatPrimitive(parseFloat(arg)); break;
         case 'j': try { rep = JSON.stringify(arg); } catch { rep = '[Circular]'; } break;
-        case 'o': rep = inspect(arg, { ...opts, showHidden: true, depth: 4 }); break;
+        case 'o': rep = inspect(arg, { ...opts, showHidden: true, showProxy: true, depth: 4 }); break;
         case 'O': rep = inspect(arg, opts); break;
         default: rep = '';   // %c
       }

@@ -23,6 +23,7 @@
  * まだ扱わないもの（扱うと JSUnsupportedError。違いの一覧の D-013）：
  * with・import／export など。進捗（docs/progress.md）の項目で足していく。
  */
+import { makeProxyConstructor, innermostTarget, hasSetTrapOnChain, proxyInfo, touchesProxy, markIfTouchesProxy, protoNoTrap } from './proxy.js';
 import { drive, ReturnSignal, BreakSignal, ContinueSignal } from '../core/index.js';
 import { Env, TDZ } from './environment.js';
 import { format, formatTable, inspect } from './inspect.js';
@@ -92,10 +93,12 @@ const isObject = (v) => v !== null && (typeof v === 'object' || typeof v === 'fu
 
 class Break extends BreakSignal { constructor(label) { super(); this.label = label; } }
 class Continue extends ContinueSignal { constructor(label) { super(); this.label = label; } }
-const isSignal = (e) => e instanceof ReturnSignal || e instanceof BreakSignal || e instanceof ContinueSignal;
+// 投げた Proxy（と鎖に Proxy がある物）は、instanceof で getPrototypeOf の罠を呼ばないように先に除く（P7-009）
+const isSignal = (e) => !touchesProxy(e) && (e instanceof ReturnSignal || e instanceof BreakSignal || e instanceof ContinueSignal);
 
 /** 利用者の try … catch で捕まえない例外（ステップ数の上限・まだ扱わない構文・評価器の誤り） */
 export function isFatal(e) {
+  if (touchesProxy(e)) return false;   // 投げた Proxy（罠を呼ばない。P7-009）
   return e instanceof JSUnsupportedError
     || (e instanceof RangeError && e.message.startsWith('[MaxSteps]'))
     || (e instanceof Error && e.message.startsWith('評価器の誤り'));
@@ -111,7 +114,7 @@ const SHORT = Symbol('short-circuit');
  */
 const UNSUPPORTED_GLOBALS = [
   'eval', 'Function', 'fetch', 'module', 'exports',
-  'Proxy', 'WeakRef', 'FinalizationRegistry',
+  'WeakRef', 'FinalizationRegistry',
   'SharedArrayBuffer', 'Atomics', 'Buffer'];
 
 /** 本物の Node にもない、ブラウザの名前（読むと JSUnsupportedError。typeof は本物と同じ 'undefined'） */
@@ -561,6 +564,7 @@ export class Interpreter {
     for (const k of HOST_GLOBALS) def(k, globalThis[k]);
     def('globalThis', g);
     def('Promise', this.promise.Promise);
+    def('Proxy', makeProxyConstructor());   // 罠は利用者の関数としてホストが呼ぶ（proxy.js。ADR-107 の B6・P7-009）
     for (const k of ['setTimeout', 'setInterval', 'clearTimeout', 'clearInterval', 'setImmediate', 'clearImmediate', 'Date']) def(k, this.timers[k]);
     const queueMicrotask = (callback) => {
       if (typeof callback !== 'function') {
@@ -962,9 +966,9 @@ export class Interpreter {
     else if (!strict && makeSloppyHost) {
       // strict でない関数は、本物と同じく自分の arguments・caller（null）を持つ（ホストの strict でない関数として作る。
       // ホストが this の undefined をホストのグローバルに変えるので、元に戻す。プリミティブの箱詰めは call と同じ）
-      f = makeSloppyHost((thisArg, args, newTarget) => (newTarget ? interp.constructFromHost(f, args, newTarget)
+      f = makeSloppyHost((thisArg, args, newTarget) => (newTarget ? interp.constructFromHost(f, args, newTarget, thisArg)
         : interp.callFromHost(f, thisArg === globalThis ? undefined : thisArg, args)));
-    } else f = function (...args) { return new.target ? interp.constructFromHost(f, args, new.target) : interp.callFromHost(f, this, args); };
+    } else f = function (...args) { return new.target ? interp.constructFromHost(f, args, new.target, this) : interp.callFromHost(f, this, args); };
     let length = 0;
     for (const p of node.params) { if (p.type === 'AssignmentPattern' || p.type === 'RestElement') break; length++; }
     Object.defineProperty(f, 'name', { value: name, configurable: true });
@@ -1012,8 +1016,12 @@ export class Interpreter {
     }
   }
 
-  constructFromHost(f, args, newTarget = f) {
-    return drive(this.construct(f, args, null, newTarget));
+  /**
+   * @param {object} [made] ホストの関数が new で作った this（new.target.prototype を読んで作った物）。
+   *   本物は prototype を 1 回だけ読むので、作り直さずに使う（new.target が Proxy のとき get の罠を 2 回呼ばない。P7-009）
+   */
+  constructFromHost(f, args, newTarget = f, made = undefined) {
+    return drive(this.construct(f, args, null, newTarget, made));
   }
 
   /**
@@ -1030,7 +1038,7 @@ export class Interpreter {
         if (f === Reflect.construct) this.checkReflectConstruct(args, callNode?.loc ?? null);
         // 組み込みを呼んだ所（Promise.all(1) のように、組み込みが作って拒否に使う例外の行。P4-002）
         this.hostCallLoc = callNode?.loc ?? this.hostCallLoc;
-        return hostApply(f, thisArg, args, this.ownBuiltins);   // f.toString()・String(f) は利用者の関数のソース（P2-106）
+        return markIfTouchesProxy(hostApply(f, thisArg, args, this.ownBuiltins));   // 鎖に Proxy がある答えに印（P7-009）。f.toString()・String(f) は利用者の関数のソース（P2-106）
       } catch (e) {
         if (callNode && !isFatal(e)) hostFail(e, callNode.loc);
         if (callNode && e instanceof JSUnsupportedError) e.loc ??= callNode.loc;   // 組み込みがまだ扱わない（GeneratorFunction など）
@@ -1300,7 +1308,7 @@ export class Interpreter {
   }
 
   /** new で呼ぶ（newTarget は new.target。super(...) は子のクラスを渡す） */
-  * construct(f, args, newNode, newTarget = f) {
+  * construct(f, args, newNode, newTarget = f, made = undefined) {
     const info = FUNCS.get(f);
     if (!info) {
       let obj;
@@ -1314,8 +1322,8 @@ export class Interpreter {
       if (newNode && ERROR_CTORS.has(f)) attachLoc(obj, newNode.loc);
       return obj;
     }
-    if (info.kind === 'class') return yield this.constructClass(f, info, args, newNode, newTarget);
-    const obj = Object.create(protoOf(newTarget));
+    if (info.kind === 'class') return yield this.constructClass(f, info, args, newNode, newTarget, made);
+    const obj = made ?? Object.create(protoOf(newTarget));
     const r = yield this.call(f, obj, args, newNode, newTarget);
     return isObject(r) ? r : obj;
   }
@@ -1323,9 +1331,9 @@ export class Interpreter {
   // ─── クラス ─────────────────────────────────────────────────────────────────
 
   /** クラスを new で呼ぶ */
-  * constructClass(f, info, args, newNode, newTarget) {
+  * constructClass(f, info, args, newNode, newTarget, made) {
     if (!info.derived) {
-      const obj = Object.create(protoOf(newTarget));
+      const obj = made ?? Object.create(protoOf(newTarget));
       if (!info.node) {
         yield this.inFrame(info.name, info.classNode.body, this.memberEnv(info.closure, obj, info.home), () => this.initFields(f, info, obj));
         return obj;
@@ -1373,6 +1381,7 @@ export class Interpreter {
   /** 値が new で呼べるか（利用者の関数・クラスと、ホストのコンストラクター） */
   isConstructorValue(v) {
     if (typeof v !== 'function') return false;
+    v = innermostTarget(v);   // Proxy は、もとで決まる（罠を呼ばない。P7-009）
     const info = FUNCS.get(v);
     return info ? (info.kind === 'function' && !info.node.generator && !info.node.async) || info.kind === 'class' : isConstructor(v);
   }
@@ -1474,7 +1483,7 @@ export class Interpreter {
     const interp = this;
     const F = function (...args) {
       if (!new.target) return interp.callFromHost(F, this, args);   // 例外（new なしでは呼べない）
-      return interp.constructFromHost(F, args, new.target);
+      return interp.constructFromHost(F, args, new.target, this);
     };
     Object.setPrototypeOf(F, ctorParent);
     let length = 0;
@@ -1690,17 +1699,30 @@ export class Interpreter {
       throw e;
     }
     if (ok || !env.strict) return;
+    // set の罠が false を返した（罠のない Proxy は、もとの決まりで書く。P7-009）
+    if (isObject(obj) && hasSetTrapOnChain(obj, key)) {
+      throw runtimeError(TypeError, `'set' on proxy: trap returned falsish for property '${k()}'`,
+        `Proxy の set の罠が false を返したので、プロパティ「${k()}」に書けません`, node.loc);
+    }
     if (typeof obj !== 'object' && typeof obj !== 'function') {
       throw runtimeError(TypeError, `Cannot create property '${k()}' on ${typeof obj} '${describeValue(obj)}'`,
         `${typeof obj} の値にはプロパティを作れません`, node.loc);
     }
-    for (let o = obj; o !== null; o = Object.getPrototypeOf(o)) {
+    // 鎖を罠を呼ばずにたどる（Proxy は、もとで見る。P7-009）
+    const self = innermostTarget(obj);
+    let found = false;
+    for (let o = self; o !== null; o = protoNoTrap(o)) {
       const d = Object.getOwnPropertyDescriptor(o, key);
       if (d?.get && !d.set) {
         throw runtimeError(TypeError, `Cannot set property ${k()} of ${objectLabel(obj).replace(/^object '(.*)'$/, '$1')} which has only a getter`,
           `プロパティ「${k()}」には getter しかないので、書けません`, node.loc);
       }
-      if (d) break;
+      if (d) { found = true; break; }
+    }
+    // どこにもないプロパティを、伸ばせない物に足そうとした（Proxy は、もとに定義する文面）
+    if (!found && !Object.isExtensible(self)) {
+      throw runtimeError(TypeError, `Cannot ${self === obj ? 'add' : 'define'} property ${k()}, object is not extensible`,
+        `伸ばせない物（Object.preventExtensions・seal・freeze した物）には、新しいプロパティ「${k()}」を足せません`, node.loc);
     }
     throw runtimeError(TypeError, `Cannot assign to read only property '${k()}' of ${objectLabel(obj)}`,
       `読み取り専用のプロパティ「${k()}」には書けません`, node.loc);
@@ -2222,7 +2244,8 @@ const HANDLERS = {
     const keys = [];
     for (const k in Object(right)) keys.push(k);
     for (const k of keys) {
-      if (!(k in Object(right))) continue;   // 途中で消したプロパティは飛ばす
+      // 途中で消したプロパティは飛ばす。Proxy は本物と同じく has の罠を呼ばない（P7-009）
+      if (proxyInfo(right) === null && !(k in Object(right))) continue;
       if (!(yield this.forTarget(n, k, env, labels))) break;
     }
     return undefined;
@@ -2392,7 +2415,7 @@ const HANDLERS = {
       }
       if (!p.computed && !p.shorthand && !p.method && key === '__proto__') {
         const v = yield this.ev(p.value, env);
-        if (v === null || typeof v === 'object' || typeof v === 'function') Object.setPrototypeOf(o, v);
+        if (v === null || typeof v === 'object' || typeof v === 'function') markIfTouchesProxy(Object.setPrototypeOf(o, v));   // P7-009
         continue;
       }
       const v = p.method ? this.makeFunction(p.value, env, fnName, 'method', o, this.methodSource(p)) : yield this.evNamed(p.value, env, fnName);

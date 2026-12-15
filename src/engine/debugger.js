@@ -13,9 +13,10 @@ import { errorInfo, uncaughtLoc, JSSyntaxError } from './errors.js';
 import { thrownFunctionText, stringOf } from './host-errors.js';
 import { promiseInfo } from './async.js';
 import { markSnapshot } from './values.js';
+import { proxyInfo, touchesProxy, protoNoTrap, inChainNoTrap, innermostTarget } from './proxy.js';
 import { isGeneratorObject } from './generators.js';
 import { isAsyncGeneratorObject } from './async-generators.js';
-import { FlowRecorder, TraceDebugger, ExecutionError, finalizePartialTrace, createCloner } from '../core/index.js';
+import { FlowRecorder, TraceDebugger, ExecutionError, finalizePartialTrace, createCloner, markOpaque } from '../core/index.js';
 
 /**
  * Error でない値を投げた・拒否したときの文字列（P5-016）。Error（ホストの Error を継ぐ物）は null（共通コアの文面のまま）。
@@ -23,6 +24,13 @@ import { FlowRecorder, TraceDebugger, ExecutionError, finalizePartialTrace, crea
  * ToString が投げたら { error }
  */
 function thrownText(v) {
+  // 投げた Proxy（と鎖に Proxy がある物）は罠を呼ばずに、もとを文字列にする（取り消した Proxy は中身がない。P7-009）
+  if (touchesProxy(v)) {
+    const px = proxyInfo(v);
+    if (px?.revoked) return { text: '<Revoked Proxy>' };
+    v = innermostTarget(v);
+    if (touchesProxy(v)) return { text: '[object Object]' };
+  }
   if (v instanceof Error) return null;
   const fn = thrownFunctionText(v);
   if (fn !== null) return { text: fn };
@@ -56,9 +64,17 @@ export const JS_NODE_CATEGORIES = Object.freeze({
  *   同じイベントの中で同じ物が同じ写しを指す約束は、seen ごとの別の表（hostCopies）で守る
  * - 評価器の Promise は、状態と値を持つ印 { __type__: 'Promise', state, value }（then・ゲッターを呼ばない。値も写す。ADR-105 の決定 8）。
  *   印（Promise と Accessor）は values.js の一覧に入れる（画面は形でなく一覧で見分ける。ADR-106）
+ * - Proxy は罠を呼ばずに、もと（target）を写す（P7-009。proxy.js）
  * - それ以外（WeakMap・RegExp など、ホストの中身を持つもの）は参照のまま
  */
 export const snapshotClone = createCloner((val, clone, seen) => {
+  // Proxy は罠を呼ばずに、もと（target）を写す。取り消した Proxy は中身のない物（P7-009）
+  const proxy = proxyInfo(val);
+  if (proxy !== null) {
+    const c = proxy.revoked ? Object.create(null) : clone(proxy.target);
+    seen.set(val, c);
+    return c;
+  }
   if (Array.isArray(val)) {
     const c = new Array(val.length);
     seen.set(val, c);
@@ -76,7 +92,7 @@ export const snapshotClone = createCloner((val, clone, seen) => {
   if (host !== undefined) return host;
   const tag = builtinTag(val);
   if (tag !== '[object Object]' && tag !== '[object Arguments]') return undefined;   // arguments も、getter を呼ばずに写す
-  const c = Object.create(Object.getPrototypeOf(val));
+  const c = Object.create(protoNoTrap(val));   // 写しは鎖の Proxy を継がない（もとを継ぐ。P7-009）
   seen.set(val, c);
   for (const k of Object.keys(val)) c[k] = copyProperty(val, k, clone);
   return c;
@@ -129,14 +145,19 @@ const weakHas = [WeakMap.prototype.has, WeakSet.prototype.has];
  * WeakSet・ジェネレーター）を '[object Host]'（参照のまま）、ほかを '[object Object]'（写す）とする
  */
 function builtinTag(val) {
-  for (let p = val; p !== null; p = Object.getPrototypeOf(p)) {
+  for (let p = val; p !== null; p = protoNoTrap(p)) {
     const d = getOwn(p, Symbol.toStringTag);
     if (d === undefined) continue;
-    if ('value' in d) break;
-    const host = Error.prototype.isPrototypeOf(val) || valueOfs.some(f => hasSlot(f, val)) || hasSlot(regexpSource, val)
+    if ('value' in d) {
+      // 鎖に Proxy がある物は、toString に罠を呼ばせない（もとの欄の値で決める。P7-009）
+      if (touchesProxy(val)) return typeof d.value === 'string' ? `[object ${d.value}]` : '[object Object]';
+      break;
+    }
+    const host = inChainNoTrap(Error.prototype, val) || valueOfs.some(f => hasSlot(f, val)) || hasSlot(regexpSource, val)
       || weakHas.some(f => hasSlot(f, val, {})) || isGeneratorObject(val) || isAsyncGeneratorObject(val);
     return host ? '[object Host]' : '[object Object]';
   }
+  if (touchesProxy(val)) return Array.isArray(val) ? '[object Array]' : '[object Object]';   // 罠を呼ばない（P7-009）
   return Object.prototype.toString.call(val);
 }
 
@@ -187,7 +208,7 @@ function cloneHostCollection(val, clone, seen) {
   } else {
     return undefined;
   }
-  Object.setPrototypeOf(c, Object.getPrototypeOf(val));
+  Object.setPrototypeOf(c, protoNoTrap(val));
   const indexed = ArrayBuffer.isView(c) && !(c instanceof DataView);
   for (const k of Object.keys(val)) if (!indexed || !CANONICAL_INDEX.test(k)) c[k] = copyProperty(val, k, clone);
   seen.delete(val);   // 写している間だけ seen に置く（中から自分を指す循環のため）
@@ -247,6 +268,10 @@ class EngineRecorder extends FlowRecorder {
   }
 
   exit(tok, rawValue) {
+    // 鎖に Proxy がある物（class B extends P の B・Object.create(p)）は、共通コアが instanceof で罠を呼ばないように印を付ける（P7-009）
+    if (rawValue !== null && typeof rawValue === 'object' || typeof rawValue === 'function') {
+      if (touchesProxy(rawValue)) markOpaque(rawValue);
+    }
     const r = super.exit(tok, rawValue);
     this.#trimEvent(this.trace[this.trace[tok.idx].matchIdx], tok.node);
     return r;
@@ -320,7 +345,7 @@ export class JSDebugger extends TraceDebugger {
       const tr = finalizePartialTrace(recorder.trace);
       const e = new ExecutionError(err, source, tr, ast, recorder.consoleLogs);
       e.messageJa = errorInfo(err)?.messageJa ?? null;
-      e.loc = uncaughtLoc(err) ?? (err instanceof JSSyntaxError ? err.loc : null) ?? null;   // 画面がエラーの行を示す（ADR-106 の決定 6。まだ扱わない構文・組み込みも。stack を消した例外は行なし。P5-007）
+      e.loc = uncaughtLoc(err) ?? (!touchesProxy(err) && err instanceof JSSyntaxError ? err.loc : null) ?? null;   // 画面がエラーの行を示す（ADR-106 の決定 6。まだ扱わない構文・組み込みも。stack を消した例外は行なし。P5-007）
       if (thrown) {
         e.message = thrown.text ?? thrown.error.message;
         e.thrownText = thrown.text ?? null;   // Error でない値の文字列（比べる道具が使う。String(e) を二度呼ばない）

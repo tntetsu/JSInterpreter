@@ -194,7 +194,6 @@ for (dbg.humanStep(); !dbg.isDone(); dbg.humanStep()) {
 | `eval('1 + 1');` | `eval` | `runtime-error` |
 | `new Function('return 1');` | `Function`（文字列から関数を作る） | `runtime-error` |
 | `fetch('https://example.com');` | `fetch`（ネットワーク） | `runtime-error` |
-| `new Proxy({}, {});` | `Proxy` | `runtime-error` |
 | `new WeakRef({});` | `WeakRef`・`FinalizationRegistry`（ガベージコレクションしだい） | `runtime-error` |
 | `Buffer.from('a');` | `Buffer` | `runtime-error` |
 | `new SharedArrayBuffer(8);` | `SharedArrayBuffer`・`Atomics` | `runtime-error` |
@@ -217,7 +216,7 @@ for (dbg.humanStep(); !dbg.isDone(); dbg.humanStep()) {
 
 | 種類 | 名前 |
 |---|---|
-| グローバル | `eval`・`Function`・`fetch`・`module`・`exports`・`Proxy`・`WeakRef`・`FinalizationRegistry`・`SharedArrayBuffer`・`Atomics`・`Buffer` |
+| グローバル | `eval`・`Function`・`fetch`・`module`・`exports`・`WeakRef`・`FinalizationRegistry`・`SharedArrayBuffer`・`Atomics`・`Buffer` |
 | `process` | `process.exit`・`process.exitCode`・`process.argv`・`process.argv0`・`process.execArgv`・`process.execPath`・`process.env`・`process.nextTick`・`process.platform`・`process.arch`・`process.version`・`process.versions`・`process.release`・`process.pid`・`process.ppid`・`process.title`・`process.cwd`・`process.chdir`・`process.hrtime`・`process.uptime`・`process.memoryUsage`・`process.cpuUsage`・`process.resourceUsage`・`process.kill`・`process.abort`・`process.umask`・`process.on`・`process.once`・`process.off`・`process.emit`・`process.emitWarning`・`process.stderr`・`process.config`・`process.features` |
 | `fs` | `fs.readFile`・`fs.writeFile`・`fs.writeFileSync`・`fs.appendFile`・`fs.appendFileSync`・`fs.exists`・`fs.existsSync`・`fs.readdir`・`fs.readdirSync`・`fs.mkdir`・`fs.mkdirSync`・`fs.stat`・`fs.statSync`・`fs.lstat`・`fs.lstatSync`・`fs.unlink`・`fs.unlinkSync`・`fs.rm`・`fs.rmSync`・`fs.rename`・`fs.renameSync`・`fs.copyFile`・`fs.copyFileSync`・`fs.access`・`fs.accessSync`・`fs.open`・`fs.openSync`・`fs.read`・`fs.readSync`・`fs.write`・`fs.writeSync`・`fs.close`・`fs.closeSync`・`fs.createReadStream`・`fs.createWriteStream`・`fs.watch`・`fs.watchFile`・`fs.promises`・`fs.constants` |
 | `console` | `console.trace` |

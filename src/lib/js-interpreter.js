@@ -21,6 +21,7 @@ import { joinConsoleLines } from '../core/index.js';
 import { JSDebugger, ExecutionError } from '../engine/debugger.js';
 import { JSSyntaxError, JSUnsupportedError } from '../engine/errors.js';
 import { createEncoder, toJSON } from './to-json.js';
+import { touchesProxy } from '../engine/proxy.js';
 import { VERSION } from './version.js';
 
 export { VERSION };
@@ -90,14 +91,15 @@ export function run(source, { maxSteps = 100_000, stdin = '', lang = 'en' } = {}
       return result('internal-error', [], [], { type: null, message: String(e?.message ?? e), line: null, column: null });
     }
     const cause = e.cause;
+    const opaque = touchesProxy(cause);   // 投げた Proxy は instanceof で罠を呼ばない（P7-009）
     const trace = e.partialTrace ?? [];
     const logs = e.partialConsoleLogs ?? [];
-    if (cause instanceof RangeError && /^\[MaxSteps\]/.test(cause.message)) {
+    if (!opaque && cause instanceof RangeError && /^\[MaxSteps\]/.test(cause.message)) {
       return result('step-limit', trace, logs,
         err(null, `Execution stopped: exceeded the maximum of ${maxSteps.toLocaleString('en-US')} steps`, e.message, null));
     }
-    if (cause instanceof JSUnsupportedError) return result('runtime-error', trace, logs, err(cause.name, cause.messageEn, cause.message, e.loc));
-    if (cause instanceof Error) {
+    if (!opaque && cause instanceof JSUnsupportedError) return result('runtime-error', trace, logs, err(cause.name, cause.messageEn, cause.message, e.loc));
+    if (!opaque && cause instanceof Error) {
       const en = errorMessage(cause);
       return result('runtime-error', trace, logs, err(errorName(cause), en, e.messageJa ?? en, e.loc));
     }
