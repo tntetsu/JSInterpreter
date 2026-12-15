@@ -153,7 +153,36 @@ function makeCrypto() {
 }
 
 /** console の、まだ用意していないメソッド（呼ぶと JSUnsupportedError） */
-const UNSUPPORTED_CONSOLE = ['time', 'timeEnd', 'timeLog', 'trace'];
+const UNSUPPORTED_CONSOLE = ['trace'];
+
+/** console.time の類の警告に書くプロセスの番号（本物は毎回違う。比べるときは数の所を除く） */
+const WARNING_PID = 1000;
+
+/** Node の console.timeEnd の時間の書き方（lib/internal/util/debuglog.js の formatTime と同じ） */
+export function formatTime(ms) {
+  let hours = 0;
+  let minutes = 0;
+  let seconds = 0;
+  if (ms >= 1000) {
+    if (ms >= 60000) {
+      if (ms >= 3600000) {
+        hours = Math.floor(ms / 3600000);
+        ms %= 3600000;
+      }
+      minutes = Math.floor(ms / 60000);
+      ms %= 60000;
+    }
+    seconds = ms / 1000;
+  }
+  const pad = (v) => `${v}`.padStart(2, '0');
+  if (hours !== 0 || minutes !== 0) {
+    const [s, frac] = seconds.toFixed(3).split('.', 2);
+    const res = hours !== 0 ? `${hours}:${pad(minutes)}` : minutes;
+    return `${res}:${pad(s)}.${frac} (${hours !== 0 ? 'h:m' : ''}m:ss.mmm)`;
+  }
+  if (seconds !== 0) return `${seconds.toFixed(3)}s`;
+  return `${Number(ms.toFixed(3))}ms`;
+}
 
 /** obj に、読むと JSUnsupportedError を投げる名前を置く（列挙しない。console.log(obj) には出ない） */
 function defineUnsupported(obj, names, prefix, onSet) {
@@ -431,6 +460,8 @@ export class Interpreter {
     this.asyncGeneratorPrototype = makeAsyncGeneratorPrototype(this);
     /** マイクロタスクの列（Promise の反応・await の続き・queueMicrotask。ADR-105 の決定 2） */
     this.microtasks = [];
+    /** Node の process.nextTick の列（利用者は積めない。console.time の類の警告だけ。P7-008） */
+    this.ticks = [];
     /** 拒否されて反応のない Promise（マイクロタスクが空になった所で残っていれば、プログラムを止める。ADR-105 の決定 7） */
     this.pendingRejections = new Set();
     /** 自前の Promise（ADR-105 の決定 1） */
@@ -482,7 +513,11 @@ export class Interpreter {
 
   /** マイクロタスクを空になるまで動かし、拒否されて反応のない Promise が残っていれば、プログラムを止める */
   runMicrotasks() {
-    while (this.microtasks.length > 0) this.microtasks.shift()();
+    // Node の process.nextTick の列（console.time の類の警告）は、マイクロタスクより先。マイクロタスクの中で積んだものは、列が空になった後（Node と同じ）
+    do {
+      while (this.ticks.length > 0) this.ticks.shift()();
+      while (this.microtasks.length > 0) this.microtasks.shift()();
+    } while (this.ticks.length > 0);
     for (const p of this.pendingRejections) throw this.promise.reasonOf(p);
   }
 
@@ -561,6 +596,25 @@ export class Interpreter {
     const out = (level) => (...args) => { this.emit(level, format(args, opts)); };
     const log = out('log');
     const counts = new Map();
+    const times = new Map();
+    // ないラベル・同じラベルは、Node と同じく process.emitWarning の警告（標準エラー。process.nextTick で出すので、同期の部分の後・マイクロタスクの前）。
+    // 番号（node:…）は本物ではプロセスの番号。エンジンは決まった数にする。初めての警告だけ、2 行目の案内を付ける（Node と同じ）
+    let warned = false;
+    const warning = (message) => {
+      this.ticks.push(() => {
+        const hint = warned ? '' : '\n(Use `node --trace-warnings ...` to show where the warning was created)';
+        warned = true;
+        this.emit('error', `(node:${WARNING_PID}) Warning: ${message}${hint}`);
+      });
+    };
+    const timeLog = (name, label, data) => {
+      if (!times.has(label)) {
+        warning(`No such label '${label}' for console.${name}()`);
+        return false;
+      }
+      log('%s: %s', label, formatTime(this.timers.elapsed() - times.get(label)), ...data);
+      return true;
+    };
     let indent = '';
     this.groupIndent = () => indent;
     const group = (...data) => { if (data.length > 0) log(...data); indent += '  '; };
@@ -589,6 +643,17 @@ export class Interpreter {
         log(`${label}: ${n}`);
       },
       countReset: (label = 'default') => { counts.delete(`${label}`); },
+      // console.time の類（ADR-107 の B5・P7-008）。時間は仮の時計（timers.js の elapsed）、書き方は Node の formatTime
+      time: (label = 'default') => {
+        label = `${label}`;
+        if (times.has(label)) warning(`Label '${label}' already exists for console.time()`);
+        else times.set(label, this.timers.elapsed());
+      },
+      timeEnd: (label = 'default') => {
+        label = `${label}`;
+        if (timeLog('timeEnd', label, [])) times.delete(label);
+      },
+      timeLog: (label = 'default', ...data) => { timeLog('timeLog', `${label}`, data); },
       group,
       groupCollapsed: group,
       groupEnd: () => { indent = indent.slice(0, -2); },

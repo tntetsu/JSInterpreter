@@ -2,7 +2,7 @@
 
 この文書は、今の作業の状態だけを書く（過去の分は `docs/handoff-history.md` に移す。80 行まで）。
 
-## 0. 最新（2026-12-15。段階 7（機能の水準をそろえる。XR-060）をループで進めている。P7-001〜007 は済み。Phase 6 は学期後）
+## 0. 最新（2026-12-15。段階 7（機能の水準をそろえる。XR-060）をループで進めている。P7-001〜008 は済み。Phase 6 は学期後）
 
 ### 今の状態
 
@@ -46,6 +46,7 @@
   台帳 XR-037 の 4 行と XR-042 の 1 行は、このセッションが 2a94b2e を名指しして push した（田中さんの許可）。
   途中で CppVisualizer に HAR-041（タグの一覧の形を、タグを作る形と取り違えない。台帳 XR-042）が増え、こちらにも写した（`commit-gate.py` の `tag_creates`。印は Cpp-HAR-041）
 - **P5-015 は済み**（12-08。ループ）：計算したプロパティ名（ToPropertyKey）を `host-errors.js` の `propertyKey`（toPrimitive の string。関数・クラスは表のソース）に。`o[f]`・`{ [g]: 1 }`・クラスの `[f]() {}`・分割代入・`delete o[f]`・`f in o`（`binaryOp` の `in`）も。例は `engine-eval.test.js`
+- **P7-008 は済み**（12-15。ループ）：`console.time`・`timeEnd`・`timeLog`（`interpreter.js` の `makeConsole`）。時間は仮の時計（`timers.js` の `elapsed`）、書き方は Node の `formatTime`（`1.500s`・`1:01.000 (m:ss.mmm)`）。ないラベル・同じラベルは本物と同じ警告（level `error`、初めてだけ `--trace-warnings` の案内の行、group の字下げ付き）。本物と同じく process.nextTick の列（`this.ticks`。利用者は積めない）に積み、同期の部分の後・マイクロタスクの前に出す。プロセスの番号は決まった `(node:1000)`（本物は毎回違う）。README の表から名前を消した。例は `engine-eval.test.js`（数の所を除いて本物と比べる）。気づいた残り：README の「扱えるようになったもの」の表には例を足していない（時間の数が本物と合わないので、表の例のテストに載らない）
 - **P7-007 は済み**（12-15。ループ）：`URL`・`URLSearchParams`・`atob`/`btoa`・`AbortController`・`Iterator` はホストのもの（`HOST_GLOBALS`）。`AbortSignal.timeout`・`performance`（`now` は仮の時計、ほかは UnsupportedError）・`setImmediate` は `timers.js`、`crypto` は `randomUUID`・`getRandomValues` だけ（`subtle` は UnsupportedError）。イベントループは Node の段（タイマーの段 → チェックの段。`timers.js` の `runLoop`）。本体で作った `setTimeout(f, 0)` と `setImmediate` の順、`setImmediate` の中で作ったものとタイマーの順は本物でも決まらない（エンジンは仮の時計が進まないので setImmediate が先）。`console.log` の書き方（URL・URLSearchParams・AbortController・AbortSignal）は `inspect.js`、変数の写し（URL・URLSearchParams）は `debugger.js`。例は `tests/cases/28_web_apis.js`・`engine-eval.test.js`。気づいた残り：比べる道具（`state-changes.js`）が、ジェネレーターに使った反復子のヘルパーのコールバック（`gen().map(f)` の f）の変数を落とす（エンジンは記録している）。本物の 1 歩ずつの実行は Node の内部から呼ぶコールバック（`URLSearchParams.forEach`）に止まらない。`console.log(performance)` は `Performance {}`（本物は中身を書く）。Immediate の物の Node の中の欄（`_idleNext` など）はない。`setTimeout` の引数の誤りに `code`（ERR_INVALID_ARG_TYPE）がない
 - **P7-006 は済み**（12-15。ループ）：型付き配列（11 種類）・`ArrayBuffer`・`DataView`・`TextEncoder`/`TextDecoder` をホストのものとして渡す（`interpreter.js` の `HOST_GLOBALS`。コールバックは配列と同じく入れ子の drive）。`console.log` の書き方は `inspect.js`（`Uint8Array(3) [ … ]`・`[Uint8Contents]`・DataView の `[buffer]`・TextEncoder は本物どおり `{ encoding }`）。変数の写し（`debugger.js` の `cloneHostCollection`）は中身を写し、同じ ArrayBuffer を見る物は写しでも同じ写しを見る。describeValue は `object`。`structuredClone` も型付き配列・ArrayBuffer・DataView を写す。よくある 2 つの例外に日本語。README の表を直した。例は `engine-eval.test.js`・`engine-values.test.js`。気づいた残り：`structuredClone` の `transfer`（ArrayBuffer を切り離す）は、まだ DataCloneError のまま。`TextEncoder` を深さの外に書くときの本物の形は確かめていない
 - **P7-005 は済み**（12-15。ループ）：`Intl` を足した（`intl.js`。中身はホストの Intl を実行ごとに写した物。既定のロケール・時間帯はホストのもの）。DateTimeFormat だけ包み、`format()`・`formatToParts()` に日時を渡さないときは仮の時計の「今」を書く（`timers.js` の `now`）。プロトタイプはホストのものの写し（継ぐと `console.log(Intl.DateTimeFormat.prototype)` の書き方が変わる）。README の表から名前を消し、例を足した。例は `engine-eval.test.js`。気づいた残り（項目にしていない）：本物（V8）は `format` と `formatToParts` を結んだ文字列で、AM の前の空白が違う（U+0020 と U+202F。本物どおり）
@@ -54,9 +55,6 @@
   `tests/docs.test.js` が、例をエンジンと本物で動かし、名前の表を `interpreter.js` の `UNSUPPORTED_*`・`BROWSER_GLOBALS` と照らす（B を足して表から名前を消したら README も直す）。人のセッションで：台帳 XR-057 を済みに（ループは台帳を変えない）。README のほかの所（テスト数 324・Features・Architecture など）は master の写しのまま（マージのときに書き換える）
 - **P7-002 は済み**（12-15。ループ）：まだ用意していない名前を `UnsupportedError` に（`interpreter.js` の `UNSUPPORTED_GLOBALS`・`UNSUPPORTED_PROCESS`・`UNSUPPORTED_CONSOLE`）。
   本物にある名前はグローバルの物の「読むと投げる」getter（`typeof Proxy` も投げる。`in`・代入・同じ名前の宣言は本物どおり）、`document`・`window` の `typeof` は `'undefined'` のまま。決めたことは ADR-107 の A2。例は `engine-eval.test.js`。気づいた残り：`global`（Node の別名）・`navigator`・`WebAssembly`・`Blob`・`EventTarget` などは、まだ ReferenceError（表になかったので足していない）
-- **P7-001 は済み**（12-15。ループ）：`Array.fromAsync` を自前の Promise とジョブの列で動かす（`async-generators.js` の `arrayFromAsync`・`async.js` の `startHostAsync`。`hostApply` の `own` で `.call`・`Reflect.apply` も）。
-  本物（V8）は `next()` が投げた・拒否・物でない結果でも取り出し役を閉じてから拒否する（仕様と違う。本物に合わせた）。例は `engine-eval.test.js`。
-  気づいた残り：閉じるときの `return()` が投げる・拒否すると、本物（Node 22.23）は返す Promise が決まらない（拒否なら終わらない。V8 の不具合とみられる）。新しいエンジンは仕様どおり元の例外で拒否し、エンジンだけのテストにした（違いの一覧には足していない。田中さんが見る）。ヒアドキュメントの中の `//` をループの hook が外のスクリプトと読んで 2 回止めた（書き込みは Edit で回避）
 
 ### 次にやること
 

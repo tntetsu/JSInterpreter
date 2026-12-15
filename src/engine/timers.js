@@ -235,5 +235,5 @@ export function makeTimers(interp, received) {
   Object.defineProperty(Performance.prototype, 'timeOrigin', { get: timeOrigin, enumerable: true, configurable: true });
   const performance = new Performance();
 
-  return { setTimeout, setInterval, clearTimeout, clearInterval, setImmediate, clearImmediate, Date, runLoop, now, AbortSignal, performance, Performance };
+  return { setTimeout, setInterval, clearTimeout, clearInterval, setImmediate, clearImmediate, Date, runLoop, now, elapsed: performanceNow, AbortSignal, performance, Performance };
 }

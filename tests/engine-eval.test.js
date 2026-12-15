@@ -12,7 +12,7 @@ import { topLevelNames } from './tools/declared.js';
 import { stateChanges, stopPoints } from './tools/state-changes.js';
 import { runNext, runPlain } from './tools/next-js.js';
 import { JSDebugger, ExecutionError, snapshotClone } from '../src/engine/debugger.js';
-import { Interpreter, MAX_CALL_DEPTH, MAX_RECORDED_CALL_DEPTH, isFatal } from '../src/engine/interpreter.js';
+import { Interpreter, MAX_CALL_DEPTH, MAX_RECORDED_CALL_DEPTH, isFatal, formatTime } from '../src/engine/interpreter.js';
 import { Recorder } from '../src/core/index.js';
 import { errorInfo, JSUnsupportedError } from '../src/engine/errors.js';
 import { parse } from '../src/engine/parse.js';
@@ -534,12 +534,12 @@ test('まだ用意していない名前（ADR-107 の A2。P7-002）：Reference
   unsupported('process.nextTick(() => {});', 'process.nextTick');
   unsupported('process.exitCode = 1;', 'process.exitCode');
   unsupported('const { env } = process;', 'process.env');
-  for (const k of ['time', 'timeEnd', 'timeLog', 'trace']) unsupported(`console.log(1);\nconsole.${k}('t');`, `console.${k}`, 2);
+  for (const k of ['trace']) unsupported(`console.log(1);\nconsole.${k}('t');`, `console.${k}`, 2);
   // 日本語の説明
   const d = (src) => { try { new JSDebugger(src); } catch (e) { return e.cause ?? e; } return null; };
   assert.match(d('Proxy;').message, /^Proxy はまだ対応していません$/);
   assert.match(d('process.argv;').message, /^process\.argv はまだ対応していません$/);
-  assert.match(d('console.time();').message, /^console\.time はまだ対応していません$/);
+  assert.match(d('console.trace();').message, /^console\.trace はまだ対応していません$/);
   unsupported('document;', 'document');
 });
 
@@ -2301,5 +2301,55 @@ test('P7-007：performance.now は仮の時計・まだ用意していない名�
     const e = runPlain(src).error;
     assert.equal(e.name, 'UnsupportedError', src);
     assert.match(e.message, new RegExp(name.replace('.', '\\.')), src);
+  }
+});
+
+test('P7-008：console.time・timeEnd・timeLog（数の所を除いて本物と同じ。ないラベル・同じラベルの警告・group の字下げ・nextTick の順）', () => {
+  // 本物の時間とプロセスの番号は毎回違うので、数の所を除いて比べる
+  const norm = (r) => ({
+    logs: r.logs.map(l => ({ level: l.level, text: l.text.replace(/\(node:\d+\)/g, '(node:N)').replace(/: [\d.:]+(ms|s| \([hm:s.]+\))/g, ': T') })),
+    error: r.error,
+  });
+  for (const src of [
+    [
+      'console.time(); console.timeLog(undefined, "a", { x: 1 }, "%d"); console.timeEnd();',
+      'console.timeEnd("nope"); console.timeLog("nope2");',
+      'console.time("x"); console.time("x"); console.log("after"); console.timeEnd("x"); console.timeEnd("x");',
+      'console.time({ toString() { return "obj"; } }); console.timeEnd("obj");',
+      'try { console.time(Symbol("s")); } catch (e) { console.log(e.name, e.message); }',
+      'Promise.resolve().then(() => console.log("micro"));',
+      'setTimeout(() => console.log("timeout"));',
+      'console.log(console.time.name, console.time.length, console.timeEnd.length, console.timeLog.length, console.time("y"), console.timeEnd("y"));',
+    ].join('\n'),
+    [
+      'console.group("g");',
+      'console.timeEnd("a");',
+      'Promise.resolve().then(() => { console.timeEnd("b"); console.log("m1"); }).then(() => console.log("m2"));',
+      'setTimeout(() => { console.timeLog("c"); Promise.resolve().then(() => console.log("m3")); console.log("t"); console.groupEnd(); }, 20);',
+      'Promise.reject(new Error("r")); console.time("%s");console.time("%s");',
+    ].join('\n'),
+  ]) {
+    const real = norm(runNodeReal(src));
+    assert.deepEqual(norm(runPlain(src)), real, src);
+    assert.deepEqual(norm(runNext(src)), real, `記録すると違う：${src}`);
+  }
+});
+
+test('P7-008：console.time の時間は仮の時計（書き方は Node の formatTime）', () => {
+  const r = runPlain([
+    'console.time(); console.time("t");',
+    'setTimeout(() => console.timeLog("t", "x"), 1500);',
+    'setTimeout(() => console.timeLog("t"), 61000);',
+    'setTimeout(() => { console.timeEnd("t"); console.timeEnd(); }, 3725123);',
+    'console.timeEnd("default");',
+  ].join('\n'));
+  assert.deepEqual(r.logs.map(l => l.text), [
+    'default: 0ms', 't: 1.500s x', 't: 1:01.000 (m:ss.mmm)', 't: 1:02:05.123 (h:mm:ss.mmm)',
+    "(node:1000) Warning: No such label 'default' for console.timeEnd()\n(Use `node --trace-warnings ...` to show where the warning was created)",
+  ]);
+  for (const [ms, text] of [[0, '0ms'], [0.5, '0.5ms'], [1.23456, '1.235ms'], [999.9996, '1000ms'], [1000, '1.000s'],
+    [59999.9996, '60.000s'], [60000, '1:00.000 (m:ss.mmm)'], [63000.5, '1:03.001 (m:ss.mmm)'], [3600000, '1:00:00.000 (h:mm:ss.mmm)'],
+    [36005000, '10:00:05.000 (h:mm:ss.mmm)']]) {
+    assert.equal(formatTime(ms), text, String(ms));
   }
 });
