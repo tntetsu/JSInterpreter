@@ -43,6 +43,10 @@ export function repr(v, depth = 0) {
     const proto = Object.getPrototypeOf(v);
     if (proto && proto !== Object.prototype) name = proto.constructor?.name ?? '';
   }
+  // readline の Interface は中身を比べない（本物は Node の内部の欄を多く持つ。エンジンは持たない。P7-011）
+  if (name === 'Interface' && typeof v.question === 'function') return 'Interface {…}';
+  // readline のモジュール（require('readline')）も中身を比べない（本物は createInterface のほかの関数も持つ。エンジンはまだ用意していない）
+  if (!name && Object.prototype.hasOwnProperty.call(v, 'createInterface') && typeof v.createInterface === 'function') return '<readline>';
   const keys = Object.keys(v).filter(k => k !== '__type__' && k !== '__class__');
   const body = `{${keys.length ? ` ${items(keys.map(k => {
     const d = Object.getOwnPropertyDescriptor(v, k);

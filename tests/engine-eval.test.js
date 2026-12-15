@@ -529,7 +529,7 @@ test('まだ用意していない名前（ADR-107 の A2。P7-002）：Reference
   unsupported('const { Buffer } = globalThis;', 'Buffer');
   unsupported('new Proxy({}, {});', 'Proxy');
   // process は stdout.write だけ（D-003）。ほかは読む・書く・呼ぶと UnsupportedError
-  for (const k of ['argv', 'env', 'exit', 'nextTick', 'platform', 'stdin', 'stderr', 'cwd']) unsupported(`\nprocess.${k};`, `process.${k}`, 2);
+  for (const k of ['argv', 'env', 'exit', 'nextTick', 'platform', 'stderr', 'cwd']) unsupported(`\nprocess.${k};`, `process.${k}`, 2);
   unsupported('process.exit(1);', 'process.exit');
   unsupported('process.nextTick(() => {});', 'process.nextTick');
   unsupported('process.exitCode = 1;', 'process.exitCode');
@@ -581,7 +581,7 @@ test('標準入力（P7-010）：fs.readFileSync のほかの形・fs のほか�
   unsupported("try { require('fs').readFileSync(1, 'utf8'); } catch (e) { console.log('caught'); }", other);   // 利用者の try … catch では捕まえない
   for (const k of ['writeFileSync', 'readFile', 'existsSync', 'promises', 'createReadStream']) unsupported(`\nrequire('fs').${k};`, `fs.${k}`, 2);
   unsupported("const { writeFileSync } = require('node:fs');", 'fs.writeFileSync');
-  for (const m of ['http', 'node:path', 'fs/promises', 'readline']) unsupported(`require('${m}');`, `require('${m}')`);
+  for (const m of ['http', 'node:path', 'fs/promises', 'readline/promises']) unsupported(`require('${m}');`, `require('${m}')`);
   // 日本語の説明
   const ja = (src) => { try { new JSDebugger(src); } catch (e) { return (e.cause ?? e).message; } return null; };
   assert.equal(ja("require('path');"), "require('path') はまだ対応していません");
@@ -591,6 +591,86 @@ test('標準入力（P7-010）：fs.readFileSync のほかの形・fs のほか�
   // 名前でないものを渡すと、本物と同じ TypeError（日本語の説明つき）
   const e = (() => { try { new JSDebugger('require(1);'); } catch (err) { return err; } return null; })();
   assert.equal(e.messageJa, "require にはモジュールの名前を文字列で渡します（例：require('fs')）");
+});
+
+// readline の例（P7-011）。出力は本物の Node（22）に入力をパイプで渡したものと同じ（12-15 に確かめた）。
+// ただし "order" の 0 ms のタイマー（t0）と行の順は、本物では決まらない（行が先のときもある）。エンジンは ADR-107 のとおりタイマーを先にする
+const READLINE_CASES = [
+  ["order", "a\nb\r\nc\rd",
+    "const rl = require('readline').createInterface({ input: process.stdin });\nconsole.log('sync');\nsetTimeout(() => console.log('t0'), 0);\nsetTimeout(() => console.log('t9'), 9);\nsetImmediate(() => console.log('imm'));\nPromise.resolve().then(() => console.log('micro'));\nrl.on('line', (l) => { console.log('line', l); Promise.resolve().then(() => console.log(' m', l)); setTimeout(() => console.log(' t', l), 0); });\nrl.once('close', () => console.log('close'));",
+    ["sync","micro","t0","line a","line b","line c"," m a"," m b"," m c","line d","close"," m d","imm"," t a"," t b"," t c"," t d","t9"]],
+  ["close-mid", "x\ny\nz",
+    "const rl = require('readline').createInterface({ input: process.stdin });\nrl.on('line', (l) => { console.log(l); if (l === 'x') { rl.close(); rl.close(); } });\nrl.on('close', () => console.log('close'));",
+    ["x","close","y"]],
+  ["listeners", "p\nq\n",
+    "const rl = require('readline').createInterface(process.stdin, process.stdout);\nconst f = (l) => console.log('f', l);\nrl.on('line', f).addListener('line', (l) => console.log('g', l));\nrl.once('line', (l) => console.log('once', l));\nrl.off('line', f);\nrl.removeListener('line', () => {});\nrl.on('foo', (a, b) => console.log('foo', a, b));\nconsole.log(rl.emit('foo', 1, 2), rl.emit('bar'));\ntry { rl.on('line', 1); } catch (e) { console.log(e.name, e.code, e.message); }",
+    ["foo 1 2","true false","TypeError ERR_INVALID_ARG_TYPE The \"listener\" argument must be of type function. Received type number (1)","g p","once p","g q"]],
+  ["question2", "x\ny\n",
+    "const rl = require('readline').createInterface({ input: process.stdin, output: process.stdout });\nrl.question('Q1? ', (a) => console.log('A1', a));\nrl.question('Q2? ', (a) => console.log('A2', a));\nrl.question('Q3? ');\nrl.on('line', (l) => console.log('line', l));",
+    ["[write] Q1? ","[write] Q1? ","A1 x","line y"]],
+  ["question-noout", "x\n",
+    "const rl = require('readline').createInterface({ input: process.stdin });\nrl.question('Q? ', {}, (a) => { console.log('A', a); });",
+    ["A x"]],
+  ["break", "a\nb\nc\n",
+    "const rl = require('readline').createInterface({ input: process.stdin });\nrl.on('close', () => console.log('close'));\n(async () => {\n  for await (const line of rl) { console.log('line', line); if (line === 'b') break; }\n  console.log('after');\n  for await (const line of rl) console.log('again', line);\n  console.log('end');\n})();",
+    ["line a","line b","after","again c","end","close"]],
+  ["closed-before", "a\n",
+    "const rl = require('readline').createInterface({ input: process.stdin });\nrl.close();\n(async () => { for await (const l of rl) console.log(l); console.log('done'); })();",
+    []],
+  ["fs-then-rl", "a\nb\n",
+    "const s = require('fs').readFileSync(0, 'utf8');\nconst rl = require('readline').createInterface({ input: process.stdin });\nrl.on('line', (l) => console.log('line', l));\nrl.on('close', () => console.log('close', JSON.stringify(s)));",
+    ["close \"a\\nb\\n\""]],
+  ["empty", "",
+    "const rl = require('readline').createInterface({ input: process.stdin });\nrl.on('line', (l) => console.log('line', l));\nrl.on('close', () => console.log('close'));\nconsole.log(process.stdin.resume() === process.stdin, process.stdin.setEncoding('utf8') === process.stdin, typeof rl.close);",
+    ["true true function","close"]],
+  ["await-iter", "1\n2\n",
+    "const rl = require('readline').createInterface({ input: process.stdin });\nconst it = rl[Symbol.asyncIterator]();\nconsole.log(it === rl[Symbol.asyncIterator](), it[Symbol.asyncIterator]() === it);\nit.next().then(r => console.log(JSON.stringify(r)));\nit.next().then(r => console.log(JSON.stringify(r)));\nit.next().then(r => console.log(JSON.stringify(r)));\nsetTimeout(() => it.next().then(r => console.log('later', JSON.stringify(r))), 50);",
+    ["true true","{\"value\":\"1\",\"done\":false}","{\"value\":\"2\",\"done\":false}","{\"done\":true}","later {\"done\":true}"]],
+];
+
+test('標準入力（ADR-107 の B7 (b)・P7-011）：readline の行・close・question・for await は、本物と同じ順と中身で届く', () => {
+  const text = (logs) => logs.map(l => (l.level === 'write' ? `[write] ${l.text}` : l.text));
+  for (const [name, stdin, src, expected] of READLINE_CASES) {
+    const r = runNext(src, { stdin });
+    assert.equal(r.error, null, name);
+    assert.deepEqual(text(r.logs), expected, name);
+    assert.deepEqual(text(runPlain(src, { stdin }).logs), expected, name);
+  }
+  // 記録する実行（画面）でも同じ
+  const d = new JSDebugger("const rl = require('node:readline').createInterface({ input: process.stdin });\nrl.on('line', (l) => console.log(l));", { stdin: 'a\nb' });
+  assert.deepEqual(d.output.map(l => l.text), ['a', 'b']);
+});
+
+test('標準入力（P7-011）：readline のほかの物・process.stdin のほかの物は UnsupportedError（日本語・英語の文面と行）', () => {
+  const unsupported = (src, what, line = 1) => {
+    const r = runNext(src, { stdin: 'a\n' });
+    assert.deepEqual(r.error, { name: 'UnsupportedError', message: `${what} is not supported yet`, line }, src);
+  };
+  const rl = "const rl = require('readline').createInterface({ input: process.stdin });\n";
+  unsupported(rl + 'rl.prompt();', 'readline.Interface.prompt', 2);
+  unsupported(rl + 'rl.line;', 'readline.Interface.line', 2);
+  unsupported("require('readline').Interface;", 'readline.Interface');
+  unsupported("require('node:readline').promises;", 'readline.promises');
+  unsupported("process.stdin.on('data', () => {});", 'process.stdin.on');
+  unsupported('process.stdin.isTTY;', 'process.stdin.isTTY');
+  unsupported("require('readline').createInterface({ input: 1 });", 'readline.createInterface with an input other than process.stdin');
+  unsupported("require('readline').createInterface();", 'readline.createInterface with an input other than process.stdin');
+  unsupported("require('readline').createInterface({ input: process.stdin, output: {} });", 'readline.createInterface with an output other than process.stdout');
+  unsupported("require('readline').createInterface(process.stdin, 1);", 'readline.createInterface with an output other than process.stdout');
+  const ja = (src) => { try { new JSDebugger(src); } catch (e) { return (e.cause ?? e).message; } return null; };
+  assert.equal(ja('require("readline").createInterface({ input: null });'), 'readline.createInterface の input（process.stdin のほか） はまだ対応していません');
+  assert.equal(ja('require("readline").createInterface({ input: process.stdin, output: process.stdin });'),
+    'readline.createInterface の output（process.stdout のほか） はまだ対応していません');
+  // 持ち主でない this で呼ぶと TypeError
+  const bad = runNext("const rl = require('readline').createInterface({ input: process.stdin });\nrl.close.call({});", { stdin: '' });
+  assert.equal(bad.error.name, 'TypeError');
+  assert.equal(bad.error.message, 'close called on incompatible receiver');
+});
+
+compareTest('標準入力（P7-011）：readline と process.stdin の形は本物と同じ（名前・同じ物・console.log(process) は今までどおり）', (same) => {
+  same("const readline = require('readline');\nconsole.log(readline === require('node:readline'), typeof readline.createInterface, readline.createInterface.name);");
+  same("console.log(typeof process.stdin, 'stdin' in process, typeof process.stdin.resume, typeof process.stdin.setEncoding);");
+  same("const rl = require('readline').createInterface({ input: process.stdin });\nconsole.log(typeof rl.on, typeof rl.question, typeof rl[Symbol.asyncIterator], rl.on('x', () => {}) === rl);\nrl.close();");
 });
 
 compareTest('標準入力（P7-010）：require と fs の形は本物と同じ（同じ物・名前・引数の数・名前でない引数の TypeError）', (same) => {

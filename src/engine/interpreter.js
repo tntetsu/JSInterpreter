@@ -33,6 +33,7 @@ import { structuredClone } from './structured-clone.js';
 import { makeIntl } from './intl.js';
 import { makePromise, startAsync, AwaitSignal, promiseInfo, makeAsyncFunctionPrototype } from './async.js';
 import { makeTimers, withCode } from './timers.js';
+import { makeReadline } from './readline.js';
 import { makeAsyncGeneratorPrototype, createAsyncGenerator, asyncFromSyncIterator, arrayFromAsync } from './async-generators.js';
 
 /** ホストの組み込み・演算が投げた例外に、場所と日本語の説明を付ける（評価器・利用者が作った例外は変えない） */
@@ -116,11 +117,11 @@ const UNSUPPORTED_GLOBALS = [
 /** 本物の Node にもない、ブラウザの名前（読むと JSUnsupportedError。typeof は本物と同じ 'undefined'） */
 const BROWSER_GLOBALS = new Set(['document', 'window']);
 
-/** process の、まだ用意していないプロパティ（読む・書くと JSUnsupportedError。用意するのは stdout.write だけ。違いの一覧の D-003・ADR-107 の A2） */
+/** process の、まだ用意していないプロパティ（読む・書くと JSUnsupportedError。用意するのは stdout.write と、readline に渡す stdin だけ。違いの一覧の D-003・ADR-107 の A2・B7） */
 const UNSUPPORTED_PROCESS = [
   'exit', 'exitCode', 'argv', 'argv0', 'execArgv', 'execPath', 'env', 'nextTick', 'platform', 'arch', 'version', 'versions', 'release',
   'pid', 'ppid', 'title', 'cwd', 'chdir', 'hrtime', 'uptime', 'memoryUsage', 'cpuUsage', 'resourceUsage', 'kill', 'abort', 'umask',
-  'on', 'once', 'off', 'emit', 'emitWarning', 'stdin', 'stderr', 'config', 'features'];
+  'on', 'once', 'off', 'emit', 'emitWarning', 'stderr', 'config', 'features'];
 
 /** performance の、まだ用意していない名前（用意するのは now と timeOrigin だけ。P7-007） */
 const UNSUPPORTED_PERFORMANCE = ['mark', 'measure', 'getEntries', 'getEntriesByName', 'getEntriesByType', 'clearMarks', 'clearMeasures',
@@ -161,8 +162,6 @@ const UNSUPPORTED_FS = ['readFile', 'writeFile', 'writeFileSync', 'appendFile', 
   'access', 'accessSync', 'open', 'openSync', 'read', 'readSync', 'write', 'writeSync', 'close', 'closeSync', 'createReadStream', 'createWriteStream',
   'watch', 'watchFile', 'promises', 'constants'];
 
-/** require で返すモジュール（`node:` つきも同じ物）。ほかは JSUnsupportedError（ADR-107 の「標準入力」） */
-const REQUIRE_MODULES = ['fs'];
 
 /** console の、まだ用意していないメソッド（呼ぶと JSUnsupportedError） */
 const UNSUPPORTED_CONSOLE = ['trace'];
@@ -523,7 +522,7 @@ export class Interpreter {
       if (limit > 0 && ++this.timerRuns >= limit) {
         throw new RangeError(`[MaxSteps] 実行が最大ステップ数 ${limit.toLocaleString()} を超えたため停止しました`);
       }
-    });
+    }, this.readline.io);
   }
 
   /** マイクロタスクを空になるまで動かし、拒否されて反応のない Promise が残っていれば、プログラムを止める */
@@ -596,6 +595,9 @@ export class Interpreter {
       return true;
     };
     const process = { stdout: { write } };
+    // process.stdin は readline に渡すための物（列挙しない：console.log(process) は今までどおり。ADR-107 の B7 (b)・P7-011）
+    this.readline = makeReadline(this, { defineUnsupported, stdout: process.stdout, received: nodeReceived });
+    Object.defineProperty(process, 'stdin', { value: this.readline.stdin, writable: true, enumerable: false, configurable: true });
     defineUnsupported(process, UNSUPPORTED_PROCESS, 'process.');
     def('process', process);
     def('require', this.makeRequire());
@@ -604,7 +606,7 @@ export class Interpreter {
   }
 
   /**
-   * require（ADR-107 の「標準入力」・P7-010）：fs（node:fs も同じ物）だけを返す。ほかのモジュールは JSUnsupportedError。
+   * require（ADR-107 の「標準入力」・P7-010・P7-011）：fs と readline（node: つきも同じ物）だけを返す。ほかのモジュールは JSUnsupportedError。
    * fs は readFileSync で標準入力を読む形（'/dev/stdin' か 0 を 'utf8' で）だけ。実行ごとに作る
    */
   makeRequire() {
@@ -621,7 +623,7 @@ export class Interpreter {
     setSource(readFileSync, 'function readFileSync(path, options) { [native code] }');
     const fs = { readFileSync };
     defineUnsupported(fs, UNSUPPORTED_FS, 'fs.');
-    const modules = new Map(REQUIRE_MODULES.map(name => [name, fs]));
+    const modules = new Map([['fs', fs], ['readline', this.readline.readline]]);
     const require = (id) => {
       if (typeof id !== 'string') {
         throw withCode(runtimeError(TypeError, `The "id" argument must be of type string. Received ${nodeReceived(id)}`,

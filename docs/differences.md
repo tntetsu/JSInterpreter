@@ -216,6 +216,9 @@
   - 本物（Node。入力をパイプで渡す）：入力の全部を文字列で返す。2 回目からは空文字列
   - 今の JS 版：`RuntimeError`、`未定義の変数: 'require'`
 - 新しい JS 版：本物と同じ（P7-010。`new JSDebugger(src, { stdin })`。`require` は `fs`・`node:fs` だけを返し、`readFileSync` は `'/dev/stdin'`・`0` を `'utf8'` で読む形だけ。ほかの形・関数・モジュールは「まだ対応していません」）
+- `readline`（P7-011）：`tests/cases/30_readline_paiza.js`（paiza の雛形）・`31_readline_for_await.js`・`32_readline_question.js`。今の JS 版は同じく `未定義の変数: 'require'`。
+  新しい JS 版は本物と同じ（`require('readline')`・`node:readline` の `createInterface({ input: process.stdin, output })`、`on('line')`・`on('close')`・`for await`・`question`・`close`。
+  `process.stdin` は `resume`・`setEncoding` だけ。行は本物と同じ順に届く。変数の状態の比べ方では、`Interface` と readline のモジュールの中身は比べない（`tests/tools/repr.js`））
 - 分け方：今の JS 版の不具合（本物に合わせる）（標準入力を扱うことは ADR-107 で田中さんが決めた。台帳 XR-050）
 
 ## 3. 画面で見える違い（Phase 5 の 5-4 で、画面を今の JS 版と比べて見つけた分）

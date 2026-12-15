@@ -161,16 +161,23 @@ export function makeTimers(interp, received) {
    * 関数を 1 つ動かすたびに after()（マイクロタスクを空にする）。仮の時計は、関数を動かす間は進まない（ADR-105 の決定 3）。
    * 動かすものがなければ、次のタイマーの時刻へ仮の時計を進める。ref したタイマー・Immediate が 1 つもなくなれば終わる（Node と同じ）。
    * プログラムの本体で作った setTimeout(f, 0) と setImmediate の順は、本物では決まらない（本体を動かす間に 1 ms たったか次第。Node の文書）。
-   * 仮の時計は進まないので、エンジンでは setImmediate が先（タイマー・setImmediate の関数の中で作ったものの順は、本物と同じ）
+   * 仮の時計は進まないので、エンジンでは setImmediate が先（タイマー・setImmediate の関数の中で作ったものの順は、本物と同じ）。
+   * io（readline.js）があれば、タイマーの段とチェックの段の間の I/O の段（Node の poll）で標準入力を届ける。入力を待つ物がある間は終わらない。
+   * 本体で作った 0 ms のタイマーと入力の順も本物では決まらない。エンジンは ADR-107 のとおりタイマーを先にする（入力を待つ物があれば、最初のタイマーの段で 1 ms までのタイマーを動かす）
+   * @param {() => void} after
+   * @param {{ pending: () => boolean, poll: (after: () => void) => void }} [io]
    */
-  const runLoop = (after) => {
+  const runLoop = (after, io) => {
     let limit = clock;
     for (;;) {
-      let alive = immediates.some((st) => st.ref && !st.cleared);
+      const input = io?.pending() ?? false;
+      let alive = input || immediates.some((st) => st.ref && !st.cleared);
       for (const st of queue) if (st.ref) alive = true;
       if (!alive) return;
+      if (input && limit < 1) limit = 1;
       let ran = false;
       for (let st; (st = nextDue(limit)); ran = true) { runTimer(st); after(); }
+      if (io?.pending()) { io.poll(after); ran = true; }
       const batch = immediates.splice(0);
       for (const st of batch) {
         if (st.cleared) continue;
