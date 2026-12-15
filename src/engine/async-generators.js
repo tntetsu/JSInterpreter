@@ -13,7 +13,7 @@ import { Trampoline, PAUSE, ReturnSignal } from '../core/index.js';
 import { runtimeError, JSUnsupportedError } from './errors.js';
 import { setSource, noSideEffectsToString } from './host-errors.js';
 import { YieldSignal, addFlow } from './generators.js';
-import { AwaitSignal, linkPromiseFlow } from './async.js';
+import { AwaitSignal, linkPromiseFlow, startHostAsync } from './async.js';
 import { isFatal } from './interpreter.js';
 
 const onSignal = (s) => (s instanceof YieldSignal || s instanceof AwaitSignal ? PAUSE : undefined);
@@ -277,4 +277,98 @@ export function asyncFromSyncIterator(interp, syncIt, syncNext) {
       return continuation(() => Reflect.apply(m, syncIt, arguments.length > 0 ? [v] : []));
     },
   };
+}
+
+/**
+ * Array.fromAsync(items, mapfn, thisArg)（P7-001。ECMAScript の手順どおり）。ホストの Array.fromAsync はホストの Promise を返し、
+ * 評価器のジョブの列に乗らないので、自前の Promise と async の仕組み（startHostAsync。await は AwaitSignal）で動かす。
+ * - items に [Symbol.asyncIterator] があればその取り出し役、なければ [Symbol.iterator] の取り出し役を包んだもの（値を待つ）、どちらもなければ配列のような物
+ * - 配列は C（this）がコンストラクターなら new C()（配列のような物は new C(長さ)）、でなければ配列。作るのは最初の await の前（同期の部分）
+ * - mapfn があれば mapfn.call(thisArg, 値, 番号) の結果を待つ。途中の例外は、取り出し役を閉じて（return() を待ち、その誤りは捨てる）返す Promise の拒否にする
+ * - 例外の文面は本物の Node 22（V8）と同じ（async の取り出し役の next() が物でない値を返したときの「Iterator result Array.fromAsync is not an object」も V8 のまま）
+ * @param {import('./interpreter.js').Interpreter} interp
+ */
+export function arrayFromAsync(interp, C, args) {
+  const [items, mapfn, thisArg] = args;
+  const loc = interp.hostCallLoc;
+  const fail = (en, ja) => runtimeError(TypeError, en, ja, loc);
+  const make = (ctorArgs) => (interp.isConstructorValue(C) ? interp.constructFromHost(C, ctorArgs) : new Array(...ctorArgs));
+  const define = (A, k, v) => {
+    if (!Reflect.defineProperty(A, String(k), { value: v, writable: true, enumerable: true, configurable: true })) {
+      throw fail(`Cannot define property ${k}, object is not extensible`, `Array.fromAsync が作った物に、${k} 番目の値を入れられません（変えられない物です）`);
+    }
+  };
+  const getMethod = (key, name) => {
+    const m = items[key];
+    if (m === undefined || m === null) return undefined;
+    if (typeof m !== 'function') {
+      throw fail(`Array.fromAsync requires that the property of the first argument, items[${name}], when exists, be a function`,
+        `Array.fromAsync に渡した物の [${name}] が関数ではありません（${noSideEffectsToString(m)}）`);
+    }
+    return m;
+  };
+  const mapping = mapfn !== undefined;
+
+  /** 配列のような物：長さ分の値を 1 つずつ待つ（取り出し役はないので、途中の例外で閉じる物はない） */
+  function* fromArrayLike() {
+    const o = Object(items);
+    const n = Math.trunc(Number(o.length));
+    const len = Number.isNaN(n) || n <= 0 ? 0 : Math.min(n, Number.MAX_SAFE_INTEGER);
+    const A = make([len]);
+    for (let k = 0; k < len; k++) {
+      let v = yield new AwaitSignal(o[k]);
+      if (mapping) v = yield new AwaitSignal(Reflect.apply(mapfn, thisArg, [v, k]));
+      define(A, k, v);
+    }
+    A.length = len;
+    return A;
+  }
+
+  return startHostAsync(interp, function* fromAsync() {
+    if (mapping && typeof mapfn !== 'function') {
+      throw fail(`${noSideEffectsToString(mapfn)} is not a function`, 'Array.fromAsync の 2 つ目の引数（値を写す関数）が関数ではありません');
+    }
+    if (items === null || items === undefined) {
+      throw fail(`Cannot read properties of ${items} (reading 'Symbol(Symbol.asyncIterator)')`,
+        `${items} は繰り返せないので、Array.fromAsync に渡せません（配列・async ジェネレーターなどを渡します）`);
+    }
+    const asyncMethod = getMethod(Symbol.asyncIterator, 'Symbol.asyncIterator');
+    const syncMethod = asyncMethod === undefined ? getMethod(Symbol.iterator, 'Symbol.iterator') : undefined;
+    if (asyncMethod === undefined && syncMethod === undefined) return yield* fromArrayLike();
+    const it = Reflect.apply(asyncMethod ?? syncMethod, items, []);
+    if (!isObject(it)) throw fail('Result of the Symbol.iterator method is not an object', '取り出し役を作るメソッドの結果がオブジェクトではありません');
+    const iterator = asyncMethod ? it : asyncFromSyncIterator(interp, it, it.next);
+    const next = iterator.next;
+    const A = make([]);
+    try {
+      for (let k = 0; ; k++) {
+        const r = yield new AwaitSignal(Reflect.apply(next, iterator, []));
+        if (!isObject(r)) {
+          throw fail('Iterator result Array.fromAsync is not an object',
+            `取り出し役の next() の結果（${noSideEffectsToString(r)}）がオブジェクトではありません（{ value, done } の形で返します）`);
+        }
+        if (r.done) {
+          A.length = k;
+          return A;
+        }
+        const v = mapping ? yield new AwaitSignal(Reflect.apply(mapfn, thisArg, [r.value, k])) : r.value;
+        define(A, k, v);
+      }
+    } catch (e) {
+      // 本物（V8）は、next() が投げた・拒否された・結果が物でないときも閉じる（仕様の手順では写す関数と値を入れる所だけ）
+      if (isFatal(e)) throw e;
+      yield* closeIterator(iterator);
+      throw e;
+    }
+  });
+}
+
+/** AsyncIteratorClose（元の例外があるとき）：return() があれば呼んで待つ。その誤りは捨てる（呼ぶ側が元の例外を投げ直す） */
+function* closeIterator(iterator) {
+  try {
+    const m = iterator.return;
+    if (m !== undefined && m !== null) yield new AwaitSignal(Reflect.apply(m, iterator, []));
+  } catch (e) {
+    if (isFatal(e)) throw e;
+  }
 }

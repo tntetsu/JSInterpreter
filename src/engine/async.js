@@ -400,12 +400,25 @@ export function makePromise(interp) {
  * @param {() => Generator} body 本体を動かす評価器のジェネレーター（フレームを積み、引数を結ぶ）
  */
 export function startAsync(interp, f, args, callNode, body) {
+  return begin(interp, body, addFlow(interp, 'async', 'async', 'running', f, args, callNode));
+}
+
+/**
+ * 組み込みの async の手順（Array.fromAsync など）を、async 関数と同じ仕組み（await は AwaitSignal）で動かし、結果の Promise を返す。
+ * 利用者の関数ではないので、実行の流れは作らない
+ * @param {() => Generator} body
+ */
+export function startHostAsync(interp, body) {
+  return begin(interp, body, null);
+}
+
+function begin(interp, body, flow) {
   const c = interp.promise.capability();
   const st = {
     tramp: new Trampoline(body()),
     // 再開したときに使う、async 関数の中で増えた深さとラベル（ADR-104 の決定 5 と同じ）
     callDepth: 0, depth: 0, pendingLabels: null,
-    flow: addFlow(interp, 'async', 'async', 'running', f, args, callNode),
+    flow,
     resolve: c.resolve, reject: c.reject,
   };
   if (st.flow) PROMISES.get(c.promise).flow = st.flow;   // 画面が Promise と流れを結ぶ（ADR-106 の決定 9）

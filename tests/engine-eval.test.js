@@ -1918,3 +1918,71 @@ test('P5-012：ジェネレーターの中のクラスの計算したフィー�
   const names = topLevelNames(src);
   assert.deepEqual(stateChanges(runNext(src).trace, names, stopPoints(parse(src))), nodeStates(src, names.globals).changes);
 });
+
+compareTest('P7-001：Array.fromAsync を自前の Promise とジョブの列で動かす（反復子・async 反復子・配列のような物・写す関数・拒否・閉じる・順）', (same) => {
+  const r = 'const r = (tag, p) => p.then((a) => console.log(tag, a), (e) => console.log(tag, e.constructor.name, e.message));\n';
+  same('Array.fromAsync([1, Promise.resolve(2), 3]).then((a) => console.log(a));');
+  same('async function* g() { yield 1; yield Promise.resolve(5); yield 2; }\nArray.fromAsync(g(), (x, i) => x * 10 + i).then((a) => console.log(a));');
+  same("Array.fromAsync({ length: 2, 0: 'x', 1: Promise.resolve('y') }).then((a) => console.log(a));\nArray.fromAsync({ length: '2', 0: 1 }).then((a) => console.log(a));\nArray.fromAsync(5).then((a) => console.log(a));\nArray.fromAsync('ab').then((a) => console.log(a));");
+  same('Array.fromAsync(new Set([1, 2]), async (x) => x + 1).then((a) => console.log(a));\nArray.fromAsync([1, 2], function (x) { return this.k + x; }, { k: 100 }).then((a) => console.log(a));');
+  // 順（ジョブの数）：ほかの Promise の連なりと混ぜる
+  same([
+    'const log = console.log;',
+    "Array.fromAsync([1, Promise.resolve(2), 3]).then((a) => log('A', a));",
+    'async function* g() { yield 1; yield Promise.resolve(5); }',
+    "Array.fromAsync(g(), (x, i) => x * 10 + i).then((a) => log('B', a));",
+    "Array.fromAsync({ length: 2, 0: 'x', 1: Promise.resolve('y') }).then((a) => log('C', a));",
+    "Array.fromAsync(new Set([1, 2]), async (x) => x + 1).then((a) => log('D', a));",
+    "Array.fromAsync([Promise.reject(new Error('no'))]).catch((e) => log('G', e.message));",
+    "Array.fromAsync(5).then((a) => log('M', a));",
+    "Promise.resolve().then(() => log('t1')).then(() => log('t2')).then(() => log('t3')).then(() => log('t4'));",
+    "log('sync end');",
+  ].join('\n'));
+  // 例外は返す Promise の拒否（文面は本物と同じ）
+  same(`${r}r('a', Array.fromAsync(undefined));\nr('n', Array.fromAsync(null));\nr('e', Array.fromAsync([1], 5));\nr('f', Array.fromAsync([1], {}));`);
+  same(`${r}r('b', Array.fromAsync({ [Symbol.asyncIterator]: 1 }));\nr('c', Array.fromAsync({ [Symbol.iterator]: 1 }));\nr('d', Array.fromAsync({ [Symbol.asyncIterator]() { return 1; } }));\nr('d2', Array.fromAsync({ [Symbol.iterator]() { return 1; } }));`);
+  same(`${r}r('e2', Array.fromAsync({ [Symbol.asyncIterator]() { return { next() { return 'x'; } }; } }));\nr('e3', Array.fromAsync({ [Symbol.iterator]() { return { next() { return 'x'; } }; } }));`);
+  // 写す関数の例外・拒否で取り出し役を閉じる（return() を待つ）
+  same([
+    r,
+    "const it = { [Symbol.iterator]() { let i = 0; return { next() { i++; return { value: i, done: i > 3 }; }, return() { console.log('closed'); return {}; } }; } };",
+    "r('i', Array.fromAsync(it, (x) => { if (x === 2) throw new Error('map'); return x; }));",
+    "async function* g2() { try { yield 1; yield 2; } finally { console.log('g2 finally'); } }",
+    "r('n', Array.fromAsync(g2(), async (x) => { throw new Error('m2'); }));",
+  ].join('\n'));
+  // this がコンストラクターなら new C()・new C(長さ)（同期の部分で作る）。でなければ配列。.call・.apply・Reflect.apply も同じ
+  same([
+    r,
+    "class C2 { constructor(...a) { console.log('C2 ctor', a); } }",
+    "r('j', Array.fromAsync.call(C2, [1, 2]).then((a) => [a instanceof C2, a.length, a[0]]));",
+    "r('k', Reflect.apply(Array.fromAsync, C2, [{ length: 1, 0: 9 }]).then((a) => [a instanceof C2, a.length]));",
+    "r('h', Array.fromAsync.call(() => {}, [1]));",
+    "r('o', Array.fromAsync.apply(5, [[1]]));",
+    'const frozen = Object.freeze([]);',
+    "r('x', Array.fromAsync.call(function () { return frozen; }, [1]));",
+    'const p = Array.fromAsync([]);',
+    'console.log(p instanceof Promise, Object.prototype.toString.call(p), Array.fromAsync.length, Array.fromAsync.name);',
+  ].join('\n'));
+  // 本物（V8）は、next() が投げた・拒否された・結果が物でないときも取り出し役を閉じてから拒否する（閉じるのを待つ分、順が遅れる）
+  const order = (items) => `${r}let i = 0;\nconst tick = () => { if (i < 6) { console.log('t' + (++i)); Promise.resolve().then(tick); } };\nr('R', Array.fromAsync(${items}));\nPromise.resolve().then(tick);`;
+  const ret = "return() { console.log('ret'); return {}; }";
+  same(order('[Promise.reject(new Error("no"))]'));
+  same(order(`{ [Symbol.iterator]() { return { next() { throw new Error('no'); }, ${ret} }; } }`));
+  same(order(`{ [Symbol.iterator]() { return { next() { return { value: Promise.reject(new Error('no')), done: false }; }, ${ret} }; } }`));
+  same(order(`{ [Symbol.asyncIterator]() { return { next() { return Promise.reject(new Error('no')); }, ${ret} }; } }`));
+  same(order(`{ [Symbol.asyncIterator]() { return { next() { throw new Error('no'); }, ${ret} }; } }`));
+  same(order(`{ [Symbol.asyncIterator]() { return { next() { return 1; }, ${ret} }; } }`));
+  same(order(`{ [Symbol.iterator]() { return { next() { return 1; }, ${ret} }; } }`));
+  same(order("{ length: 1, 0: Promise.reject(new Error('no')) }"));
+  same(order('[1], () => Promise.reject(new Error("no"))'));
+  // 閉じるときの return() の例外・拒否は捨て、元の例外で拒否する（仕様どおり）。本物の Node 22.23 は、どちらも返す Promise が決まらない
+  // （return() が拒否すると、プロセスも終わらない。V8 の不具合とみられ、本物とは比べられない）ので、新しいエンジンだけで確かめる
+  for (const end of ["throw new Error('ret');", "return Promise.reject(new Error('ret'));"]) {
+    const src = order(`{ [Symbol.asyncIterator]() { return { next() { throw new Error('no'); }, return() { ${end} } }; } }`);
+    assert.deepEqual(runNext(src).logs.map(l => l.text).filter(t => t.startsWith('R')), ['R Error no']);
+  }
+  // await の中から
+  same('(async () => {\n  const a = await Array.fromAsync([1, 2]);\n  console.log(a);\n  try { await Array.fromAsync(null); } catch (e) { console.log(e.message); }\n})();');
+  // 捕まえない拒否は、捕まえなかった例外としてプログラムを止める
+  same("Array.fromAsync([1], 1);\nsetTimeout(() => console.log('not reached'), 0);");
+});

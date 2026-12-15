@@ -98,13 +98,17 @@ export function setSource(f, text) {
  * ホストの関数を呼ぶ。関数を文字列にする所だけ、ホストの代わりに利用者の関数のソースを返す：
  * f.toString()・Function.prototype.toString.call(f)／.apply(f)・String(f)（関数の自分の toString・Symbol.toPrimitive は ToPrimitive が先に見る）。
  * 組み込みが引数・this を文字列にする所（STRING_ARGS。'a'.concat(f)・new Error(f) など）は、先に stringOf で文字列にしてから渡す。
- * 配列の join・toString・toLocaleString と Object.prototype.toLocaleString は自前で動かす（P5-008・P5-014）
+ * 配列の join・toString・toLocaleString と Object.prototype.toLocaleString は自前で動かす（P5-008・P5-014）。
+ * own（ホストの関数 → (this, 引数) => 結果）にある組み込みは、評価器が自前で動かす（Array.fromAsync。P7-001）
  */
-export function hostApply(fn, thisArg, args) {
+export function hostApply(fn, thisArg, args, own = null) {
   // f.call(t, ...)・f.apply(t, 配列のような物)・Reflect.apply(f, t, 配列のような物) は、f を直に呼んだのと同じにする（中の f も上の置き換えを通す）
-  if (fn === FN_CALL && typeof thisArg === 'function') return hostApply(thisArg, args[0], args.slice(1));
-  if (fn === FN_APPLY && typeof thisArg === 'function' && (args[1] == null || isObj(args[1]))) return hostApply(thisArg, args[0], listOf(args[1]));
-  if (fn === Reflect.apply && isObj(args[2])) return hostApply(args[0], args[1], listOf(args[2]));
+  if (fn === FN_CALL && typeof thisArg === 'function') return hostApply(thisArg, args[0], args.slice(1), own);
+  if (fn === FN_APPLY && typeof thisArg === 'function' && (args[1] == null || isObj(args[1]))) return hostApply(thisArg, args[0], listOf(args[1]), own);
+  if (fn === Reflect.apply && isObj(args[2])) return hostApply(args[0], args[1], listOf(args[2]), own);
+  // 評価器が自前で動かす組み込み（Array.fromAsync。P7-001）
+  const ownImpl = own?.get(fn);
+  if (ownImpl) return ownImpl(thisArg, args);
   if (fn === FN_TO_STRING && SOURCES.has(thisArg)) return SOURCES.get(thisArg);
   if (fn === ARRAY_TO_STRING && Array.isArray(thisArg)) {
     const join = thisArg.join;   // 本物と同じく、join を読んで呼ぶ（関数でなければ Object.prototype.toString）

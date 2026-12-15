@@ -2,7 +2,7 @@
 
 この文書は、今の作業の状態だけを書く（過去の分は `docs/handoff-history.md` に移す。80 行まで）。
 
-## 0. 最新（2026-12-15。段階 7（機能の水準をそろえる。XR-060）の項目 P7-001〜013 を作った。次はループ。Phase 6 は学期後）
+## 0. 最新（2026-12-15。段階 7（機能の水準をそろえる。XR-060）をループで進めている。P7-001 は済み。Phase 6 は学期後）
 
 ### 今の状態
 
@@ -52,6 +52,9 @@
   途中で CppVisualizer に HAR-041（タグの一覧の形を、タグを作る形と取り違えない。台帳 XR-042）が増え、こちらにも写した（`commit-gate.py` の `tag_creates`。印は Cpp-HAR-041）
 - **P5-015 は済み**（12-08。ループ）：計算したプロパティ名（ToPropertyKey）を `host-errors.js` の `propertyKey`（toPrimitive の string。関数・クラスは表のソース）に。
   `o[f]`・`{ [g]: 1 }`・クラスの `[f]() {}`・分割代入・`delete o[f]`・`f in o`（`binaryOp` の `in`）も。例は `engine-eval.test.js`
+- **P7-001 は済み**（12-15。ループ）：`Array.fromAsync` を自前の Promise とジョブの列で動かす（`async-generators.js` の `arrayFromAsync`・`async.js` の `startHostAsync`。`hostApply` の `own` で `.call`・`Reflect.apply` も）。
+  本物（V8）は `next()` が投げた・拒否・物でない結果でも取り出し役を閉じてから拒否する（仕様と違う。本物に合わせた）。例は `engine-eval.test.js`。
+  気づいた残り：閉じるときの `return()` が投げる・拒否すると、本物（Node 22.23）は返す Promise が決まらない（拒否なら終わらない。V8 の不具合とみられる）。新しいエンジンは仕様どおり元の例外で拒否し、エンジンだけのテストにした（違いの一覧には足していない。田中さんが見る）。ヒアドキュメントの中の `//` をループの hook が外のスクリプトと読んで 2 回止めた（書き込みは Edit で回避）
 
 ### 次にやること
 

@@ -31,7 +31,7 @@ import { binaryOp, unaryOp, toNumeric, jsonParse, hostErrorJa, hostApply, hostCo
 import { makeGeneratorPrototype, createGenerator, YieldSignal } from './generators.js';
 import { makePromise, startAsync, AwaitSignal, promiseInfo, makeAsyncFunctionPrototype } from './async.js';
 import { makeTimers } from './timers.js';
-import { makeAsyncGeneratorPrototype, createAsyncGenerator, asyncFromSyncIterator } from './async-generators.js';
+import { makeAsyncGeneratorPrototype, createAsyncGenerator, asyncFromSyncIterator, arrayFromAsync } from './async-generators.js';
 
 /** ホストの組み込み・演算が投げた例外に、場所と日本語の説明を付ける（評価器・利用者が作った例外は変えない） */
 const hostFail = (e, loc) => attachLoc(e, loc, e instanceof Error ? hostErrorJa(e) : null);
@@ -375,6 +375,8 @@ export class Interpreter {
     this.timerRuns = 0;
     /** いま呼んでいる組み込みを呼んだ所（組み込みの中で作る例外の行） */
     this.hostCallLoc = null;
+    /** 評価器が自前で動かす組み込み（ホストの関数 → (this, 引数) => 結果）。Array.fromAsync は自前の Promise とジョブの列に乗せる（P7-001） */
+    this.ownBuiltins = new Map([[Array.fromAsync, (C, args) => arrayFromAsync(this, C, args)]]);
     this.globalObject = this.makeGlobalObject();
     this.global = new Env(null, 'global', { strict: hasUseStrict(ast.body), thisValue: this.globalObject });
   }
@@ -830,7 +832,7 @@ export class Interpreter {
         if (f === Reflect.construct) this.checkReflectConstruct(args, callNode?.loc ?? null);
         // 組み込みを呼んだ所（Promise.all(1) のように、組み込みが作って拒否に使う例外の行。P4-002）
         this.hostCallLoc = callNode?.loc ?? this.hostCallLoc;
-        return hostApply(f, thisArg, args);   // f.toString()・String(f) は利用者の関数のソース（P2-106）
+        return hostApply(f, thisArg, args, this.ownBuiltins);   // f.toString()・String(f) は利用者の関数のソース（P2-106）
       } catch (e) {
         if (callNode && !isFatal(e)) hostFail(e, callNode.loc);
         if (callNode && e instanceof JSUnsupportedError) e.loc ??= callNode.loc;   // 組み込みがまだ扱わない（GeneratorFunction など）
