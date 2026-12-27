@@ -142,7 +142,7 @@ export function makePromise(interp) {
       failed = r.type === 'rejected';
     } else {
       try {
-        value = r.handler(arg);
+        value = Reflect.apply(r.handler, undefined, [arg]);   // this は undefined（r.handler(arg) と呼ぶと、this が反応の記録 r になる。XR-063）
       } catch (e) {
         if (isFatal(e)) throw e;
         value = e;

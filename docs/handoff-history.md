@@ -4,6 +4,8 @@
 
 ## 2026-12-15（「0. 最新」から移した、段階 7 のループの項目）
 
+- **P7-004 は済み**（12-15。ループ）：`structuredClone` を自前で写す（`structured-clone.js`。ホストのものは使わない：自前の Promise・ジェネレーターを写してしまう）。Map・Set・Date・RegExp・包み・循環・Error の類（名前で決まる・message・stack・cause）・transfer・写せない物の `DOMException`（`DataCloneError`。文面は V8 の書き方）。`DOMException` をグローバルに足した。README の表から名前を消し、例を足した。例は `engine-eval.test.js`。気づいた残り（項目にしていない）：`console.log(Object(2n))` が本物の `[BigInt: 2n]` でなく `BigInt {}`（inspect.js）。`arguments` の物は本物は写せない（`#<Object> could not be cloned.`）が、写す。`console` のような組み込みの関数を中に持つ物の文面は評価器のソースになる
+- **P7-003 は済み**（12-15。ループ）：README（英・日）の「扱えない構文」（`with`・`import`・`export`）・「扱えるようになったもの」（新しい節。例と出力）・「実行時の制限」（名前の表・仮の時計・ステップ・深さ）を新しいエンジンに合わせた。`tests/docs.test.js` が、例をエンジンと本物で動かし、名前の表を `interpreter.js` の `UNSUPPORTED_*`・`BROWSER_GLOBALS` と照らす（B を足して表から名前を消したら README も直す）。人のセッションで：台帳 XR-057 を済みに（ループは台帳を変えない）。README のほかの所（テスト数 324・Features・Architecture など）は master の写しのまま（マージのときに書き換える）
 - **P7-002 は済み**（12-15。ループ）：まだ用意していない名前を `UnsupportedError` に（`interpreter.js` の `UNSUPPORTED_GLOBALS`・`UNSUPPORTED_PROCESS`・`UNSUPPORTED_CONSOLE`）。
   本物にある名前はグローバルの物の「読むと投げる」getter（`typeof Proxy` も投げる。`in`・代入・同じ名前の宣言は本物どおり）、`document`・`window` の `typeof` は `'undefined'` のまま。決めたことは ADR-107 の A2。例は `engine-eval.test.js`。気づいた残り：`global`（Node の別名）・`navigator`・`WebAssembly`・`Blob`・`EventTarget` などは、まだ ReferenceError（表になかったので足していない）
 - **P7-001 は済み**（12-15。ループ）：`Array.fromAsync` を自前の Promise とジョブの列で動かす（`async-generators.js` の `arrayFromAsync`・`async.js` の `startHostAsync`。`hostApply` の `own` で `.call`・`Reflect.apply` も）。

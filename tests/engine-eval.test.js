@@ -2542,3 +2542,15 @@ test('Proxy：記録して動かしても（変数の写し・値の種類の判
   assert.deepEqual(out.logs.map((l) => l.text), runNodeReal(src).logs.map((l) => l.text));
   assert.deepEqual(out.logs.map((l) => l.text), ['end A:get prototype']);
 });
+
+compareTest('Promise のコールバックの this（XR-063）：普通の関数は globalThis、strict の関数は undefined（反応の記録を見せない）', (same) => {
+  const body = "const k = (t) => (t === undefined ? 'undefined' : t === globalThis ? 'globalThis' : 'other');\n"
+    + "const f = (n) => function () { console.log(n, k(this)); };\nclass P extends Promise {}\n"
+    + "const wait = new Promise((resolve) => { queueMicrotask(resolve); });\nwait.then(f('pending then'));\n"
+    + "Promise.resolve().then(f('then'));\nPromise.reject(1).then(null, f('then 2'));\nPromise.reject(1).catch(f('catch'));\n"
+    + "Promise.resolve().finally(f('finally'));\nPromise.reject(1).finally(f('finally 2')).catch(() => {});\n"
+    + "P.resolve().then(f('subclass'));\nqueueMicrotask(f('queueMicrotask'));\nnew Promise(f('executor'));\n"
+    + "const o = { m: f('method'), then2() { return Promise.resolve().then(this.m); } };\no.then2();\n";
+  same(body);
+  same(`'use strict';\n${body}`);
+});
