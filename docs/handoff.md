@@ -2,11 +2,11 @@
 
 この文書は、今の作業の状態だけを書く（過去の分は `docs/handoff-history.md` に移す。80 行まで）。
 
-## 0. 最新（2026-12-27。台帳 XR-063 を直した（push・タグはまだ）。段階 7（XR-060）は済み：機能の項目・タグ・試しの公開・4 つの言語のタグ上げ・画面の入力欄・インタープリター単体 0.1.0 の Release。次は学期後の Phase 6）
+## 0. 最新（2026-12-27。台帳 XR-063 を直し、試しの公開まで載せた。段階 7（XR-060）は済み：機能の項目・タグ・試しの公開・4 つの言語のタグ上げ・画面の入力欄・インタープリター単体 0.1.0 の Release。次は学期後の Phase 6）
 
 ### 今の状態
 
-- **台帳 XR-063 を直した**（12-27。人のセッション）：`then`・`catch` に渡した普通の関数の `this` が、Promise の反応の記録になっていた（`async.js` の `reactionJob` が `r.handler(arg)` と呼んでいた）。`this` を undefined にして呼ぶ（strict でなければ `globalThis`）。`finally`・`queueMicrotask`・`new Promise` の関数・`Array.fromAsync`・タイマーなどは、前から本物と同じことを確かめた。例は `engine-eval.test.js`。**まだ push・エンジンのタグ・試しの公開（preview）はしていない**（田中さんの許可を取ってから。公開版は `.12.15` のままなので、this の誤りが残っている。記事の第 11 回（2027-04-16）の前まで）
+- **台帳 XR-063 を直した**（12-27。人のセッション）：`then`・`catch` に渡した普通の関数の `this` が、Promise の反応の記録になっていた（`async.js` の `reactionJob` が `r.handler(arg)` と呼んでいた）。`this` を undefined にして呼ぶ（strict でなければ `globalThis`）。`finally`・`queueMicrotask`・`new Promise` の関数・`Array.fromAsync`・タイマーなどは、前から本物と同じことを確かめた。例は `engine-eval.test.js`。**push・タグ・試しの公開まで済み**（12-27、田中さんの許可）：エンジンのタグ `multilang-lezer-2026.12.27`（8e60ac0。CI 成功）、preview 325bd83（画面は `multilang-2026.12.15` のまま。公開された bundle で直っていることを確かめた）。画面の題材（組み込みのサンプルと `web/samples` の JSON）93 本は `.12.15` とトレース・出力・humanStep がすべて同じ。残り：4 つの言語の `INTERP_LEZER_REF` はまだ `.12.15`（C++・Go のセッションには 12-27 に依頼した。Java・Python はセッションが開いていないので、開いたら依頼する）
 - **12-15 のループの回（P7-009）**：`Proxy`・`Proxy.revocable` を入れた（`src/engine/proxy.js`。wip/p7-009-proxy-2 を取り込み、残りを直した：投げた Proxy・鎖に Proxy がある物の instanceof（`touchesProxy`・コアの `markOpaque`）、new・extends の余計な `get`・`construct`（ホストの関数が作った this を使い回す）、for…in の `has`、`%s`、`structuredClone`、strict の set の罠の文面、`%o` の `Proxy [ もと, ハンドラー ]`、写しと値の種類の判定の鎖のたどり方、投げた Proxy の toJSON）。ついでに strict で伸ばせない物に足す文面（`Cannot add property n, object is not extensible`。Proxy は `define`）も本物に合わせた。捕まえなかった Error でない物の文面が本物（inspect）と違うのは前からのまま。例 `tests/cases/33_proxy.js`・`tests/engine-eval.test.js` の罠を数える比べ。Proxy の Proxy の `console.log` の Node の癖は ADR-107 の B6 に書いた（違いの一覧には足していない。要れば人が選ぶ）。ブランチ `wip/p7-009-proxy-2` は消してよい。push はしていない
 - 台帳 XR-029。段階 S・Phase 0〜5・段階 L は済み（ADR-101〜106。Phase 5 は [phase5-report.md](phase5-report.md)）。違いの一覧は [differences.md](differences.md)（D-001〜022）
 - **タグと公開**（12-07、田中さんの許可。経緯は [handoff-history.md](handoff-history.md)）：画面 `multilang-2026.12.07.3`（48ea7e0）・エンジン `multilang-lezer-2026.12.07.2`（91da654。
