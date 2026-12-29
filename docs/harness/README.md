@@ -1,11 +1,11 @@
-<!-- 反映済み: Cpp-HAR-043 -->
+<!-- 反映済み: Cpp-HAR-044 -->
 # ハーネス（エージェントが動く環境）の記録（feature/js-lezer）
 
 JSInterpreter の作業ブランチ `feature/js-lezer`（JS の Lezer 化と評価器の作り直し。台帳 XR-029）のハーネス（テスト・本物との比較・hooks・権限・CI・スクリプト）と、その変更の記録。
 
 **ハーネスの正は CppVisualizer**（[sources-of-truth.md](../sources-of-truth.md) の 1 節）。ここにあるものはその写しで、段階 S（2026-12-06）に写した（対応は [development-plan.md](../development-plan.md) の 5 節）。写したファイルの中の `Cpp-HAR-NNN` は CppVisualizer の `docs/harness/` の記録を指す。先頭の `<!-- 反映済み: Cpp-HAR-NNN -->` は、CppVisualizer のどの HAR まで読んで、こちらに要るかを決めたか（`tests/docs.test.js` が、CppVisualizer が手元にあるときに向こうの最新と比べる）。
 
-Cpp-HAR-001〜035 のうち、画面の道具に付いたもの（Cpp-HAR-004 の画面の比較・012 以外の 013〜015・017・023〜025・033）は、画面に載せる Phase 0・5 で道具と一緒に写す。gcc・gdb に付いたもの（Cpp-HAR-002・018）は、本物の Node との比べ方を決める Phase 0 で考える。マニュアル（Cpp-HAR-019）は、この作業ブランチでは作らない（JSVisualizer のマニュアルへの影響は、違いの一覧に書く）。 Cpp-HAR-037（わざと壊す確認のテストをグループごと止める）は 2026-12-07 に写した（`mutation-check.mjs` の `spawnGroup`・`killGroup`。台帳 XR-035）。 Cpp-HAR-038（画面の作業ブランチの変更で、ほかの言語の画面の JS のエンジンの stub のビルドが落ちる）は、このリポジトリに写すものはない（JS のエンジンを stub にしていない）。原因は 5-2 の画面の a88ca48 なので、Python・Java・Go の画面の分を台帳 XR-036 に載せた。 Cpp-HAR-043（3 つの確認を同時に流すとき、深い再帰の画面のテストだけを単独で流す）は、このリポジトリに写すものはない（ブラウザで画面を開くテスト `ui-deep-recursion.test.js`・`test:dom` がここにはない。深い再帰の例は記録しないで動かして比べる：HAR-003。2026-12-29 に読んだ）。
+Cpp-HAR-001〜035 のうち、画面の道具に付いたもの（Cpp-HAR-004 の画面の比較・012 以外の 013〜015・017・023〜025・033）は、画面に載せる Phase 0・5 で道具と一緒に写す。gcc・gdb に付いたもの（Cpp-HAR-002・018）は、本物の Node との比べ方を決める Phase 0 で考える。マニュアル（Cpp-HAR-019）は、この作業ブランチでは作らない（JSVisualizer のマニュアルへの影響は、違いの一覧に書く）。 Cpp-HAR-037（わざと壊す確認のテストをグループごと止める）は 2026-12-07 に写した（`mutation-check.mjs` の `spawnGroup`・`killGroup`。台帳 XR-035）。 Cpp-HAR-038（画面の作業ブランチの変更で、ほかの言語の画面の JS のエンジンの stub のビルドが落ちる）は、このリポジトリに写すものはない（JS のエンジンを stub にしていない）。原因は 5-2 の画面の a88ca48 なので、Python・Java・Go の画面の分を台帳 XR-036 に載せた。 Cpp-HAR-043（3 つの確認を同時に流すとき、深い再帰の画面のテストだけを単独で流す）は、このリポジトリに写すものはない（ブラウザで画面を開くテスト `ui-deep-recursion.test.js`・`test:dom` がここにはない。深い再帰の例は記録しないで動かして比べる：HAR-003。2026-12-29 に読んだ）。 Cpp-HAR-044（どのテストも届かない行を、カバレッジがふだん「通っている」と数えていた）は、C++ のエンジンの直しと題材は写すものがなく、`coverage:check` の読み方の決まりだけを下の表に写した（2026-12-29）。
 
 ## ルールと、それを強制している仕組み
 
@@ -17,7 +17,7 @@ Cpp-HAR-001〜035 のうち、画面の道具に付いたもの（Cpp-HAR-004 �
 | 共有のリポジトリ（agentic-coding-notes・ほかの worktree）で、ほかのセッションの変更を自分のコミット・push に入れない | hook `command-guard.py`（Cpp-HAR-029・032。ブランチの push は確かめたコミットを名指しした `push origin <コミット>:main` だけ：Cpp-HAR-040） | `tests/harness.test.js` |
 | リポジトリの直下に、決まったもの以外を置かない | テスト（Cpp-HAR-006） | `tests/harness.test.js` |
 | テストが通り、通っていない行に理由がある状態で push する | CI（[`.github/workflows/ci-js-lezer.yml`](../../.github/workflows/ci-js-lezer.yml)。この作業ブランチの push で `npm run coverage:check` と今の JS 版の jest のテスト。文書だけの push では走らない。Cpp-HAR-028） | `tests/harness.test.js` |
-| `src/`・`tests/` を変えたら、コミットの前に `npm run coverage:check` を通す | 印（`.harness/coverage.json`）と hook [`.claude/hooks/commit-gate.py`](../../.claude/hooks/commit-gate.py) | `tests/harness.test.js` |
+| `src/`・`tests/` を変えたら、コミットの前に `npm run coverage:check` を通す。「理由のない行」と言われたら、流し直して通っても「測り方のぶれ」で済ませず、その行に届くテストがあるかを確かめる（届く例を書いて動かす。届かない守りの行なら理由を登録する。Cpp-HAR-044。これは読み方の決まりで、仕組みはない） | 印（`.harness/coverage.json`）と hook [`.claude/hooks/commit-gate.py`](../../.claude/hooks/commit-gate.py) | `tests/harness.test.js` |
 | 新しいエンジンを変えたら、コミットの前に画面の回帰テスト（`test:dom`）を流す | `commit-gate.py`。画面の回帰テストの道具を作る（Phase 0）までは求めない | `tests/harness.test.js` |
 | テスト・hook・ソースを変えたら、わざと壊したコードをテストが見つけることを確かめる（わざと壊す確認（mutation）） | [`scripts/mutation-check.mjs`](../../scripts/mutation-check.mjs)（`npm run mutation:check`。2026-12-07 の時点で 98 通り）が、前に通ってから壊し方・壊すファイル・テストのファイルが変わった通りだけを流し、見つけた通りの鍵を印（`.harness/mutation.json`）に書く。`commit-gate.py` とループの起動スクリプトが、変えたファイルに関わる通りの印を `--status` で照らし合わせる。全部の通り（`--all`）は高々 1 日 1 回、人の手で流し、1 日以上たったら SessionStart の hook が知らせる（Cpp-HAR-001・010・031・036、台帳 XR-034） | `tests/harness.test.js`・`tests/loop.test.js` |
 | 画面（JSVisualizer の作業ブランチ）にタグを付ける前に、6 つの言語の画面の違いがすべて意図したものだと確かめる | [`scripts/check-siblings.mjs`](../../scripts/check-siblings.mjs) が JS・Python・Java・C・C++・Go を前のタグと比べ、違いがすべて認めた違いの一覧（[`scripts/siblings-accepted.json`](../../scripts/siblings-accepted.json)。前と後の表示のハッシュと理由）に載っていれば印（`.harness/siblings.json`）を書く。`commit-gate.py` が `../JSVisualizer-multilang` での `git tag`（タグを作る形だけ。`--sort`・`--contains` などの一覧の形は通す：Cpp-HAR-041）の前に照らし合わせる（HAR-005。Cpp-HAR-004・015）。作業ツリーの名前に作ったプロセスの番号を入れ、起動のときに前の回の残り（SIGKILL で止められたもの）を、兄弟のリポジトリの分も片付ける（Cpp-HAR-042） | `tests/siblings.test.js` |
