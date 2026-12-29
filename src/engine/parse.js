@@ -227,6 +227,12 @@ function parseWithCovers(source, p = parser) {
 
 /** P2-109：後置の ++／-- のすぐ後に続けられる形（Lezer は `x++()` を呼び出しと読む） */
 const POSTFIX_TAIL = new Set(['CallExpression', 'MemberExpression', 'TaggedTemplateExpression']);
+/**
+ * XR-073：本文が { } のアロー関数のすぐ後に、Lezer が続けて読む形（呼び出し・メンバー・テンプレートのほか、二項演算子・条件演算子・後置の ++／--）。
+ * 本物の文法では、本文が { } のアロー関数は代入式の終わりで、( ) で囲まない限り、どの演算の左にもならない
+ */
+const ARROW_TAIL = new Set([...POSTFIX_TAIL, 'BinaryExpression', 'ConditionalExpression', 'PostfixExpression']);
+const isBlockArrow = n => n?.name === 'ArrowFunction' && n.lastChild?.name === 'Block';
 /** P2-109：文の区切り（ここより上は見ない）と、中で自動挿入しないかっこ・見出し */
 const STATEMENT_END = /Statement$|Declaration$|^(?:Script|Block|ClassBody)$/;
 const BRACKETED = new Set(['ParenthesizedExpression', 'ArrayExpression', 'ObjectExpression', 'ForSpec', 'ForInSpec', 'ForOfSpec', 'TemplateString', 'MemberExpression', 'ParamList']);
@@ -237,34 +243,56 @@ const BRACKETED = new Set(['ParenthesizedExpression', 'ArrayExpression', 'Object
  * `x++\n(1)` は `x++; (1)`）。改行がない・for の見出しの中（自動挿入しない）なら、次の字句で止める（`x++()` は Unexpected token '('）。
  * { next, semi: null, argEnd?, templateEnd? } か、「;」を補ったソース { semi, src }。補う所は間の最初の空白（なければ最初のコメントを空白にして、その頭）
  */
-function postfixTail(tree, src, limit) {
+function postfixTail(tree, src, limit, within = null) {
   let found = null;
   tree.iterate({
+    from: within?.from, to: within?.to,
     enter(n) {
       if (found || n.from >= limit) return false;
+      if (within && (n.from < within.from || n.to > within.to)) return;
+      // `x => { } = 1`・`x => { } => 1`：Lezer は、アロー関数のすぐ後の代入の演算子・「=>」を誤りの節にする。本物はその字句で止める
+      if (isBlockArrow(n.node) && limit >= n.to && limit !== Infinity && !(within && n.from === within.from && n.to === within.to)) {
+        const next = nextToken(src, n.to);
+        const op = /^(?:=>|=(?!=)|[-+*/%&|^]=|\*\*=|<<=|>>>?=|&&=|\|\|=|\?\?=)/.exec(src.slice(next));
+        if (op && limit <= next + op[0].length && nextToken(src, limit) >= next) {
+          found = postfixTail(tree, src, limit, n.node) ? null : { head: n.node, next, tail: null };
+          if (found) return false;
+        }
+      }
       const head = n.node.firstChild;
-      if (!POSTFIX_TAIL.has(n.name) || head?.name !== 'PostfixExpression') return;
+      const arrow = isBlockArrow(head);
+      if (arrow ? !ARROW_TAIL.has(n.name) : !POSTFIX_TAIL.has(n.name) || head?.name !== 'PostfixExpression') return;
       const op = head.lastChild;
-      if (!['++', '--'].includes(src.slice(op.from, op.to))) return;
+      if (!arrow && !['++', '--'].includes(src.slice(op.from, op.to))) return;
       const next = nextToken(src, head.to);
-      if (next < limit) found = { head, next };
+      // 本文が { } のアロー関数は、中にも同じ形があるかもしれない（`x => { y++() }(1)` は、本物が中の ( で先に止める）
+      const inside = arrow ? postfixTail(tree, src, limit, head) : null;
+      if (inside) found = { inside };
+      else if (next < limit) found = { head, next, tail: arrow ? ARROW_TAIL : POSTFIX_TAIL };
       return false;
     },
   });
   if (!found) return null;
-  const { head, next } = found;
+  if (found.inside) return found.inside;
+  const { head, next, tail } = found;
   // 文まで上る。後置の式が式の右の端でない（`a ? x++() : b`）・かっこの中なら、自動挿入しない。
   // 引数の右の端（`f(x++())`・`f(() => x++\n(1))`）なら、本物は引数の終わりの所で missing ) after argument list
-  let t = head.parent;
-  while (POSTFIX_TAIL.has(t.parent?.name) && t.parent.firstChild.from === t.from) t = t.parent;   // `x++\n[0]()` は、呼び出しの並び全体が後ろ
+  // tail が null（アロー関数のすぐ後の代入の演算子・「=>」）は、後ろの形がない：改行があっても補わず、その字句か、引数・${ } の終わりで止める
+  let t = tail ? head.parent : head;
+  // `x++\n[0]()` は、呼び出しの並び全体が後ろ。`x++\n[a] = [1]` は、後ろが代入の左辺
+  while (tail && (tail.has(t.parent?.name) || t.parent?.name === 'AssignmentExpression') && t.parent.firstChild.from === t.from) t = t.parent;
   let end = true;
-  for (let a = t.parent; a && !STATEMENT_END.test(a.name); a = a.parent) {
+  // 右の端か：後ろに兄弟がない（Lezer が後ろに置いた誤りの節は数えない。`x => { }\n(a) => 2` は、補って読み直せば通る）
+  const last = c => { for (let s = c.nextSibling; s; s = s.nextSibling) if (!s.type.isError) return false; return true; };
+  // for の見出しの中の宣言（`for (let a = x++\n(1);;)`）は文の区切りにしない（見出しの中は自動挿入しない）
+  const stop = a => STATEMENT_END.test(a.name) && !/^For\w*Spec$/.test(a.parent?.name ?? '');
+  for (let c = t, a = t.parent; a && !stop(a); c = a, a = a.parent) {
     if (a.name === 'ArgList') return end ? { next, semi: null, argEnd: head.to } : { next, semi: null };
     // ${ } の中の右の端（`${x++()}`）は、本物が Missing } in template expression
     if (a.name === 'Interpolation') return end ? { next, semi: null, templateEnd: head.to } : { next, semi: null };
-    if (BRACKETED.has(a.name) || a.to !== t.to) end = false;
+    if (BRACKETED.has(a.name) || !last(c)) end = false;
   }
-  if (!end || !NEWLINE.test(src.slice(head.to, next))) return { next, semi: null };
+  if (!tail || !end || !NEWLINE.test(src.slice(head.to, next))) return { next, semi: null };
   // 間に改行があるので、空白か、改行を含むコメントに必ず出会う（空白でない字はコメントの頭だけ）
   let at = head.to;
   for (;;) {
@@ -1599,6 +1627,13 @@ class Converter {
     const async = k[0].name === 'async';
     const b = k[k.length - 1];
     const isBlock = b.name === 'Block';
+    // 引数と「=>」の間では改行できない（本物は「=>」で止める。Lezer は続けて読む）
+    const ai = k.findIndex(c => c.name === 'Arrow');
+    if (NEWLINE.test(this.src.slice(k[ai - 1].to, k[ai].from))) {
+      // 引数の並びの中なら、本物は引数の終わりの所で missing ) after argument list
+      if (n.parent?.name === 'ArgList') throw new JSSyntaxError('「=>」は、引数と同じ行に書きます', this.pm.end(k[ai - 1].to), 'missing ) after argument list');
+      throw this.syntax('「=>」は、引数と同じ行に書きます', k[ai].from, "Unexpected token '=>'");
+    }
     return this.withStrict(isBlock && this.useStrict(this.inner(b)), () => {
       const params = this.params(k.find(c => c.name === 'ParamList'));
       // アロー関数の中身は、ジェネレーターの中ではない（`function* g() { () => { yield; } }` の yield は名前）
@@ -1859,6 +1894,8 @@ class Converter {
         const i = t.lastIndexOf('/');
         const pattern = t.slice(1, i), flags = t.slice(i + 1);
         let value = null;
+        // 補った「;」の後で初めて正規表現と読めたもの（`x => { }\n/ 2`）は、閉じていない正規表現（P2-021 と同じ文面）
+        if (regExpUnclosed(this.src, n.from)) throw this.syntax('正規表現が閉じていません（「/」で始めた正規表現は、同じ行のうちに「/」で閉じます）', n.from, 'Invalid regular expression: missing /');
         try { value = new RegExp(pattern, flags); } catch { throw this.syntax('正規表現が正しくありません', n.from, `Invalid regular expression: /${pattern}/${flags}`); }
         return this.node('Literal', n.from, n.to, { value, raw: t, regex: { pattern, flags } });
       }
@@ -2027,7 +2064,7 @@ function errorAt(source, err, pm, template = false) {
   }
   // `#b`（private の名前）は、本物が 1 つの名前の字句と読む（`a #b` は Unexpected identifier '#b'。P2-016）
   const m = /^#[\p{ID_Start}$_][\p{ID_Continue}$\u200c\u200d]*/u.exec(source.slice(p))
-    ?? /^(?:[A-Za-z_$][\w$]*|\d[\w.]*|"[^"\n]*"?|'[^'\n]*'?|=>|\?\.(?!\d)|\S)/.exec(source.slice(p));
+    ?? /^(?:[A-Za-z_$][\w$]*|\d[\w.]*|"[^"\n]*"?|'[^'\n]*'?|=>|\?\.(?!\d)|\.\.\.|>>>=|(?:\*\*|&&|\|\||\?\?|<<|>>>?)=?|[!=]==?|[-+*%&|^<>]=|\+\+|--|\S)/.exec(source.slice(p));
   const tok = m[0];
   let en;
   if (tok[0] === '#') en = `Unexpected identifier '${tok}'`;

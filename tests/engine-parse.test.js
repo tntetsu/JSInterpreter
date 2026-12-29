@@ -1216,6 +1216,97 @@ test('P2-109：後置の ++・-- の後の (・.・[・?.・テンプレート�
   assert.deepEqual(d.range, [0, 11]);
 });
 
+test('XR-073：本文が { } のアロー関数は、( ) で囲まない限り、呼び出し・添字・メンバー・テンプレート・演算子の左にならない（改行があれば文を終える。なければ本物と同じ構文エラー）', () => {
+  const sameAsNode = (src) => {
+    const real = nodeCheck(src);
+    let mine = null;
+    try { parse(src); } catch (e) {
+      assert.ok(e instanceof JSSyntaxError, JSON.stringify(src));
+      assert.ok(e.message.length > 0 && e.message !== e.messageEn, `日本語の説明がある：${JSON.stringify(src)}`);
+      mine = { line: e.loc.line, message: e.messageEn };
+    }
+    assert.deepEqual(mine, real, JSON.stringify(src));
+    return real;
+  };
+  // 改行の後の (・[・テンプレート・前置の演算子・正規表現は、新しい文（本物も通す）。AST も acorn と同じ
+  for (const src of [
+    // const の宣言
+    'const f = x => { console.log(x); }\n[1, 2].forEach(f)', 'const f = x => { console.log(x); }\n\n[1, 2].forEach(f)', 'const f = () => { g() }\n(function () { h() })()',
+    'const f = () => { }\n(1 + 2)', 'const f = () => { }\n[0]', 'const f = () => { }\n`t`', 'const f = x => { }, g = y => { }\n(1)', 'var f = x => { }\n(1), g',
+    // 代入
+    'let f; f = x => { }\n(1)', 'let f; f = x => { }\n[0]', 'let f; f = x => { }\n`t`', 'f += x => { }\n(1)', 'f = x => { }\n[a] = [1]', 'f = x => { }\n({ a } = { a: 1 })',
+    // async のアロー関数
+    'const f = async x => { }\n(1)', 'const f = async x => { }\n[0]', 'const f = async x => { }\n`t`', 'const f = async () => { }\n(1)', 'const f = async (a, b) => { }\n[a, b] = [1, 2]',
+    // コメント・改行の種類・後ろに続く並び
+    'const f = x => { } // c\n(1)', 'const f = x => { } /* a\n */ (1)', 'const f = x => { }/* a */\n[0]', 'const f = x => { }\r\n(1)', 'f = x => { }\u2028(1)', 'f = x => { }\n/* c */ // d\n /* e */ [0]',
+    'const f = x => { }\n(1)\n(2)', 'const f = x => { }\n[0]()', 'const f = x => { }\n`a`\n.b', 'f = x => { }\n\n\n  (1)', 'f = x => {\n  a\n}\n(1)',
+    // 文の中・関数の中・クラスのフィールド・式の右の端
+    'if (a) f = x => { }\n(1)', '{ f = x => { }\n(1) }', 'function h() { return x => { }\n(1) }', 'const h = y => x => { }\n(1)', 'const h = function () { return x => { }\n[0] }',
+    'class A { m = x => { }\n[0] }', 'class A { m = x => { }\n[0] = 1 }', 'class A { m = x => { }\nn() {} }', 'class A { m = x => { }\n*g() {} }', 'x => { }\n(1)', 'x => { }\n[0]',
+    'a ? b : x => { }\n(1)', 'f = yield => { }\n(1)', 'function* h() { yield x => { }\n(1) }', 'label: f = x => { }\n(1)', 'throw x => { }\n(1)',
+    // アロー関数の中と外、続けて何度も、次の行がアロー関数
+    'f = x => { return y\n(z) }\n[0]', 'f = x => { h = y => { }\n(1) }\n(2)', 'f = x => { }\n(1)\nx => { }\n[2]\nz = async y => { }\n`t`', 'f = x => { }\n(a, b) => { }\n(1)', 'f = x => { }\n(a) => 2', 'f = x => { }\nasync () => { }',
+    // 次の行が前置の演算子・正規表現・ふつうの文
+    'const f = x => { }\n+1', 'const f = x => { }\n-1', 'const f = x => { }\n/re/.test(y)', 'f = x => { }\n/a/g', 'const f = x => { }\n++y', 'const f = x => { }\n!y', 'f = x => { }\ng()', 'f = x => { }\nlet y', 'f = x => { }\n1',
+    // 続けてよい字句（「,」）と、書いてある「;」
+    'const f = x => { }\n, g = 1', 'f = x => { };\n[1, 2].forEach(f)',
+  ]) {
+    assert.equal(sameAsNode(src), null, `本物は通す：${JSON.stringify(src)}`);
+    same(src);
+  }
+  // 続けて読むのが正しい形は、変わらない（本物も続けて読む）：function の式・名前・本文が式のアロー関数・( ) で囲んだアロー関数・オブジェクト・クラス
+  for (const src of [
+    'const f = function (x) { }\n[0]', 'const f = function (x) { }\n(1)', 'const f = function (x) { }\n`t`', 'const a = b\n(c)', 'const a = b\n[c]', 'const a = b\n`c`', 'f = y\n[a] = [1]',
+    'f = x => y\n(z)', 'f = x => y\n[z]', 'f = x => y\n`z`', 'f = x => y\n.z', 'f = x => y\n* z', 'f = x => ({ })\n(z)', 'f = x => ({ })\n[0]', 'f = x => function () { }\n(1)', 'f = x => class { }\n[0]', 'f = async x => y\n(z)',
+    'f = (x => { })\n(1)', 'f = (x => { })(1)', 'f = (x => { })[0]', 'f = (x => { })`t`', 'f = (x => { }).foo', 'f = (x => { }) * 2', '(x => { })\n(1)', 'g(a + (x => { })\n(1))', 'async function h() { await (x => { })\n(1) }',
+    'const o = { }\n[0]', 'const c = class { }\n(1)',
+  ]) {
+    assert.equal(sameAsNode(src), null, `本物は通す：${JSON.stringify(src)}`);
+    same(src);
+  }
+  for (const [src, callee] of [['const a = b\n(c)', 'Identifier'], ['f = x => y\n(z)', 'Identifier'], ['const f = function (x) { }\n(1)', 'FunctionExpression']]) {
+    const [st] = parse(src).body;
+    const v = st.declarations?.[0].init ?? st.expression.right;
+    assert.equal((v.body ?? v).callee.type, callee, JSON.stringify(src));
+    assert.equal(parse(src).body.length, 1, JSON.stringify(src));
+  }
+  // 本物が構文エラーにする形（行・文面も同じ）
+  for (const src of [
+    // 同じ行で続ける
+    'f = x => { }(1)', 'f = x => { }[0]', 'f = x => { }`t`', 'f = x => { }.foo', 'f = x => { }?.foo', 'f = x => { } /* c */ (1)', 'const f = x => { }(1)', 'const f = async x => { }(1)', 'const f = async () => { }[0]',
+    'x => { }(1)', '() => { }()', 'y => x => { }(1)', 'function* h() { yield x => { }(1) }', 'f = x => { } (1) => 2',
+    // 同じ行の演算子（2 字より長い演算子も、字句の全体を文面に出す）
+    'f = x => { } * 2', 'f = x => { } + 2', 'f = x => { } - 2', 'f = x => { } / 2', 'f = x => { } in y', 'f = x => { } instanceof y', 'f = x => { } ? 1 : 2', 'f = x => { } && y', 'f = x => { }++', 'f = x => { }--',
+    'f = x => { } == 1', 'f = x => { } === 1', 'f = x => { } !== 1', 'f = x => { } != 1', 'f = x => { } >> 1', 'f = x => { } >>> 1', 'f = x => { } <= 1', 'f = x => {} ^ 1', 'f = x => { } /a/g',
+    // 同じ行・次の行の、代入の演算子と「=>」
+    'f = x => { } = 1', 'f = x => { } += 1', 'f = x => { } => 1', 'x => { } >>>= 1', 'f = x => {} %= y', 'const f = x => { }\n= 1', 'f = x => { }\n+= 1', 'x => { }\n=> 1', '[x => { } = 1]',
+    // 改行の後の . ・?. ・二項演算子・条件演算子は、文を終えた後の、次の行の頭の字句で止める
+    'const f = x => { }\n.foo', 'const f = x => { }\n?.foo', 'f = x => {}\n?.(1)', 'const f = x => { }\n* 2', 'const f = x => { }\n% 2', 'const f = x => { }\n** 2', 'const f = x => { }\n&& y', 'const f = x => { }\n|| y', 'const f = x => { }\n?? y',
+    'const f = x => { }\n== y', 'const f = x => { }\n< y', 'const f = x => { }\n| y', 'const f = x => { }\nin y', 'const f = x => { }\ninstanceof y', 'const f = x => { }\n? 1 : 2', 'const f = x => { }\n/ 2', 'const f = x => { }\n/ 2 / 3', 'f = x => { }\n...y', 'f = x => { }\n++',
+    // 式の右の端でない・かっこの中・for の見出しの中は、改行があっても文を終えない
+    '[x => { }(1)]', '[x => { }\n(1)]', '(x => { }\n(1))', '(x => { }(1))', '({ a: x => { }\n(1) })', '({ a: x => { }(1) })', 'a[x => { }\n(1)]', 'a ? x => { }\n(1) : b', 'a ? x => { }(1) : b', 'a ? b : x => { }(1)',
+    'for (f = x => { }\n(1);;);', 'for (;;f = x => { }\n[0]);', 'for (const f = x => { }\n(1);;);', 'function h(a = x => { }\n(1)) {}', 'switch (a) { case x => { }\n(1): }', 'do f = x => { }\n(1); while (0)', 'g(a ? x => {}(1) : b)',
+    // 引数の右の端は missing ) after argument list、${ } の中の右の端は Missing } in template expression
+    'g(x => { }\n(1))', 'g(x => { }\n[0])', 'g(x => { }\n`t`)', 'g(1, x => { }\n(1), 2)', 'g(x => { }(1))', 'g(x => { }[0])', 'g(x => { }.foo)', 'g(x => { } * 2)', 'g(x => { }\n.foo)', 'g(x => { }\n* 2)',
+    'g(1, x => { }(1), 2)', 'g(...x => { }(1))', 'new g(x => { }(1))', 'g(y => x => { }\n(1))', 'g(a = x => { }\n(1))', 'g(x => { } = 1)', 'g(x => { }\n=> 1)', 'f = x => { g(y => { }\n[0]) }',
+    '`${x => { }(1)}`', '`${x => { }\n(1)}`', '`${g(x => { } (1))}`', '`${x => { } = 1}`',
+    // 中の誤りが先（アロー関数の中の x++() ・中のアロー関数）
+    'a = x => { y++() } = 1', 'a = x => { y = } = 1', 'f = x => { y => { }(1) }\n(2)',
+    // かっこのないアロー関数を演算子の右に書いたもの（文を終えた後に、もとの誤りを出す）
+    'a = b ?? x => { }\n(1)', 'a = 1 + x => { }\n(1)', 'a = typeof x => { }\n(1)', 'async function h() { await x => { }\n(1) }',
+    // 後置の ++ の後の同じ形（P2-109）
+    'for (let a = x++\n(1);;);',
+  ]) assert.ok(sameAsNode(src), `本物は誤りにする：${JSON.stringify(src)}`);
+  assert.equal(sameAsNode('x++\n[a] = [1]'), null);
+  same('x++\n[a] = [1]');
+  // 補った「;」は文に含めない（文の終わりはアロー関数の終わり）
+  const [s1, s2] = parse('const f = x => { }\n[1, 2].forEach(f)').body;
+  assert.deepEqual([s1.range, s1.end, s2.range], [[0, 18], { line: 1, column: 18 }, [19, 36]]);
+  // 引数と「=>」の間では改行できない
+  for (const src of ['x\n=> 1', 'x\n=> { }', '(a, b)\n=> { }', 'async x\n=> 1', 'async (a)\n=> 1', 'x /* c\n */ => 1', 'x // c\n=> 1', 'f(x\n=> 1)']) assert.ok(sameAsNode(src), `本物は誤りにする：${JSON.stringify(src)}`);
+  for (const src of ['x =>\n1', '(a,\nb) => 1', '() /* c */ => 1']) { assert.equal(sameAsNode(src), null); same(src); }
+});
+
 test('P2-110：クラスの static の後で改行しても、次の要素を静的にする（AST が acorn と同じ。誤りの行と文面は本物と同じ）', () => {
   for (const src of [
     'class K { static\n m() {} }', 'class K { static\n = 1 }', 'class K { static\n x = 1 }', 'class K { static\n {} }', 'class K { static\n async m() {} }', 'class K { static\n *g() {} }',

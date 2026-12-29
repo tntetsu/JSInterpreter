@@ -2543,6 +2543,44 @@ test('Proxy：記録して動かしても（変数の写し・値の種類の判
   assert.deepEqual(out.logs.map((l) => l.text), ['end A:get prototype']);
 });
 
+compareTest('本文が { } のアロー関数の後の改行で文を終える（XR-073）：次の行の (・[・テンプレートとつなげない。続けて読むのが正しい形は続ける', (same) => {
+  // const の宣言（台帳の例。空行があってもなくても）
+  same('const f = x => { console.log(x); }\n[1, 2].forEach(f)');
+  same('const f = x => { console.log(x); }\n\n[1, 2].forEach(f)');
+  same("const f = () => { console.log('f'); }\n(function () { console.log('iife'); })()\nconsole.log(typeof f);");
+  same("const f = () => { console.log('f'); }\n(1 + 2)\nconsole.log(typeof f);");
+  same("const f = () => { console.log('f'); }\n[0]\nconsole.log(typeof f);");
+  same("const f = () => { console.log('f'); return 1; }\n`t`\nconsole.log(typeof f);");
+  // 代入
+  same("let f;\nf = x => { console.log('f', x); }\n(1 + 2)\nconsole.log(typeof f);");
+  same("let f;\nf = x => { console.log('f', x); }\n[0]\nconsole.log(typeof f);");
+  same("let f;\nf = x => { console.log('f', x); return 1; }\n`t`\nconsole.log(typeof f);");
+  same("let f, a, b;\nf = x => { console.log('f', x); }\n[a, b] = [1, 2]\nconsole.log(typeof f, a, b);");
+  // async のアロー関数
+  same("const f = async x => { console.log('f', x); }\n(1 + 2)\nconsole.log(typeof f);");
+  same("const f = async () => { console.log('f'); }\n[3, 4].forEach(v => console.log(v))\nconsole.log(typeof f);");
+  same("const f = async x => { console.log('f', x); return 1; }\n`t`\nconsole.log(typeof f);");
+  // 関数の中・クラスのフィールド・続けて何度も
+  same("function h() { const g = x => { console.log('g', x); }\n[5, 6].forEach(g) }\nh();");
+  same("class A { m = x => { console.log('m', x); }\n[0] = 7 }\nconst a = new A();\nconsole.log(typeof a.m, a[0]);");
+  same("const f = x => { console.log('f', x); }\n(1)\nconst g = x => { console.log('g', x); }\n[2].forEach(g)\nconsole.log(typeof f, typeof g);");
+  // 引数の中・同じ行・次の行の . や演算子は、構文エラー（文面も本物と同じ）
+  same("const g = v => v;\ng(x => { console.log('f', x); }\n(1))");
+  same("const g = v => v;\ng(x => { }\n[0])");
+  same('const f = x => { }(1)');
+  same('const f = x => { }[0]');
+  same('const f = x => { }`t`');
+  same('const f = x => { }\n.name');
+  same('const f = x => { }\n* 2');
+  // 続けて読むのが正しい形は、そのまま続けて読む
+  same("const f = function (x) { return ['a', 'b']; }\n[0]\nconsole.log(typeof f);");
+  same("const f = function (x) { console.log('called', x); return 9; }\n(1)\nconsole.log(f);");
+  same("const b = c => { console.log('b', c); return 8; };\nconst c = 2;\nconst a = b\n(c)\nconsole.log(a);");
+  same("const y = z => z * 2, z = 5;\nconst f = x => y\n(z)\nconsole.log(f(0));");
+  same("const y = [10, 20], z = 1;\nconst f = x => y\n[z]\nconsole.log(f(0));");
+  same("const f = (x => { console.log('f', x); return [7]; })\n(1)\nconsole.log(f);");
+});
+
 compareTest('Promise のコールバックの this（XR-063）：普通の関数は globalThis、strict の関数は undefined（反応の記録を見せない）', (same) => {
   const body = "const k = (t) => (t === undefined ? 'undefined' : t === globalThis ? 'globalThis' : 'other');\n"
     + "const f = (n) => function () { console.log(n, k(this)); };\nclass P extends Promise {}\n"

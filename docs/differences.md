@@ -37,6 +37,7 @@
 | D-016 | 読めない構文（`switch`・ラベル・正規表現のリテラル・タグ付きテンプレート・BigInt のリテラル・`new.target`・オブジェクトの `get`／`set`） | 今の JS 版の不具合 | 2 | 本物と同じ（Phase 2） | |
 | D-017 | 関数の仕組みと組み込みの足りない所（`arguments`・`call`／`apply`／`bind`・関数の `prototype`・`globalThis`・`BigInt`・`?.()` の短絡） | 今の JS 版の不具合 | 4 | 本物と同じ（Phase 2） | |
 | D-023 | 標準入力（`require('fs').readFileSync('/dev/stdin', 'utf8')`）がない | 今の JS 版の不具合 | 1 | 本物と同じ（P7-010。ADR-107 の B7） | |
+| D-025 | 本文が `{ }` のアロー関数の後で改行しても文を終えず、次の行の `(`・`[`・`` ` `` とつなげて読む。同じ行の `x => { }(1)` を通す | 今の JS 版の不具合 | 0 | 本物と同じ（台帳 XR-073。まれな形が 3 つ残る） | |
 
 ## 3. 1 件ずつ
 
@@ -220,6 +221,23 @@
   新しい JS 版は本物と同じ（`require('readline')`・`node:readline` の `createInterface({ input: process.stdin, output })`、`on('line')`・`on('close')`・`for await`・`question`・`close`。
   `process.stdin` は `resume`・`setEncoding` だけ。行は本物と同じ順に届く。変数の状態の比べ方では、`Interface` と readline のモジュールの中身は比べない（`tests/tools/repr.js`））
 - 分け方：今の JS 版の不具合（本物に合わせる）（標準入力を扱うことは ADR-107 で田中さんが決めた。台帳 XR-050）
+
+### D-025 本文が `{ }` のアロー関数の後の改行
+
+```js
+const f = x => { console.log(x); }
+[1, 2].forEach(f)
+```
+
+- 本物：`1`・`2`。本文が `{ }` のアロー関数は、`( )` で囲まない限り、呼び出し・添字・メンバー・テンプレート・演算子の左にならない。次の行が `(`・`[`・`` ` `` で始まれば、改行の所で文を終える（セミコロンの自動挿入）。同じ行の `x => { }(1)`・`x => { }[0]` は構文エラー（`Unexpected token '('`）。次の行が `.foo`・`* 2` でも構文エラー
+- 今の JS 版：続けて読む。上の例は `{ … }[1, 2]` と読んで実行時のエラー、`const f = () => { … }` の次の行の `(1 + 2)` は `f` を呼んで `f` が `undefined` になる（エラーなしで違う答え）。`x => { }(1)` も通す（2026-12-29 に、この作業ツリーの `src/interpreter/` で確かめた）
+- 新しい JS 版：本物と同じ（2026-12-29。台帳 XR-073。直す前は今の JS 版と同じく続けて読んでいた）。行・文面も本物と同じ（引数の中は `missing ) after argument list`、`${ }` の中は `Missing } in template expression`）。引数と `=>` の間の改行（`x\n=> 1`）も、本物と同じ構文エラーにした。例は `tests/engine-parse.test.js`・`tests/engine-eval.test.js` の「XR-073」
+- 続けて読むのが正しい形は変わらない：`const f = function (x) { … }` の次の行の `[0]`、`const a = b` の次の行の `(c)`、本文が式のアロー関数 `x => y` の次の行の `(z)`、`( )` で囲んだアロー関数
+- 新しい JS 版に残る、まれな形（どれも、わざと書かない限り出会わない。直していない）：
+  - `x => { } /= 1`：本物は `Unexpected token '/='`、新しい JS 版は `Invalid regular expression: missing /`（どちらも 1 行目の構文エラー。文面だけが違う）
+  - `async` の後で改行したアロー関数（`async\nx => 1`）：本物は `async` という名前の文と、async でないアロー関数に分ける。新しい JS 版は async のアロー関数と読む
+  - `async\n(x) => 1`：本物は `Malformed arrow function parameter list`、新しい JS 版は async のアロー関数と読む
+- 分け方：今の JS 版の不具合（本物に合わせる）。残りの 3 つは、新しく作った所の誤り（まれなので、直すかは田中さんが選ぶ）
 
 ## 3. 画面で見える違い（Phase 5 の 5-4 で、画面を今の JS 版と比べて見つけた分）
 
