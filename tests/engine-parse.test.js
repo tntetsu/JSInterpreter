@@ -1307,6 +1307,38 @@ test('XR-073：本文が { } のアロー関数は、( ) で囲まない限り�
   for (const src of ['x =>\n1', '(a,\nb) => 1', '() /* c */ => 1']) { assert.equal(sameAsNode(src), null); same(src); }
 });
 
+test('XR-078：初期値の頭の ** を見逃さず、値の後の ... を 1 つの字句として止める（行・文面は本物と同じ）', () => {
+  const check = (src) => {
+    const real = nodeCheck(src);
+    let mine = null;
+    try { parse(src); } catch (e) {
+      assert.ok(e instanceof JSSyntaxError, JSON.stringify(src));
+      mine = { line: e.loc.line, message: e.messageEn };
+    }
+    assert.deepEqual(mine, real, JSON.stringify(src));
+    return real;
+  };
+  for (const src of [
+    // 初期値・既定値・値の頭の **（Lezer は yield の字のない「yield の式」と読む）
+    'const a = ** 2;', 'let a = ** 2', 'let a = 1, b = ** 2', 'const a =\n** 2', 'const a = /* c */ ** 2', 'const a = **', 'const a = ** 2 ** 3', 'for (let a = ** 2;;);', 'function f(a = ** 2) {}', 'let {a = ** 2} = b', '({a: ** 2})',
+    'const a = **= 2', '"use strict"; const a = ** 2', 'class A { m() { const a = ** 2 } }', 'function* g(a = ** 2) {}', 'function* g() { const a = ** 2 }', 'async function h() { const a = ** 2 }', 'const a = 1; const b = ** a;', 'var a = ** 2, b = yield',
+    // 値の後の ...
+    '[1 ...b]', 'const a = 1 ...b', 'a ...b', 'a\n...b', '({a: 1 ...b})', '(1 ...b)', 'a ? 1 ...b : c', 'a.b ...c', 'a?.b ...c', 'a() ...c', 'a[b ...c]', 'f([a ...b])', 'f(a ? b ...c : d)', 'for (a ...b;;);', 'if (a ...b) c', 'a ...', 'a ....5', '[...a ...b]', '`x` ...b',
+    // 引数の右の端・${ } の中の右の端
+    'f(1 ...b)', 'f(a\n...b)', 'f(a, b ...c)', 'f(a ...b, c)', 'new f(a ...b)', 'f(x => a ...b)', 'f(...a ...b)', 'f(a + b ...c)', 'f(a ...b())', 'f(a ...b + 1)', 'f(a ...b ? c : d)', 'f(a ...b = 1)', 'f(g(a ...b))', '`${1 ...b}`', '`${a ...b, c}`',
+    'f(x++() + 1)', '[x++\n(1), 2]',
+  ]) assert.ok(check(src), `本物は誤りにする：${JSON.stringify(src)}`);
+  // 正しい形・名前の yield は変わらない。補う「;」の後に演算・「,」が続いてもよい
+  for (const src of ['const a = 2 ** 3', 'yield ** 2', 'const a = yield ** 2', 'yield * 2', 'const a = yield', 'function* g() { yield* 2 }', '[a, ...b]', 'f(...a, ...b)', '1..b', 'x++\n(1) + 2', 'y, x++\n(1), 2', 'const f = x => { }\n(1) + 2']) {
+    assert.equal(check(src), null, `本物は通す：${JSON.stringify(src)}`);
+    same(src);
+  }
+  // 印は「...」の頭
+  assert.throws(() => parse('[1 ...b]'), e => e.loc.column === parseColumn('[1 ;b]'));
+});
+/** 構文エラーの桁 */
+function parseColumn(src) { try { parse(src); } catch (e) { return e.loc.column; } return null; }
+
 test('P2-110：クラスの static の後で改行しても、次の要素を静的にする（AST が acorn と同じ。誤りの行と文面は本物と同じ）', () => {
   for (const src of [
     'class K { static\n m() {} }', 'class K { static\n = 1 }', 'class K { static\n x = 1 }', 'class K { static\n {} }', 'class K { static\n async m() {} }', 'class K { static\n *g() {} }',

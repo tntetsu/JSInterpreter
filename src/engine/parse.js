@@ -197,7 +197,7 @@ function parseWithCovers(source, p = parser) {
     const tree = p.parse(src);
     const err = firstError(tree);
     // P2-109：後置の ++／-- の後の呼び出し・メンバー・テンプレート。改行があれば「;」を補って読み直し、なければ次の字句で止める
-    const tail = p === parser ? postfixTail(tree, src, err?.from ?? Infinity) : null;
+    const tail = p === parser ? postfixTail(tree, src, err?.from ?? Infinity) ?? dotsAfterValue(src, err) : null;
     if (tail?.semi === null) return { tree, src, named, covers, targets, forLefts, err: { from: tail.next, postfix: true, argEnd: tail.argEnd, templateEnd: tail.templateEnd } };
     if (tail) { src = tail.src; continue; }
     // P2-110：クラスの `static` の後の改行は、要素を終えない。間を空白にして、次の要素の修飾として読み直す
@@ -281,17 +281,8 @@ function postfixTail(tree, src, limit, within = null) {
   let t = tail ? head.parent : head;
   // `x++\n[0]()` は、呼び出しの並び全体が後ろ。`x++\n[a] = [1]` は、後ろが代入の左辺
   while (tail && (tail.has(t.parent?.name) || t.parent?.name === 'AssignmentExpression') && t.parent.firstChild.from === t.from) t = t.parent;
-  let end = true;
-  // 右の端か：後ろに兄弟がない（Lezer が後ろに置いた誤りの節は数えない。`x => { }\n(a) => 2` は、補って読み直せば通る）
-  const last = c => { for (let s = c.nextSibling; s; s = s.nextSibling) if (!s.type.isError) return false; return true; };
-  // for の見出しの中の宣言（`for (let a = x++\n(1);;)`）は文の区切りにしない（見出しの中は自動挿入しない）
-  const stop = a => STATEMENT_END.test(a.name) && !/^For\w*Spec$/.test(a.parent?.name ?? '');
-  for (let c = t, a = t.parent; a && !stop(a); c = a, a = a.parent) {
-    if (a.name === 'ArgList') return end ? { next, semi: null, argEnd: head.to } : { next, semi: null };
-    // ${ } の中の右の端（`${x++()}`）は、本物が Missing } in template expression
-    if (a.name === 'Interpolation') return end ? { next, semi: null, templateEnd: head.to } : { next, semi: null };
-    if (BRACKETED.has(a.name) || !last(c)) end = false;
-  }
+  const { end, stop } = stopBefore(t, head.to, next);
+  if (stop) return stop;
   if (!tail || !end || !NEWLINE.test(src.slice(head.to, next))) return { next, semi: null };
   // 間に改行があるので、空白か、改行を含むコメントに必ず出会う（空白でない字はコメントの頭だけ）
   let at = head.to;
@@ -303,6 +294,43 @@ function postfixTail(tree, src, limit, within = null) {
     at = end;
   }
   return { semi: at, src: src.slice(0, at) + ';' + src.slice(at + 1) };
+}
+
+/**
+ * 式 t の後に、続けられない字句（next）が来たときの止め方。headTo は、本物がそこまでを式と読む所の終わり。
+ * 引数の右の端（`f(x++())`）・${ } の中の右の端（`${x++()}`）なら stop（本物は、その終わりの所で missing ) after argument list・Missing } in template expression）。
+ * end は、t が文の右の端か（かっこの中・式の途中なら false）
+ */
+function stopBefore(t, headTo, next) {
+  let end = true;
+  // 右の端か：後ろに兄弟がない（Lezer が後ろに置いた誤りの節は数えない。`x => { }\n(a) => 2` は、補って読み直せば通る）
+  // 演算の左・「,」の区切りなら、後ろは続きの字句（`f(a ...b + 1)`・`f(a ...b = 1)`・`x++\n(1) + 2`）なので、右の端と同じ
+  const last = c => {
+    if (c.parent.name === 'SequenceExpression' || (/^(?:Binary|Conditional|Assignment)Expression$/.test(c.parent.name) && c.parent.firstChild.from === c.from)) return true;
+    for (let s = c.nextSibling; s; s = s.nextSibling) if (!s.type.isError) return false;
+    return true;
+  };
+  // for の見出しの中の宣言（`for (let a = x++\n(1);;)`）は文の区切りにしない（見出しの中は自動挿入しない）
+  const top = a => STATEMENT_END.test(a.name) && !/^For\w*Spec$/.test(a.parent?.name ?? '');
+  for (let c = t, a = t.parent; a && !top(a); c = a, a = a.parent) {
+    if (a.name === 'ArgList') return { end, stop: end ? { next, semi: null, argEnd: headTo } : { next, semi: null } };
+    if (a.name === 'Interpolation') return { end, stop: end ? { next, semi: null, templateEnd: headTo } : { next, semi: null } };
+    if (BRACKETED.has(a.name) || !last(c)) end = false;
+  }
+  return { end, stop: null };
+}
+
+/**
+ * XR-078：値の後の `...`（`[1 ...b]`・`f(a ...b)`）。Lezer は `.` が 3 つ続くメンバーと読み、2 つ目の「.」を誤りにする。
+ * 本物は `...` を 1 つの字句と読み、その頭で止める。err がその誤りなら postfixTail と同じ形、違えば null
+ */
+function dotsAfterValue(src, err) {
+  const dot = err?.prevSibling;
+  if (err?.parent.name !== 'MemberExpression' || dot?.name !== '.' || !src.startsWith('...', dot.from)) return null;
+  const head = err.parent.firstChild;
+  let t = err.parent;
+  while (POSTFIX_TAIL.has(t.parent.name) && t.parent.firstChild.from === t.from) t = t.parent;
+  return stopBefore(t, head.to, dot.from).stop ?? { next: dot.from, semi: null };
 }
 
 /**
@@ -785,6 +813,8 @@ function contextWords(tree, src, upTo = Infinity, names = null) {
         }
         return children(ctx);
       case 'YieldExpression':
+        // XR-078：`const a = ** 2` は、Lezer が yield の字のない「yield の式」（頭が幅 0 の誤りの節）と読む。名前の yield ではないので、置き換えずに誤りのまま残す
+        if (n.firstChild.type.isError) return children(ctx);
         if (ctx.formal) report(n.from, YIELD_FORMAL_JA, YIELD_FORMAL_EN);
         if (!ctx.generator) {
           if (ctx.strict) report(n.from, YIELD_STRICT_JA, STRICT_WORD_EN);
