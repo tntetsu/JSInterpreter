@@ -2592,3 +2592,24 @@ compareTest('Promise のコールバックの this（XR-063）：普通の関数
   same(body);
   same(`'use strict';\n${body}`);
 });
+
+test('フレームの callId（XR-076）：呼び出しごとに違う番号。組み込みから続けて呼ばれても見分けられ、ジェネレーターは再開しても同じ番号', () => {
+  /** 一番内側のフレームが変わった所の「名前#番号」の並び */
+  const calls = (src) => {
+    const out = [];
+    for (const e of new JSDebugger(src).trace) {
+      const f = e.callStack.at(-1);
+      const s = f ? `${f.name}#${f.callId}` : '-';
+      if (s !== out.at(-1)) out.push(s);
+    }
+    return out.filter(s => s !== '-');
+  };
+  assert.deepEqual(calls('function f(n) { return n * 10; }\n[3, 1].map(f);\nf(1) + f(2);\n'), ['f#1', 'f#2', 'f#3', 'f#4']);
+  assert.deepEqual(calls('const g = x => x;\nconst f = n => g(n) + 1;\n[3, 1].map(f);\n'), ['f#1', 'g#2', 'f#1', 'f#3', 'g#4', 'f#3']);
+  // 既定値を結ぶとき（呼んだとき）と、本体（next() のたび）は、同じ呼び出し
+  assert.deepEqual(calls('function* g(a = 1) { yield a; yield 2; }\nconst it = g();\nit.next();\nit.next();\ng().next();\n'),
+    ['g#1', 'g#1', 'g#1', 'g#2', 'g#2']);
+  // 本物が作る関数（書かない constructor・フィールドの初期化）も数える
+  assert.deepEqual(calls('class A { x = 1; }\nnew A();\nnew A();\n'),
+    ['A#1', '<instance_members_initializer>#2', 'A#1', 'A#3', '<instance_members_initializer>#4', 'A#3']);
+});

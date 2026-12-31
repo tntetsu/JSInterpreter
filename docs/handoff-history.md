@@ -2,6 +2,10 @@
 
 `docs/handoff.md` の「0. 最新」の古い分を、新しいものから順にここへ移す。
 
+## 2026-12-27（「0. 最新」から移した、台帳 XR-063）
+
+- **台帳 XR-063 を直した**（12-27。人のセッション）：`then`・`catch` に渡した普通の関数の `this` が、Promise の反応の記録になっていた（`async.js` の `reactionJob` が `r.handler(arg)` と呼んでいた）。`this` を undefined にして呼ぶ（strict でなければ `globalThis`）。`finally`・`queueMicrotask`・`new Promise` の関数・`Array.fromAsync`・タイマーなどは、前から本物と同じことを確かめた。例は `engine-eval.test.js`。**push・タグ・試しの公開まで済み**（12-27、田中さんの許可）：エンジンのタグ `multilang-lezer-2026.12.27`（8e60ac0。CI 成功）、preview 325bd83（画面は `multilang-2026.12.15` のまま。公開された bundle で直っていることを確かめた）。画面の題材（組み込みのサンプルと `web/samples` の JSON）93 本は `.12.15` とトレース・出力・humanStep がすべて同じ。4 つの言語の `INTERP_LEZER_REF` も `.12.27` に上げた（12-28 に完了。すべて push 済み・CI 成功：Go bb81c9d（run 52122563037）・Python dc2db72（run 52124250993）・Java a075e39（run 52126305113）・C++ 1c5f353（run 52129106098）。台帳 XR-037 も db087de まで push 済み）。この件の残りはない
+
 ## 2026-12-15（「0. 最新」から移した、段階 7 のループの項目）
 
 - **P7-004 は済み**（12-15。ループ）：`structuredClone` を自前で写す（`structured-clone.js`。ホストのものは使わない：自前の Promise・ジェネレーターを写してしまう）。Map・Set・Date・RegExp・包み・循環・Error の類（名前で決まる・message・stack・cause）・transfer・写せない物の `DOMException`（`DataCloneError`。文面は V8 の書き方）。`DOMException` をグローバルに足した。README の表から名前を消し、例を足した。例は `engine-eval.test.js`。気づいた残り（項目にしていない）：`console.log(Object(2n))` が本物の `[BigInt: 2n]` でなく `BigInt {}`（inspect.js）。`arguments` の物は本物は写せない（`#<Object> could not be cloned.`）が、写す。`console` のような組み込みの関数を中に持つ物の文面は評価器のソースになる

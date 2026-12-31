@@ -464,6 +464,8 @@ export class Interpreter {
     this.steps = 0;
     this.depth = 0;
     this.callDepth = 0;
+    /** 記録した呼び出しの数（フレームの callId） */
+    this.callCount = 0;
     /** 出力（console の呼び出し・process.stdout.write ごとに { level, text }。write は level 'write'） */
     this.output = [];
     /** タグ付きテンプレートの文字列の配列（書いた場所 → 配列。同じ場所なら同じ物） */
@@ -1093,9 +1095,12 @@ export class Interpreter {
     }
   }
 
-  /** 呼び出しのフレーム（Recorder のコールスタックに積むもの） */
-  frameOf(info, node, args, callNode) {
-    return { name: info.name || '(anonymous)', loc: (callNode ?? node).loc, args: args.map(a => this.rec.clone(a)) };
+  /**
+   * 呼び出しのフレーム（Recorder のコールスタックに積むもの）。callId は呼び出しの番号（1 から。ほかの言語のエンジンと同じ名前）。
+   * 組み込みから続けて呼ばれた呼び出し（map・sort のコールバック）は、間に浅いイベントがなく、画面は番号でしか見分けられない（台帳 XR-076）
+   */
+  frameOf(info, node, args, callNode, callId = ++this.callCount) {
+    return { name: info.name || '(anonymous)', loc: (callNode ?? node).loc, args: args.map(a => this.rec.clone(a)), callId };
   }
 
   /**
@@ -1104,7 +1109,8 @@ export class Interpreter {
    */
   * startGenerator(f, info, env, args, callNode) {
     const { node } = info;
-    this.rec?.pushFrame(this.frameOf(info, node, args, callNode), env);
+    const callId = ++this.callCount;   // 引数を結ぶときと本体のフレームは、同じ呼び出し
+    this.rec?.pushFrame(this.frameOf(info, node, args, callNode, callId), env);
     this.callDepth++;
     try {
       yield this.bindParams(node, args, env);
@@ -1113,7 +1119,7 @@ export class Interpreter {
       this.callDepth--;
       this.rec?.popFrame();
     }
-    const body = () => this.generatorBody(info, env, args, callNode);
+    const body = () => this.generatorBody(info, env, args, callNode, callId);
     if (node.async) return createAsyncGenerator(this, f, args, callNode, body);
     return createGenerator(this, f, env, args, callNode, body, node.loc);
   }
@@ -1141,9 +1147,9 @@ export class Interpreter {
   }
 
   /** ジェネレーターの本体（generators.js の Trampoline が動かす。最初の next() で始まる） */
-  * generatorBody(info, env, args, callNode) {
+  * generatorBody(info, env, args, callNode, callId) {
     const { node } = info;
-    this.rec?.pushFrame(this.frameOf(info, node, args, callNode), env);
+    this.rec?.pushFrame(this.frameOf(info, node, args, callNode, callId), env);
     this.callDepth++;
     try {
       this.pendingCall = { bound: true };   // 引数は呼んだときに結んだ
@@ -1402,7 +1408,7 @@ export class Interpreter {
       throw runtimeError(RangeError, 'Maximum call stack size exceeded',
         `関数の呼び出しが深くなりすぎました（${this.maxCallDepth.toLocaleString()} 段）。再帰が止まっていないかもしれません（止める条件を確かめます）`, node.loc);
     }
-    this.rec?.pushFrame({ name, loc: node.loc, args: [] }, env);
+    this.rec?.pushFrame({ name, loc: node.loc, args: [], callId: ++this.callCount }, env);
     this.callDepth++;
     try {
       // フレームの始まりから終わりまでを 1 つのイベントの組にする（比べる道具は、フレームの最初のイベントの組をフレームの範囲とみなす）

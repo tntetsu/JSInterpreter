@@ -145,3 +145,10 @@ Phase 5 では、JSVisualizer の作業ブランチ（`feature/multilang`）の 
   そこで、このリポジトリに `scripts/check-siblings.mjs` を作り、**認めた違いの一覧**（`scripts/siblings-accepted.json`。前と後の表示のハッシュと理由）に
   載った違いだけなら印を書くようにした（HAR-005。CppVisualizer への写しは台帳 XR-038）。C++ も比べ、`36_map`・`43_templates` の `pair<int, string>`・`Stack<int>` が
   正しく出るようになった違い（Java と同じエスケープの直し）を一覧に入れた。一覧は JS 48 本・Go 4 本・Java 2 本・C++ 2 本
+
+## 追記（2026-12-31、台帳 XR-076）：フレームに呼び出しの番号を付ける
+
+- コールスタックのフレームに `callId`（呼び出しの番号。1 から）を足した。Python・Java・C/C++・Go・Rust のエンジンと同じ名前で、公開 API の JSON（`docs/library.md`）の `callId` も、JS だけ `null` だったのが番号になる
+- 理由：組み込みから続けて呼ばれた呼び出し（`map`・`sort` のコールバック）は、間に浅いイベントがないので、深さだけでは画面が 1 つの呼び出しと数えていた
+- ジェネレーターは、呼んだとき（引数を結ぶ）と本体（`next()` のたび）で同じ番号。本物が作る関数（書かない constructor・フィールドの初期化）にも番号を付ける
+- 画面で変わる所は違いの一覧の D-027。例は `tests/engine-eval.test.js` の「XR-076」

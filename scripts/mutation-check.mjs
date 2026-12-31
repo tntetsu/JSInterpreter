@@ -51,6 +51,8 @@ const MUTATIONS = [
     from: "if (this.inGenerator && this.text(n) === 'yield')", to: "if (false)", test: 'tests/engine-parse.test.js' },
   { name: 'XR-078：const a = ** 2 の ** を、名前の yield と取り違える', file: 'src/engine/parse.js',
     from: "if (n.firstChild.type.isError) return children(ctx);", to: "", test: 'tests/engine-parse.test.js' },
+  { name: 'XR-076：フレームに同じ番号（callId）を付ける', file: 'src/engine/interpreter.js',
+    from: "frameOf(info, node, args, callNode, callId = ++this.callCount)", to: "frameOf(info, node, args, callNode, callId = 1)", test: 'tests/engine-eval.test.js' },
   { name: 'XR-073：本文が { } のアロー関数の後を、次の行とつなげる', file: 'src/engine/parse.js',
     from: "const isBlockArrow = n => n?.name === 'ArrowFunction' &&", to: "const isBlockArrow = n => false &&", test: 'tests/engine-parse.test.js' },
   { name: 'ADR-101：** の左の -x を通す', file: 'src/engine/parse.js',
